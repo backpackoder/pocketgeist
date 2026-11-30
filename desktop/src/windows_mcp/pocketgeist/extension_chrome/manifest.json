@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Pocketgeist Desktop",
+  "short_name": "Pocketgeist",
+  "version": "0.2.4",
+  "description": "Lets the AI you allow in Pocketgeist Desktop read and use web pages through their code instead of the screen. Talks only to Pocketgeist Desktop on this computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqlG4zM17aPMQ64GsyzdGIcei+lzfu5TOR4b/Ul0+RjO+302AZSkVu1Y0lrOln9t86jNHfN07K1xjEoMBz77jQUL6UquAVO5Yp+DNh2GDxdvhDQiaZDXlfdobQ1NSb6zFQJ7HPZCgLgbirAd2ZmwT6OR0gapRm7YkEzXNu8FrAbo4XR69u+NThJemEqAYRa64UWetOALwi9aney3NocHmyoavjsYr7/L+DnH4DynFe3FKhLvU1RnWJJBAuPiol7NaosYR85DGkvEGKNG+0tsG9fZfV7fTc9gmqeFDx9cNyUGYEPAiujWn0JQKOQiGsGIso+M4Mc4H8/mTdFOCze7iYwIDAQAB",
+  "minimum_chrome_version": "120",
+  "background": {
+    "service_worker": "fond.js"
+  },
+  "permissions": [
+    "tabs",
+    "scripting",
+    "downloads",
+    "alarms",
+    "userScripts"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "128": "icone-128.png"
+  },
+  "action": {
+    "default_title": "Pocketgeist Desktop",
+    "default_icon": {
+      "128": "icone-128.png"
+    }
+  }
+}
