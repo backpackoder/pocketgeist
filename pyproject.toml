@@ -1,9 +1,10 @@
 [project]
 name = "windows-mcp"
-version = "0.8.8+pocketgeist.145"
-description = "Lightweight MCP Server for interacting with Windows Operating System."
+version = "0.8.8+pocketgeist.146"
+description = "Pocketgeist Desktop: lets an AI drive a Windows PC, with the person's consent (based on Windows-MCP)."
 authors = [
-    { name = "Jeomon George", email = "jeogeoalukka@gmail.com" }
+    { name = "backpackoder" },
+    { name = "Jeomon George (Windows-MCP)" },
 ]
 readme = "README.md"
 license = { file = "LICENSE.md" }
@@ -11,7 +12,7 @@ keywords = ["windows", "mcp", "ai", "desktop", "ai agent"]
 requires-python = ">=3.14"
 classifiers = [
     "Development Status :: 4 - Beta",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
     "Operating System :: Microsoft :: Windows :: Windows 10",
     "Operating System :: Microsoft :: Windows :: Windows 11",
     "Programming Language :: Python :: 3.14",
@@ -48,9 +49,10 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/CursorTouch"
-Repository = "https://github.com/CursorTouch/Windows-MCP"
-Issues = "https://github.com/CursorTouch/Windows-MCP/issues"
+Homepage = "https://github.com/backpackoder/pocketgeist"
+Repository = "https://github.com/backpackoder/pocketgeist-pc"
+Issues = "https://github.com/backpackoder/pocketgeist-pc/issues"
+Upstream = "https://github.com/CursorTouch/Windows-MCP"
 
 [project.scripts]
 windows-mcp = "windows_mcp.__main__:main"

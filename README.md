@@ -1,8 +1,11 @@
 # Pocketgeist Desktop
 
-Pocketgeist Desktop laisse une IA piloter un PC Windows, avec l'accord de la personne et sous ses yeux.
+Pocketgeist Desktop lets an AI drive a Windows PC, with the person's consent and before their eyes: a bubble asks before the AI starts, shows what it does, and pauses as soon as the person uses the mouse or keyboard.
 
-Fonctionnement, installation et développement : [POCKETGEIST.md](POCKETGEIST.md).
+**Download, install and connect your AI: [backpackoder/pocketgeist](https://github.com/backpackoder/pocketgeist#download)** (installer `Pocketgeist-Desktop-Setup.exe`).
 
-Licence : [LICENSE.md](LICENSE.md). Code non publié ; les composants libres repris (Windows-MCP, uiautomation…) gardent
-leurs licences, affichées dans l'appli (Réglages → À propos → Licences des composants).
+How it works, building the installer, development (French): [POCKETGEIST.md](POCKETGEIST.md).
+
+Based on [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) (MIT). License: [GNU AGPL v3.0](LICENSE.md); reused components keep their own licenses: [NOTICE.md](NOTICE.md).
+
+*Français : Pocketgeist Desktop laisse une IA piloter un PC Windows, avec votre accord et sous vos yeux. Téléchargement et explications : [backpackoder/pocketgeist](https://github.com/backpackoder/pocketgeist#français).*

@@ -14,8 +14,6 @@ $Travail = Join-Path $env:TEMP "pocketgeist-installateur"
 Remove-Item -Recurse -Force $Travail -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path "$Travail\contenu", $Sortie | Out-Null
 & $Uv build --wheel --out-dir "$Travail\contenu" $Depot 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
-# code livré sans source lisible : modules compilés en .pyc par le Python 3.14 qui les fera tourner
-Get-ChildItem "$Travail\contenu" -Filter *.whl | ForEach-Object { & $Py "$Depot\outils\sans_sources.py" $_.FullName }
 & $Uv run --python $Py --with pillow python -c @"
 import base64, io, re
 from PIL import Image
