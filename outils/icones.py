@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Icônes de Pocketgeist à partir de la source unique `identite/icone.svg` (sans dépendance).
 
-Génère la bulle ronde et l'icône ronde de l'appli de Pocketgeist PC (`pocketgeist-pc/src/windows_mcp/pocketgeist/icone.py`), l'icône du connecteur (`connecteur-cloudflare/src/icone.js` : servie en /favicon.ico, /icon.png, /icon.svg et
+Génère la bulle ronde et l'icône ronde de l'appli de Pocketgeist PC (`desktop/src/windows_mcp/pocketgeist/icone.py`), l'icône du connecteur (`connecteur-cloudflare/src/icone.js` : servie en /favicon.ico, /icon.png, /icon.svg et
 annoncée à l'appli Claude) et `identite/icone-192.png`.
 Changer le logo : modifier `identite/icone.svg` (et les mêmes formes dans
 `app/src/main/res/drawable/ic_pocketgeist_*.xml`), puis `python3 outils/icones.py` et republier le connecteur.
@@ -240,8 +240,8 @@ if __name__ == "__main__":
         f.write(f"export const ICONE_SVG = {json.dumps(svg, ensure_ascii=False)};\n")
     with open(os.path.join(ICI, "..", "identite", "icone-192.png"), "wb") as f:
         f.write(png)
-    # bulle ronde de Pocketgeist PC (dépôt voisin pocketgeist-pc, s'il est là)
-    pc = os.path.join(ICI, "..", "..", "pocketgeist-pc", "src", "windows_mcp", "pocketgeist")
+    # bulle ronde de Pocketgeist PC (dossier desktop/)
+    pc = os.path.join(ICI, "..", "desktop", "src", "windows_mcp", "pocketgeist")
     if os.path.isdir(pc):
         bulle = rendre(64, rond=True)
         appli = rendre(256, rond=True, lisere=False)  # icône ronde de l'appli (menu Démarrer, barre des tâches, horloge)
