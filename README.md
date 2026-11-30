@@ -47,8 +47,8 @@ Pocketgeist runs on your device. The connector only relays: it never stores scre
 
 ## Code
 
-- This repository: the Android app (`app/`), the Claude app connector (`connecteur-cloudflare/`), the cloud browser (`distant/`, kit in `cloud/`), the MCP server for your own machine (`mcp/`, `serveur/`). Developer notes (French): [README-POCKETGEIST.md](README-POCKETGEIST.md).
-- The Windows app: [backpackoder/pocketgeist-pc](https://github.com/backpackoder/pocketgeist-pc).
+- The Android app (`app/`), the Claude app connector (`connecteur-cloudflare/`), the cloud browser (`distant/`, kit in `cloud/`), the MCP server for your own machine (`mcp/`, `serveur/`). Developer notes (French): [README-POCKETGEIST.md](README-POCKETGEIST.md).
+- The Windows app, Pocketgeist Desktop: [`desktop/`](desktop/) (based on [Windows-MCP](https://github.com/CursorTouch/Windows-MCP), MIT). Developer notes (French): [desktop/POCKETGEIST.md](desktop/POCKETGEIST.md).
 - Contributions are welcome: open an issue or a pull request.
 
 License: [GNU AGPL v3.0](LICENSE). Reused components keep their own licenses: [NOTICE.md](NOTICE.md).

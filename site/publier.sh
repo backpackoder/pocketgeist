@@ -26,8 +26,8 @@ FICHIERS="$TRAVAIL/fichiers"   # les fichiers de la release (hors du site)
 SITE="$TRAVAIL/site"           # ce qui va sur pages.dev
 mkdir -p "$FICHIERS" "$SITE"
 cp "$ICI/index.html" "$ICI/confidentialite.html" "$ICI/llms.txt" "$ICI/icone.png" "$ICI/_headers" "$SITE/"
-# l'extension du navigateur (facultative, PC) : refaite à chaque publication depuis le dépôt de Pocketgeist Desktop
-EXT="$HOME/projects/pocketgeist-pc/src/windows_mcp/pocketgeist/extension_chrome"
+# l'extension du navigateur (facultative, PC) : refaite à chaque publication depuis desktop/
+EXT="$ICI/../desktop/src/windows_mcp/pocketgeist/extension_chrome"
 python3 -c "import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(sys.argv[2],n),n) for n in ('manifest.json','fond.js','icone-128.png')]" "$FICHIERS/pocketgeist-extension.zip" "$EXT"
 # le kit du navigateur cloud : compose, script, notice, et le programme Pocketgeist Distant (source Python)
 T="$(mktemp -d)"; mkdir -p "$T/pocketgeist-cloud/distant"

@@ -34,7 +34,7 @@ Réglages : `%USERPROFILE%\.windows-mcp\pocketgeist-reglages.json`, écrits par 
 
 ## Code repris de Windows-MCP
 
-Pocketgeist Desktop est open source (30/11/2026), dépôt public https://github.com/backpackoder/pocketgeist-pc, licence AGPL-3.0 (`LICENSE.md`, composants dans `NOTICE.md`). Une partie du code vient de Windows-MCP 0.8.8 (licence MIT) et d'uiautomation (Apache 2.0) : mentions dans `NOTICE.md` et dans l'appli (Réglages → À propos → Licences des composants, textes dans `src/windows_mcp/pocketgeist/licences/`). Avant de reprendre du code d'une version plus récente, vérifier que sa licence permet de le reprendre (MIT, Apache, AGPL…). Les fichiers d'emballage de Windows-MCP (registre MCP, paquet .mcpb, CI, notes pour agents) ont été retirés le 30/11/2026.
+Pocketgeist Desktop est open source (30/11/2026), dossier `desktop/` du dépôt public https://github.com/backpackoder/pocketgeist (depuis le 30/11/2026 : un seul dépôt pour tout Pocketgeist), licence AGPL-3.0 (`LICENSE.md`, composants dans `NOTICE.md`). Une partie du code vient de Windows-MCP 0.8.8 (licence MIT) et d'uiautomation (Apache 2.0) : mentions dans `NOTICE.md` et dans l'appli (Réglages → À propos → Licences des composants, textes dans `src/windows_mcp/pocketgeist/licences/`). Avant de reprendre du code d'une version plus récente, vérifier que sa licence permet de le reprendre (MIT, Apache, AGPL…). Les fichiers d'emballage de Windows-MCP (registre MCP, paquet .mcpb, CI, notes pour agents) ont été retirés le 30/11/2026.
 
 ## Installateur, mises à jour, page de téléchargement
 

@@ -50,8 +50,8 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/backpackoder/pocketgeist"
-Repository = "https://github.com/backpackoder/pocketgeist-pc"
-Issues = "https://github.com/backpackoder/pocketgeist-pc/issues"
+Repository = "https://github.com/backpackoder/pocketgeist"
+Issues = "https://github.com/backpackoder/pocketgeist/issues"
 Upstream = "https://github.com/CursorTouch/Windows-MCP"
 
 [project.scripts]
