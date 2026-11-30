@@ -1,3 +1,5 @@
+# Pocketgeist est open source (30/11/2026) : pas de brouillage des noms ; R8 retire seulement le code inutile.
+-dontobfuscate
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.
@@ -24,7 +26,6 @@
 # que produit la fabrication à partir du manifeste et des mises en page ; notre code n'utilise pas la réflexion.
 # Les numéros de ligne restent (rapports de plantage lisibles avec le fichier de correspondance), sans le nom des fichiers.
 -keepattributes SourceFile,LineNumberTable
--renamesourcefileattribute p
 -keep class org.java_websocket.** { *; }
 -dontwarn org.slf4j.**
 -dontwarn org.conscrypt.**

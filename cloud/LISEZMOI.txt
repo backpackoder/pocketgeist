@@ -17,5 +17,7 @@ et une autre vers le port 3000 (l'écran), puis relance avec ces adresses :
    POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_VOIR=https://… sh installer.sh
 L'écran (port 3000) n'a pas de mot de passe : ne l'ouvre jamais à tout Internet sans protection devant.
 
-Arrêter : docker compose down        Mettre à jour : télécharge le nouveau kit, puis sh installer.sh
+Arrêter : docker compose down
+Mettre à jour : télécharge le nouveau kit, puis sh installer.sh
+   https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip
 Le jeton est dans le fichier .env : ne le partage pas.
