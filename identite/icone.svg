@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+<!-- Source unique du logo de Pocketgeist : un petit fantôme qui sort d'une poche de jean.
+     Mêmes formes que app/src/main/res/drawable/ic_pocketgeist_background.xml et ic_pocketgeist_foreground.xml.
+     Le groupe « premier-plan » est agrandi 1,32 fois ici (icône carrée du connecteur) ; dans l'appli il garde sa
+     taille d'origine, car le lanceur Android découpe l'icône (zone sûre : cercle de rayon 33 au centre).
+     Après un changement : python3 outils/icones.py, puis republier le connecteur. -->
+<defs><linearGradient id="f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#1E1B4B"/></linearGradient></defs>
+<rect width="108" height="108" rx="24" fill="url(#f)"/>
+<g id="premier-plan" transform="translate(54 55) scale(1.32) translate(-54 -61)">
+<path fill="#FFFFFF" fill-rule="evenodd" d="M37,47 A17,17 0 0,1 71,47 L71,66 L37,66 Z M44.5,46 a3.3,4.3 0 1,0 6.6,0 a3.3,4.3 0 1,0 -6.6,0 Z M56.9,46 a3.3,4.3 0 1,0 6.6,0 a3.3,4.3 0 1,0 -6.6,0 Z M51.2,55.5 a2.8,3.2 0 1,0 5.6,0 a2.8,3.2 0 1,0 -5.6,0 Z"/>
+<path fill="#2A2156" d="M25,59 L83,59 L83,77 Q83,82.5 77.5,84.5 L56,91 Q54,91.6 52,91 L30.5,84.5 Q25,82.5 25,77 Z"/>
+<path fill="#3D3380" d="M25,59 L83,59 L83,64 L25,64 Z"/>
+<path stroke="#8F7FE0" stroke-width="1" fill="none" d="M28.5,67 L28.5,76.5 Q28.5,80.3 32,81.6 L54,88 L76,81.6 Q79.5,80.3 79.5,76.5 L79.5,67"/>
+<path fill="#FFFFFF" d="M36,61.5 a4.2,3.6 0 1,0 8.4,0 a4.2,3.6 0 1,0 -8.4,0 Z M63.6,61.5 a4.2,3.6 0 1,0 8.4,0 a4.2,3.6 0 1,0 -8.4,0 Z"/>
+</g>
+</svg>

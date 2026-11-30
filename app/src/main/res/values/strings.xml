@@ -1,0 +1,45 @@
+<resources>
+    <string name="app_name">Pocketgeist</string>
+    <string name="accessibility_service_description">Pocketgeist lets the AI you connected (Claude app, API key or your own server) read the screen and act on it (tap, swipe, type), only during a session, with the Pocketgeist bubble on screen.</string>
+    <string name="keyboard_name">Pocketgeist Keyboard</string>
+    <string name="keyboard_on">Pocketgeist Keyboard</string>
+
+    <!-- Activity Main -->
+
+    <!-- Sheet Settings -->
+    <string name="websocket_server_started">WebSocket server started on port %1$d</string>
+    <string name="local_connection_service_title">Local connection active</string>
+    <string name="local_connection_service_text">WebSocket server is ready for local tasks</string>
+    <string name="disable_ws_server_action">Disable WS Server</string>
+    <string name="pg_serveur_canal">Pocketgeist server</string>
+    <string name="pg_serveur_titre">Pocketgeist is ready</string>
+    <string name="pg_serveur_texte">Your AI can reach this phone when you allow it</string>
+
+    <!-- Permission Dialog -->
+    <string name="permission_required_title">Permission Required</string>
+    <string name="install_permission_message">To install apps, Pocketgeist needs permission to install from unknown sources.</string>
+    <string name="install_permission_steps">1. Tap \"Open Settings\" below\n2. Enable \"Allow from this source\"\n3. Return and try again</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Settings - Permissions -->
+
+    <!-- Logout -->
+
+    <!-- API Key Dialog -->
+
+    <!-- Connection States -->
+
+    <!-- Keyboard Warning -->
+    <string name="keyboard_switch_settings_help">Enable another keyboard, then switch to it.</string>
+    <string name="keyboard_switch_unavailable">Could not open keyboard switching options.</string>
+    <string name="switch_keyboard">Switch</string>
+
+    <!-- App Updates -->
+
+    <!-- File Access Warning -->
+
+    <!-- Credits -->
+
+    <!-- Dashboard -->
+    <string name="open_settings">Open Settings</string>
+</resources>

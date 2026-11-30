@@ -1,0 +1,948 @@
+/**
+ * Connecteur Pocketgeist sur Cloudflare (Workers + Durable Objects) : l'appli Claude pilote les appareils Pocketgeist
+ * (téléphones Android, et PC avec Pocketgeist Desktop) par UN seul connecteur (…/mcp ; …/pc/mcp reste valable).
+ *
+ * - Le téléphone (Pocketgeist, réglage « Connecteur ») s'inscrit une fois (POST /appareil/inscription → identifiant +
+ *   secret), puis garde une connexion WebSocket sortante (GET /appareil/ws) : rien à ouvrir chez l'utilisateur.
+ * - Pour relier un compte Claude, l'utilisateur demande un code dans Pocketgeist (POST /appareil/code), ajoute le
+ *   connecteur dans l'appli Claude (adresse …/mcp) et tape ce code sur la page de connexion (OAuth + PKCE).
+ * - Les outils (lire l'écran, appuyer, écrire…) sont ici ; chaque geste est envoyé au téléphone, qui l'exécute avec
+ *   toutes les protections de Pocketgeist (halo, bulle, pause au toucher, réglages protégés) et répond.
+ * - Seuls les retours de Claude sont acceptés ; secrets et jetons ne sont gardés qu'en empreinte (SHA-256) ;
+ *   rien de ce qui passe (écran, textes) n'est enregistré.
+ */
+
+import { ICONE_PNG, ICONE_SVG } from "./icone.js";
+
+const RETOURS_CLAUDE = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
+const DUREE_DEMANDE = 300; // une demande de connexion attend la réponse du téléphone 5 minutes
+const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5;
+const ECHECS_GLOBAL = 30, ECHECS_IP = 10;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Utilitaires
+const enc = new TextEncoder();
+async function empreinte(v) {
+  const h = await crypto.subtle.digest("SHA-256", enc.encode(v));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function aleatoire(n = 32) {
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function code6() { return String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0"); }
+function json(obj, statut = 200, entetes = {}) {
+  return new Response(JSON.stringify(obj), { status: statut, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...entetes } });
+}
+function html(t, statut = 200) { return new Response(t, { status: statut, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }); }
+function echap(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+async function s256(v) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(v)));
+  return btoa(String.fromCharCode(...h)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+const registre = (env) => env.REGISTRE.get(env.REGISTRE.idFromName("registre"));
+const appareil = (env, id) => env.APPAREIL.get(env.APPAREIL.idFromName(id));
+async function rpc(stub, chemin, corps) {
+  const r = await stub.fetch("https://interne" + chemin, { method: "POST", body: JSON.stringify(corps || {}) });
+  return r.json();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Point d'entrée
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const base = url.origin;
+    BASE = base;
+    const p = url.pathname;
+    try {
+      if (p === "/favicon.ico" || p === "/icon.png" || p === "/apple-touch-icon.png")
+        return new Response(Uint8Array.from(atob(ICONE_PNG), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+      if (p === "/icon.svg") return new Response(ICONE_SVG, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+      if (p === "/" ) return html(`<link rel="icon" href="/icon.png">` + `<p style="font-family:system-ui">👻 Connecteur Pocketgeist. Ajoute <b>${base}/mcp</b> comme connecteur personnalisé dans l'appli Claude.</p>`);
+      if (p.startsWith("/.well-known/oauth-protected-resource"))
+        return json({ resource: base + (p.endsWith("/pc/mcp") ? "/pc/mcp" : "/mcp"), authorization_servers: [base], bearer_methods_supported: ["header"] });
+      if (p.startsWith("/.well-known/oauth-authorization-server"))
+        return json({ issuer: base, authorization_endpoint: base + "/authorize", token_endpoint: base + "/token", registration_endpoint: base + "/register",
+          response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] });
+      // --- côté téléphone
+      if (p === "/appareil/inscription" && req.method === "POST") {
+        let d = {}; try { d = (await req.json()) || {}; } catch {}
+        return json(await rpc(registre(env), "/inscrire", { genre: d.genre === "pc" ? "pc" : "telephone", nom: String(d.nom || "").slice(0, 40) }));
+      }
+      if (p === "/appareil/ws") {
+        const [id, secret] = authAppareil(req, url);
+        const v = id ? await rpc(registre(env), "/verifier", { id, secret }) : { ok: false };
+        // 410 : fiche effacée (« Couper toutes les connexions ») : l'appli oublie son identifiant et se réinscrit
+        if (!v.ok) return new Response(v.inconnu ? "appareil inconnu" : "refusé", { status: v.inconnu ? 410 : 401 });
+        return appareil(env, id).fetch(req);
+      }
+      if (p === "/appareil/code" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const r = await rpc(registre(env), "/code", { id, secret });
+        return r.ok ? json({ code: r.code, expire_s: DUREE_CODE }) : json({ erreur: "refusé" }, 401);
+      }
+      if (p === "/appareil/comptes" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const r = await rpc(registre(env), "/comptes", { id, secret });
+        return r.ok ? json({ comptes: r.comptes }) : json({ erreur: "refusé" }, 401);
+      }
+      if (p === "/appareil/approuver" && req.method === "POST") {
+        // le téléphone (Pocketgeist) autorise la demande ouverte dans la page de connexion
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const r = await rpc(registre(env), "/approuver", { id, secret, d: String(d.demande || "") });
+        return r.ok ? json({ ok: true, nom: r.nom }) : json({ erreur: r.raison || "refusé" }, r.raison ? 410 : 401);
+      }
+      if (p === "/appareil/demande" && req.method === "POST") { // le nom de l'IA qui demande : pas celui du lien, qu'on peut truquer
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const r = await rpc(registre(env), "/demande_lire", { id, secret, d: String(d.demande || "") });
+        return r.ok ? json({ nom: r.nom }) : json({ erreur: "refusé" }, 401);
+      }
+      if (p === "/appareil/nom" && req.method === "POST") { // l'appareil donne son nom (sans écraser celui choisi par la personne)
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const r = await rpc(registre(env), "/nommer", { id, secret, nom: String(d.nom || "") });
+        return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
+      }
+      if (p === "/appareil/revoquer" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const r = await rpc(registre(env), "/revoquer", { id, secret });
+        if (r.ok) await rpc(appareil(env, id), "/fermer", {}).catch(() => {}); // liaison fermée : l'appli repart à neuf
+        return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
+      }
+      // --- OAuth
+      if (p === "/register" && req.method === "POST") {
+        const d = await req.json().catch(() => ({}));
+        const retours = (d.redirect_uris || []).filter((r) => RETOURS_CLAUDE.includes(r));
+        if (!retours.length) return json({ error: "invalid_redirect_uri", error_description: "Claude seulement" }, 400);
+        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: String(d.client_name || "").slice(0, 80) });
+        return json({ client_id: r.client_id, redirect_uris: retours, token_endpoint_auth_method: "none",
+          grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: d.client_name || "" }, 201);
+      }
+      if (p === "/authorize") return autoriser(req, env, url);
+      if (p === "/authorize/etat") {
+        // la page attend que le téléphone autorise ; une fois autorisé, elle repart vers l'appli de l'IA
+        const r = await rpc(registre(env), "/demande_etat", { d: url.searchParams.get("d") || "" });
+        if (!r.ok) return json({ fin: true });
+        if (!r.pret) return json({ pret: false });
+        const retour = new URL(r.redirect_uri);
+        retour.searchParams.set("code", r.code_oauth);
+        if (r.state) retour.searchParams.set("state", r.state);
+        return json({ pret: true, url: retour.toString() });
+      }
+      if (p === "/token" && req.method === "POST") {
+        const f = Object.fromEntries(new URLSearchParams(await req.text()));
+        const r = await rpc(registre(env), "/jeton", { ...f, verif: f.code_verifier ? await s256(f.code_verifier) : "" });
+        return json(r.erreur ? { error: r.erreur } : r, r.erreur ? 400 : 200);
+      }
+      // --- MCP
+      if (p === "/mcp" || p === "/pc/mcp") {
+        if (req.method !== "POST") return json({ erreur: "POST seulement" }, 405, { allow: "POST" });
+        const auth = req.headers.get("authorization") || "";
+        const r = auth.startsWith("Bearer ") ? await rpc(registre(env), "/acces", { jeton: auth.slice(7).trim() }) : {};
+        if (!r.groupe) return json({ error: "invalid_token" }, 401, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${p === "/pc/mcp" ? "/pc/mcp" : ""}"` });
+        let msg;
+        try { msg = await req.json(); } catch { return json({ jsonrpc: "2.0", error: { code: -32700, message: "JSON invalide" } }, 400); }
+        const lot = Array.isArray(msg) ? msg : [msg];
+        // une session MCP par conversation : l'identifiant est donné à l'initialisation et renvoyé ensuite par le client
+        const init = lot.some((m) => m && m.method === "initialize");
+        const sessionMcp = init ? aleatoire(12) : (req.headers.get("mcp-session-id") || "");
+        const ctx = { env, groupe: r.groupe, seance: sessionMcp };
+        const reps = [];
+        for (const m of lot) { const x = await traiterMcp(m, ctx); if (x) reps.push(x); }
+        const entetes = init ? { "mcp-session-id": sessionMcp } : {};
+        if (!reps.length) return new Response(null, { status: 202, headers: entetes });
+        return json(Array.isArray(msg) ? reps : reps[0], 200, entetes);
+      }
+      return json({ erreur: "inconnu" }, 404);
+    } catch (e) {
+      return json({ erreur: "interne", detail: String(e && e.message || e).slice(0, 200) }, 500);
+    }
+  },
+};
+
+function authAppareil(req, url) {
+  const a = req.headers.get("authorization") || "";
+  const v = a.startsWith("Bearer ") ? a.slice(7) : (url.searchParams.get("jeton") || "");
+  const i = v.indexOf(":");
+  return i > 0 ? [v.slice(0, i), v.slice(i + 1)] : [null, null];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Page de connexion (le code vient de l'appli Pocketgeist)
+// Page de connexion dans la langue du navigateur (français, espagnol, sinon anglais)
+const TEXTES = {
+  fr: { lang: "fr", intro: (n) => `${n} demande à piloter tes appareils avec Pocketgeist.`, ouvrir: "Ouvrir Pocketgeist pour autoriser",
+        attente: "En attente de ta réponse dans Pocketgeist…", pc: "Avec un code : dans Pocketgeist (sur ton téléphone ou ton PC) : Réglages → Connecteur → « Afficher un code », puis tape-le ici (valable 2 minutes).",
+        bouton: "Autoriser avec le code", code_tel: "Voir mon code dans Pocketgeist", ou_code: "Ou avec un code : ouvre Pocketgeist, copie le code, reviens ici et colle-le.", faux: "Code faux ou expiré.", trop: "Trop d'essais : demande un nouveau code dans Pocketgeist.", ton_ia: "Ton IA" },
+  es: { lang: "es", intro: (n) => `${n} pide controlar tus dispositivos con Pocketgeist.`, ouvrir: "Abrir Pocketgeist para permitir",
+        attente: "Esperando tu respuesta en Pocketgeist…", pc: "Con un código: en Pocketgeist (en tu teléfono o tu PC): Ajustes → Conector → « Mostrar un código », y escríbelo aquí (válido 2 minutos).",
+        bouton: "Permitir con el código", code_tel: "Ver mi código en Pocketgeist", ou_code: "O con un código: abre Pocketgeist, copia el código, vuelve aquí y pégalo.", faux: "Código incorrecto o caducado.", trop: "Demasiados intentos: pide un código nuevo en Pocketgeist.", ton_ia: "Tu IA" },
+  en: { lang: "en", intro: (n) => `${n} asks to control your devices with Pocketgeist.`, ouvrir: "Open Pocketgeist to allow",
+        attente: "Waiting for your answer in Pocketgeist…", pc: "With a code: in Pocketgeist (on your phone or PC): Settings → Connector → « Show a code », then type it here (valid 2 minutes).",
+        bouton: "Allow with the code", code_tel: "See my code in Pocketgeist", ou_code: "Or with a code: open Pocketgeist, copy the code, come back here and paste it.", faux: "Wrong or expired code.", trop: "Too many attempts: get a new code in Pocketgeist.", ton_ia: "Your AI" },
+};
+function langue(req) {
+  const l = (req.headers.get("accept-language") || "").toLowerCase();
+  const premiere = l.split(",")[0] || "";
+  return premiere.startsWith("fr") ? TEXTES.fr : premiere.startsWith("es") ? TEXTES.es : TEXTES.en;
+}
+const PAGE = (t, cache, erreur, nom, demande, android) => `<!doctype html><html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocketgeist</title><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><style>body{background:#14111f;color:#f2eeff;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:40px 16px}
+.c{max-width:420px;background:#1e1a2e;border:1px solid #3a3360;border-radius:20px;padding:28px}h1{font-size:22px;margin:0 0 12px}p{color:#c9c2e6;line-height:1.5}.e{color:#ff8a8a}.p{font-size:14px;color:#a79fc9}
+.o{display:block;text-align:center;text-decoration:none;margin:18px 0 6px;padding:16px;font-size:17px;border-radius:14px;background:#b39dff;color:#14111f;font-weight:600}
+input{font-size:30px;letter-spacing:10px;text-align:center;width:100%;padding:14px 10px;border-radius:16px;border:1px solid #3a3360;background:#14111f;color:#fff;box-sizing:border-box;outline:none;transition:border-color .15s}
+input:focus{border-color:#7c5cfa}input::placeholder{color:#4a4370}
+button{margin-top:12px;width:100%;padding:15px;font-size:16px;font-weight:600;border:0;border-radius:16px;background:#7c5cfa;color:#fff;cursor:pointer}
+.s{display:block;text-align:center;text-decoration:none;margin:4px 0 16px;padding:14px;font-size:16px;border-radius:16px;border:1px solid #7c5cfa;color:#b39dff;font-weight:600}
+hr{border:0;border-top:1px solid #3a3360;margin:22px 0}</style></head>
+<body><div class="c"><h1><img src="/icon.svg" width="34" height="34" style="vertical-align:middle;border-radius:9px;margin-right:8px">Pocketgeist</h1><p>${echap(t.intro(nom))}</p>
+${demande ? `<a class="o" href="pocketgeist://approuver?d=${echap(demande)}&amp;n=${encodeURIComponent(nom)}">${t.ouvrir}</a><p class="p" id="att">${t.attente}</p>
+<script>setInterval(async()=>{try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret)location.href=r.url;if(r.fin)document.getElementById("att").textContent="";}catch(e){}},2000)</script>` : ""}
+<hr><p class="p">${android ? t.ou_code : t.pc}</p>${android ? `<a class="s" href="pocketgeist://code">${t.code_tel}</a>` : ""}${erreur ? `<p class="e">${echap(erreur)}</p>` : ""}<form method="post" action="/authorize">${cache}
+<input name="code_tel" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="••••••" autofocus>
+<button type="submit">${t.bouton}</button></form></div></body></html>`;
+
+async function autoriser(req, env, url) {
+  const params = req.method === "POST" ? Object.fromEntries(new URLSearchParams(await req.text())) : Object.fromEntries(url.searchParams);
+  const { code_tel, ...p } = params;
+  if (p.response_type !== "code" || !RETOURS_CLAUDE.includes(p.redirect_uri) || p.code_challenge_method !== "S256" || !p.code_challenge)
+    return html("Demande refusée : seule l'appli Claude peut se connecter.", 400);
+  const cli = await rpc(registre(env), "/client_lire", { client_id: p.client_id });
+  if (!cli.ok || !cli.redirect_uris.includes(p.redirect_uri)) return html("Client inconnu.", 400);
+  const cache = Object.entries(p).map(([k, v]) => `<input type="hidden" name="${echap(k)}" value="${echap(v)}">`).join("");
+  const t = langue(req);
+  const nom = (cli.nom || "").trim().slice(0, 40) || t.ton_ia;
+  if (req.method !== "POST") {
+    const dem = await rpc(registre(env), "/demande", { client_id: p.client_id, redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom });
+    return html(PAGE(t, cache, "", nom, dem.d, /android|windows/i.test(req.headers.get("user-agent") || "")));
+  }
+  const r = await rpc(registre(env), "/echanger_code", { code: String(code_tel || "").replace(/\s/g, ""), client_id: p.client_id,
+    redirect_uri: p.redirect_uri, challenge: p.code_challenge, ip: req.headers.get("cf-connecting-ip") || "" });
+  if (!r.ok) return html(PAGE(t, cache, r.trop ? t.trop : t.faux, nom, "", /android|windows/i.test(req.headers.get("user-agent") || "")), r.trop ? 403 : 200);
+  const retour = new URL(p.redirect_uri);
+  retour.searchParams.set("code", r.code_oauth);
+  if (p.state) retour.searchParams.set("state", p.state);
+  return Response.redirect(retour.toString(), 302);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Registre : appareils, clients OAuth, codes et jetons (un seul objet, stockage SQLite)
+export class Registre {
+  constructor(state) { this.s = state.storage; this.essais = new Map(); this.echecs = []; this.echecsIp = new Map(); }
+  // Codes à 6 chiffres : on ne peut pas les deviner en essayant beaucoup (27/11/2026). Les essais par client ne
+  // suffisent pas (n'importe qui peut créer des clients) : au plus ECHECS_GLOBAL codes faux par minute pour tout le
+  // connecteur, et ECHECS_IP par adresse en 10 minutes sur la page de connexion ; au-delà, refus le temps que ça passe.
+  bloque(ip) {
+    const t = Date.now();
+    this.echecs = this.echecs.filter((x) => t - x < 60_000);
+    if (this.echecs.length >= ECHECS_GLOBAL) return true;
+    if (!ip) return false;
+    const l = (this.echecsIp.get(ip) || []).filter((x) => t - x < 600_000);
+    this.echecsIp.set(ip, l);
+    return l.length >= ECHECS_IP;
+  }
+  echec(ip) {
+    this.echecs.push(Date.now());
+    if (ip) this.echecsIp.set(ip, [...(this.echecsIp.get(ip) || []), Date.now()]);
+    if (this.echecsIp.size > 5000) this.echecsIp.clear(); // pas de mémoire sans fin
+  }
+  async nouveauGroupe(app, g = aleatoire(16)) {
+    if (await this.s.get("groupe:" + g)) return g;
+    await this.s.put("groupe:" + g, { appareils: [], dernier: {}, cree: Date.now() / 1000 });
+    await this.ajouter(g, app);
+    return g;
+  }
+  async ajouter(g, app) {
+    const grp = await this.s.get("groupe:" + g);
+    if (!grp.appareils.includes(app)) { grp.appareils.push(app); await this.s.put("groupe:" + g, grp); }
+    const idx = (await this.s.get("appgroupes:" + app)) || [];
+    if (!idx.includes(g)) { idx.push(g); await this.s.put("appgroupes:" + app, idx); }
+  }
+  async retirer(g, app) {
+    const grp = await this.s.get("groupe:" + g);
+    const idx = ((await this.s.get("appgroupes:" + app)) || []).filter((x) => x !== g);
+    await this.s.put("appgroupes:" + app, idx);
+    if (!grp) return;
+    grp.appareils = grp.appareils.filter((x) => x !== app);
+    if (grp.appareils.length) { await this.s.put("groupe:" + g, grp); return; }
+    await this.s.delete("groupe:" + g); // plus aucun appareil : la connexion est coupée (jetons supprimés)
+    for (const prefixe of ["jeton:", "renouv:"]) {
+      const tout = await this.s.list({ prefix: prefixe });
+      for (const [k, v] of tout) if (v.groupe === g) await this.s.delete(k);
+    }
+  }
+  async appareilsDe(g) {
+    const grp = await this.s.get("groupe:" + (g || ""));
+    if (!grp) return [];
+    const out = [];
+    for (const id of grp.appareils) {
+      const a = await this.s.get("app:" + id);
+      if (a) out.push({ id, genre: a.genre || "telephone", nom: a.nom || "", dernier: (grp.dernier || {})[a.genre || "telephone"] === id, dernier_tous: (grp.dernier || {}).tous === id });
+    }
+    return out;
+  }
+  // Ménage toutes les heures : codes, demandes, autorisations et jetons expirés sont effacés (27/11/2026) ; rien
+  // d'expiré ne reste stocké (page de confidentialité).
+  async alarm() {
+    const maintenant = Date.now() / 1000;
+    let n = 0;
+    for (const prefixe of ["code:", "demande:", "auth:", "jeton:", "renouv:"]) {
+      const tout = await this.s.list({ prefix: prefixe });
+      for (const [k, v] of tout) if (v && v.expire && v.expire < maintenant) { await this.s.delete(k); n++; }
+    }
+    console.log(`ménage : ${n} entrées expirées effacées`);
+    await this.s.setAlarm(Date.now() + 3600_000);
+  }
+
+  async fetch(req) {
+    if (!this.menage) { this.menage = true; if (!(await this.s.getAlarm())) await this.s.setAlarm(Date.now() + 60_000); }
+    const p = new URL(req.url).pathname;
+    const d = await req.json().catch(() => ({}));
+    const maintenant = Date.now() / 1000;
+    const okApp = async () => { const a = await this.s.get("app:" + d.id); return a && a.secret === (await empreinte(d.secret || "")); };
+    switch (p) {
+      case "/inscrire": {
+        const id = aleatoire(12), secret = aleatoire(32);
+        await this.s.put("app:" + id, { secret: await empreinte(secret), cree: maintenant, genre: d.genre === "pc" ? "pc" : "telephone", nom: d.nom || "" });
+        return json({ appareil_id: id, secret });
+      }
+      case "/genre": { const a = await this.s.get("app:" + d.id); return json({ genre: (a && a.genre) || "telephone" }); }
+      case "/verifier": return json({ ok: await okApp(), inconnu: !(await this.s.get("app:" + d.id)) });
+      case "/code": {
+        if (!(await okApp())) return json({ ok: false });
+        const code = code6();
+        await this.s.put("code:" + code, { app: d.id, expire: maintenant + DUREE_CODE });
+        return json({ ok: true, code });
+      }
+      case "/revoquer": {
+        if (!(await okApp())) return json({ ok: false });
+        // l'appareil quitte toutes ses connexions ; une connexion sans appareil perd ses jetons (d'accès ET de
+        // renouvellement : sinon l'appli Claude pourrait se reconnecter toute seule)
+        for (const g of (await this.s.get("appgroupes:" + d.id)) || []) await this.retirer(g, d.id);
+        await this.s.delete("appgroupes:" + d.id);
+        for (const prefixe of ["jeton:", "renouv:", "code:", "auth:"]) {
+          const tout = await this.s.list({ prefix: prefixe });
+          for (const [k, v] of tout) if (v.app === d.id && !v.groupe) await this.s.delete(k);
+        }
+        // la fiche de l'appareil (type, nom, empreinte du secret) est effacée aussi : rien ne reste de lui ici ;
+        // l'appli oublie son identifiant et se réinscrit à neuf si son connecteur reste allumé (27/11/2026)
+        await this.s.delete("app:" + d.id);
+        return json({ ok: true });
+      }
+      case "/comptes": {
+        if (!(await okApp())) return json({ ok: false });
+        let n = ((await this.s.get("appgroupes:" + d.id)) || []).length;
+        const tout = await this.s.list({ prefix: "renouv:" });
+        for (const [, v] of tout) if (v.app === d.id && !v.groupe && v.expire > maintenant) n++;
+        return json({ ok: true, comptes: n });
+      }
+      case "/client": {
+        const id = aleatoire(18);
+        await this.s.put("client:" + id, { redirect_uris: d.redirect_uris, nom: d.client_name, cree: maintenant });
+        return json({ client_id: id });
+      }
+      case "/client_lire": {
+        const c = await this.s.get("client:" + (d.client_id || ""));
+        return json(c ? { ok: true, redirect_uris: c.redirect_uris, nom: c.nom || "" } : { ok: false });
+      }
+      case "/demande": {
+        const id = aleatoire(16);
+        await this.s.put("demande:" + id, { client_id: d.client_id, redirect_uri: d.redirect_uri, challenge: d.challenge, state: d.state || "",
+          nom: d.nom || "", expire: maintenant + DUREE_DEMANDE });
+        return json({ d: id });
+      }
+      case "/demande_etat": {
+        const g = await this.s.get("demande:" + (d.d || ""));
+        if (!g || g.expire < maintenant) return json({ ok: false });
+        if (!g.code_oauth) return json({ ok: true, pret: false });
+        await this.s.delete("demande:" + d.d);
+        return json({ ok: true, pret: true, code_oauth: g.code_oauth, redirect_uri: g.redirect_uri, state: g.state });
+      }
+      case "/demande_lire": {
+        if (!(await okApp())) return json({ ok: false });
+        const g = await this.s.get("demande:" + (d.d || ""));
+        return json(g && g.expire >= maintenant ? { ok: true, nom: g.nom || "" } : { ok: false });
+      }
+      case "/approuver": {
+        if (!(await okApp())) return json({ ok: false });
+        const g = await this.s.get("demande:" + (d.d || ""));
+        if (!g || g.expire < maintenant || g.code_oauth) return json({ ok: false, raison: "expiree" });
+        const code_oauth = aleatoire(32);
+        await this.s.put("auth:" + code_oauth, { app: d.id, client_id: g.client_id, redirect_uri: g.redirect_uri, challenge: g.challenge, expire: maintenant + DUREE_AUTORISATION });
+        g.code_oauth = code_oauth;
+        await this.s.put("demande:" + d.d, g);
+        return json({ ok: true, nom: g.nom });
+      }
+      case "/echanger_code": {
+        const n = (this.essais.get(d.client_id) || 0) + 1;
+        this.essais.set(d.client_id, n);
+        if (n > ESSAIS_MAX || this.bloque(d.ip)) return json({ ok: false, trop: true });
+        const c = await this.s.get("code:" + d.code);
+        if (!c || c.expire < maintenant) { this.echec(d.ip); return json({ ok: false }); }
+        await this.s.delete("code:" + d.code);
+        this.essais.delete(d.client_id);
+        const code_oauth = aleatoire(32);
+        await this.s.put("auth:" + code_oauth, { app: c.app, client_id: d.client_id, redirect_uri: d.redirect_uri, challenge: d.challenge, expire: maintenant + DUREE_AUTORISATION });
+        return json({ ok: true, code_oauth });
+      }
+      case "/jeton": {
+        let app, groupe;
+        if (d.grant_type === "authorization_code") {
+          const a = await this.s.get("auth:" + (d.code || ""));
+          await this.s.delete("auth:" + (d.code || ""));
+          if (!a || a.expire < maintenant || a.client_id !== d.client_id || a.redirect_uri !== d.redirect_uri || a.challenge !== d.verif) return json({ erreur: "invalid_grant" });
+          app = a.app;
+        } else if (d.grant_type === "refresh_token") {
+          const k = "renouv:" + (await empreinte(d.refresh_token || ""));
+          const r = await this.s.get(k);
+          await this.s.delete(k);
+          if (!r || r.expire < maintenant) return json({ erreur: "invalid_grant" });
+          app = r.app; groupe = r.groupe;
+        } else return json({ erreur: "unsupported_grant_type" });
+        if (groupe) { if (!(await this.s.get("groupe:" + groupe))) return json({ erreur: "invalid_grant" }); }
+        else {
+          if (!(await this.s.get("app:" + app))) return json({ erreur: "invalid_grant" });
+          // nouvelle autorisation = nouvelle connexion ; jeton d'avant la fusion = la connexion « ancien-<appareil> »
+          groupe = await this.nouveauGroupe(app, d.grant_type === "refresh_token" ? "ancien-" + app : undefined);
+        }
+        const acces = aleatoire(32), renouv = aleatoire(32);
+        await this.s.put("jeton:" + (await empreinte(acces)), { groupe, expire: maintenant + DUREE_ACCES });
+        await this.s.put("renouv:" + (await empreinte(renouv)), { groupe, expire: maintenant + DUREE_RENOUV });
+        return json({ access_token: acces, token_type: "Bearer", expires_in: DUREE_ACCES, refresh_token: renouv });
+      }
+      case "/acces": {
+        const k = "jeton:" + (await empreinte(d.jeton || ""));
+        const j = await this.s.get(k);
+        if (!j || j.expire <= maintenant) return json({});
+        if (!j.groupe) { // jeton d'avant la fusion (un seul appareil) : il devient une connexion
+          if (!(await this.s.get("app:" + j.app))) return json({});
+          j.groupe = await this.nouveauGroupe(j.app, "ancien-" + j.app); await this.s.put(k, j);
+        }
+        return (await this.s.get("groupe:" + j.groupe)) ? json({ groupe: j.groupe }) : json({});
+      }
+      // --- une connexion (un ajout du connecteur dans l'appli Claude) = un ou plusieurs appareils reliés
+      case "/groupe": return json({ appareils: await this.appareilsDe(d.groupe) });
+      case "/relier": {
+        const cle = "g:" + d.groupe, n = (this.essais.get(cle) || 0) + 1;
+        this.essais.set(cle, n);
+        if (n > ESSAIS_MAX || this.bloque("")) return json({ ok: false, trop: true });
+        const c = await this.s.get("code:" + String(d.code || "").replace(/\s/g, ""));
+        if (!c || c.expire < maintenant) { this.echec(""); return json({ ok: false }); }
+        await this.s.delete("code:" + String(d.code || "").replace(/\s/g, ""));
+        this.essais.delete(cle);
+        const a = await this.s.get("app:" + c.app);
+        if (!a) return json({ ok: false });
+        if (d.nom) { a.nom = String(d.nom).slice(0, 40); await this.s.put("app:" + c.app, a); }
+        await this.ajouter(d.groupe, c.app);
+        return json({ ok: true, id: c.app, genre: a.genre || "telephone" });
+      }
+      case "/renommer": {
+        const g = await this.s.get("groupe:" + d.groupe);
+        if (!g || !g.appareils.includes(d.id)) return json({ ok: false });
+        const a = await this.s.get("app:" + d.id);
+        a.nom = String(d.nom || "").slice(0, 40); await this.s.put("app:" + d.id, a);
+        return json({ ok: true });
+      }
+      case "/oublier": {
+        const g = await this.s.get("groupe:" + d.groupe);
+        if (!g || !g.appareils.includes(d.id)) return json({ ok: false });
+        await this.retirer(d.groupe, d.id);
+        return json({ ok: true });
+      }
+      case "/dernier": {
+        const g = await this.s.get("groupe:" + d.groupe);
+        if (g) { g.dernier = g.dernier || {}; g.dernier[d.genre] = d.id; g.dernier.tous = d.id; await this.s.put("groupe:" + d.groupe, g); }
+        return json({ ok: true });
+      }
+      case "/outils_pc": { // les actions du PC, gardées pour quand il n'est pas en ligne
+        if (d.outils) { await this.s.put("outils_pc", d.outils); return json({ ok: true }); }
+        return json({ outils: (await this.s.get("outils_pc")) || [] });
+      }
+      case "/nommer": { // l'appareil lui-même donne son nom (versions récentes de Pocketgeist)
+        if (!(await okApp())) return json({ ok: false });
+        const a = await this.s.get("app:" + d.id);
+        if (!a.nom) { a.nom = String(d.nom || "").slice(0, 40); await this.s.put("app:" + d.id, a); }
+        return json({ ok: true });
+      }
+    }
+    return json({ erreur: "inconnu" }, 404);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Appareil : garde la connexion WebSocket du téléphone et lui transmet les gestes
+export class Appareil {
+  constructor(state) { this.state = state; this.attente = new Map(); this.n = 0;
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (req.headers.get("upgrade") === "websocket") {
+      for (const ancien of this.state.getWebSockets()) try { ancien.close(1000, "remplacé"); } catch {}
+      const [client, serveur] = Object.values(new WebSocketPair());
+      this.state.acceptWebSocket(serveur);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/en_ligne") return json({ ok: this.state.getWebSockets().length > 0 });
+    if (url.pathname === "/fermer") { // fiche effacée : la liaison de l'appareil est coupée
+      for (const w of this.state.getWebSockets()) { try { w.close(4401, "efface"); } catch (_) {} }
+      return json({ ok: true });
+    }
+    if (url.pathname === "/appel") {
+      const { methode, params, delai } = await req.json();
+      const ws = this.state.getWebSockets()[0];
+      if (!ws) return json({ erreur: "L'appareil n'est pas connecté (Pocketgeist fermé, sans réseau, ou connecteur désactivé)." });
+      const id = ++this.n;
+      const promesse = new Promise((ok) => { this.attente.set(id, ok); setTimeout(() => { if (this.attente.delete(id)) ok({ erreur: "Le téléphone ne répond pas." }); }, (delai || 60) * 1000); });
+      ws.send(JSON.stringify({ id, method: methode, params: params || {} }));
+      return json(await promesse);
+    }
+    return json({ erreur: "inconnu" }, 404);
+  }
+  async webSocketMessage(ws, message) {
+    let d; try { d = JSON.parse(message); } catch { return; }
+    const ok = this.attente.get(d.id);
+    if (ok) { this.attente.delete(d.id); ok(d); }
+  }
+  async webSocketClose(ws, code) { try { ws.close(code, "fin"); } catch {} }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Outils MCP (mêmes noms et même comportement que l'outil MCP local `mcp/pocketgeist_mcp.py`)
+class Erreur extends Error {}
+let IA = "";
+let BASE = "";
+
+async function notePersonne(stub) {
+  const notes = [];
+  if (stub.__attente > 3) notes.push(`⏸ Il a fallu attendre ${stub.__attente} s que la personne appuie sur ▶ (elle avait la main) : relis l'écran avant de continuer, il a pu changer.`);
+  try {
+    const e = await geste(stub, "session/etat", { __essai: true });
+    const ms = e && typeof e === "object" ? Number(e.geste_ms ?? -1) : -1;
+    if (ms >= 0 && ms < 15000 && !(stub.__attente > 3)) notes.push(`⚠ La personne a touché le téléphone il y a ${Math.max(1, Math.floor(ms / 1000))} s : ton geste a pu être gêné ou interrompu. Relis l'écran ; si ça se répète, demande-lui de ne pas toucher pendant que tu agis.`);
+    if (e && e.pause) notes.push("⏸ Le pilotage est en pause en ce moment (la personne a la main) : tes prochains gestes attendront qu'elle appuie sur ▶.");
+  } catch {}
+  try { // ce que la personne t'a écrit dans Pocketgeist (bouton des échanges) depuis ton dernier outil (26/11/2026)
+    const m = await geste(stub, "session/messages", {});
+    for (const t of (m && m.messages) || []) notes.push(`💬 La personne t'écrit : « ${t} ». Tiens-en compte avant de continuer ; si elle te pose une question, réponds-lui (dans ta réponse, ou avec l'action question si tu as besoin d'elle).`);
+  } catch {}
+  stub.__attente = 0;
+  return notes.join("\n");
+}
+
+async function geste(stub, methode, params, delai) {
+  params = { ...(params || {}), _seance: stub.__seance || "" };
+  const r = await rpc(stub, "/appel", { methode, params, delai });
+  if (r.erreur) throw new Erreur(r.erreur);
+  const res = r.result !== undefined ? r.result : r;
+  if (res && typeof res === "object" && res.status && res.status !== "success") {
+    // pause (accord demandé, personne qui a la main) : on attend un peu et on réessaie, sauf après « Arrêter »
+    const err = String(res.error || "");
+    if (/^PAUSE/.test(err) && !/arrêté/.test(err) && !params.__essai) {
+      stub.__attente = (stub.__attente || 0);
+      for (let i = 0; i < 30; i++) {
+        await attendre(3000);
+        stub.__attente += 3;
+        const r2 = await rpc(stub, "/appel", { methode, params, delai });
+        const v2 = r2.result !== undefined ? r2.result : r2;
+        if (!(v2 && typeof v2 === "object" && v2.status && v2.status !== "success" && /^PAUSE/.test(String(v2.error || "")) && !/arrêté/.test(String(v2.error || "")))) {
+          if (v2 && typeof v2 === "object" && v2.status && v2.status !== "success") throw new Erreur("Pocketgeist : " + (v2.error || JSON.stringify(v2)));
+          let w = v2 && v2.result !== undefined ? v2.result : v2;
+          if (typeof w === "string" && /^[\[{]/.test(w)) { try { w = JSON.parse(w); } catch {} }
+          return w;
+        }
+      }
+    }
+    throw new Erreur("Pocketgeist : " + (res.error || JSON.stringify(res)));
+  }
+  let v = res && res.result !== undefined ? res.result : res;
+  if (typeof v === "string" && /^[\[{]/.test(v)) { try { v = JSON.parse(v); } catch {} }
+  return v;
+}
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function elements(stub) {
+  const etat = await geste(stub, "state", { filter: true });
+  const out = [];
+  const walk = (n) => {
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (!n || typeof n !== "object") return;
+    const texte = (n.text || n.contentDescription || n.hint || "").trim();
+    const b = n.boundsInScreen;
+    if ((texte || n.isClickable || n.isCheckable || n.isEditable) && n.isVisibleToUser !== false && b) {
+      const e = { texte: texte.slice(0, 120), x: Math.floor((b.left + b.right) / 2), y: Math.floor((b.top + b.bottom) / 2) };
+      const rid = (n.resourceId || "").split("/").pop(); if (rid) e.id = rid;
+      const classe = (n.className || "").split(".").pop();
+      if (["Switch", "CheckBox", "RadioButton", "EditText", "Button", "ImageButton"].includes(classe)) e.type = classe;
+      if (n.isCheckable) e.coche = !!n.isChecked;
+      if (n.isEditable) e.modifiable = true;
+      if (n.isClickable) e.cliquable = true;
+      out.push(e);
+    }
+    (n.children || []).forEach(walk);
+  };
+  walk(etat && etat.a11y_tree);
+  return [etat && etat.phone_state || {}, out];
+}
+async function resume(stub) {
+  const [ps, els] = await elements(stub);
+  const l = [`Appli au premier plan : ${ps.currentApp} (${ps.packageName}) | clavier visible : ${ps.keyboardVisible}`];
+  for (const e of els) l.push(`- ${JSON.stringify(e.texte)} @(${e.x},${e.y}) ` + Object.entries(e).filter(([k]) => !["texte", "x", "y"].includes(k)).map(([k, v]) => `${k}=${v}`).join(" "));
+  return l.join("\n");
+}
+async function apres(stub, ms = 800) { await attendre(ms); return "\n\nÉcran après le geste :\n" + (await resume(stub)); }
+
+const TOUCHES = { retour: 1, accueil: 2, recentes: 3, notifications: 4, reglages_rapides: 5, alimentation: 6, verrouiller: 8 };
+const REGLAGES = { wifi: "android.settings.WIFI_SETTINGS", bluetooth: "android.settings.BLUETOOTH_SETTINGS", affichage: "android.settings.DISPLAY_SETTINGS",
+  son: "android.settings.SOUND_SETTINGS", batterie: "android.intent.action.POWER_USAGE_SUMMARY", applis: "android.settings.APPLICATION_SETTINGS",
+  accessibilite: "android.settings.ACCESSIBILITY_SETTINGS", localisation: "android.settings.LOCATION_SOURCE_SETTINGS", langue: "android.settings.LOCALE_SETTINGS",
+  date: "android.settings.DATE_SETTINGS", notifications: "android.settings.ALL_APPS_NOTIFICATION_SETTINGS", reglages: "android.settings.SETTINGS" };
+
+async function appui(stub, a) {
+  if (a.texte) {
+    const [, els] = await elements(stub);
+    let c = els.filter((e) => e.texte === a.texte);
+    if (!c.length) c = els.filter((e) => e.texte.toLowerCase().includes(String(a.texte).toLowerCase()));
+    if (!c.length) throw new Erreur(`Aucun élément « ${a.texte} » à l'écran. Utilise l'action « ecran ».`);
+    if (c.length > 1 && c[0].texte !== a.texte) throw new Erreur("Plusieurs éléments correspondent : " + c.slice(0, 8).map((e) => JSON.stringify(e.texte)).join(", "));
+    try { await geste(stub, "click", { text: c[0].texte, long: !!a.long }); return `« ${c[0].texte} » actionné.`; }
+    catch (e) { if (String(e.message).includes("PAUSE")) throw e; }
+    a = { ...a, x: c[0].x, y: c[0].y };
+  }
+  if (a.x === undefined || a.y === undefined) throw new Erreur("Donne soit texte, soit x et y.");
+  if (a.long) await geste(stub, "swipe", { startX: a.x, startY: a.y, endX: a.x, endY: a.y, duration: 800 });
+  else await geste(stub, "tap", { x: a.x, y: a.y });
+  return `Appui à (${a.x},${a.y}).`;
+}
+async function ecrire(stub, a) {
+  try { await geste(stub, "set_text", a.champ ? { value: a.texte, text: a.champ } : { value: a.texte }); return "Texte écrit dans le champ."; }
+  catch (e) { if (String(e.message).includes("PAUSE") || a.champ) throw e; }
+  await geste(stub, "keyboard/input", { base64_text: btoa(unescape(encodeURIComponent(a.texte))), clear: a.effacer !== false });
+  return "Texte saisi au clavier.";
+}
+async function ouvrir(stub, a) {
+  let cible = a.appli;
+  if (!cible.includes(".")) {
+    const r = await geste(stub, "packages", {});
+    const paquets = (r && r.packages) || r || [];
+    let t = paquets.filter((x) => (x.label || "").toLowerCase() === cible.toLowerCase());
+    if (!t.length) t = paquets.filter((x) => (x.label || "").toLowerCase().includes(cible.toLowerCase()));
+    if (!t.length) throw new Erreur(`Aucune appli nommée « ${cible} ». Utilise l'action « applis ».`);
+    cible = t[0].packageName;
+  }
+  await geste(stub, "app", { package: cible });
+  return `Appli ${cible} lancée.`;
+}
+async function raccourci(stub, a) {
+  let d;
+  switch (a.type) {
+    case "alarme": d = { action: "android.intent.action.SET_ALARM", extras: JSON.stringify({ "android.intent.extra.alarm.HOUR": +a.heure, "android.intent.extra.alarm.MINUTES": +(a.minute || 0), "android.intent.extra.alarm.MESSAGE": a.message || "", "android.intent.extra.alarm.SKIP_UI": true }) }; break;
+    case "minuteur": d = { action: "android.intent.action.SET_TIMER", extras: JSON.stringify({ "android.intent.extra.alarm.LENGTH": +a.secondes, "android.intent.extra.alarm.MESSAGE": a.message || "", "android.intent.extra.alarm.SKIP_UI": true }) }; break;
+    case "web": d = { action: "android.intent.action.VIEW", data: a.url }; break;
+    case "carte": d = { action: "android.intent.action.VIEW", data: "geo:0,0?q=" + encodeURIComponent(a.lieu) }; break;
+    case "numero": d = { action: "android.intent.action.DIAL", data: "tel:" + a.numero }; break;
+    case "reglages": if (!REGLAGES[a.page || "reglages"]) throw new Erreur("Page inconnue : " + Object.keys(REGLAGES).join(", ")); d = { action: REGLAGES[a.page || "reglages"] }; break;
+    default: throw new Erreur("type : alarme, minuteur, web, carte, numero ou reglages");
+  }
+  await geste(stub, "intent", d);
+  return `Raccourci ${a.type} lancé.`;
+}
+const GESTES = {
+  appuyer: appui, ecrire, ouvrir, raccourci,
+  glisser: async (s, a) => { await geste(s, "swipe", { startX: +a.x1, startY: +a.y1, endX: +a.x2, endY: +a.y2, duration: +(a.duree_ms || 400) }); return "Glissade faite."; },
+  touche: async (s, a) => { if (!(a.touche in TOUCHES)) throw new Erreur("Touche inconnue"); await geste(s, "global", { action: TOUCHES[a.touche] }); return `Touche ${a.touche}.`; },
+};
+
+const ANNONCE = { annonce: { type: "string", description: "Une phrase courte, dans la langue de la personne, qui dit ce que tu fais et pourquoi (affichée en sous-titre sur son téléphone). Au premier appel, dis toute la tâche (ce que tu vas faire et pourquoi) : la personne la lit dans la bulle avant de t'autoriser." } };
+
+const OUTILS = {
+  telephone_ecran: ["Lit l'écran du téléphone : appli au premier plan et éléments visibles (texte, centre x/y, cases cochées, champs). À appeler avant d'agir.", {}, [], (s) => resume(s)],
+  telephone_capture: ["Capture d'écran JPEG réduite. Préférer l'action « ecran » ; seulement si le texte ne suffit pas.", {}, [], async (s) => {
+    const r = await geste(s, "screenshot", { hideOverlay: true, format: "jpeg", qualite: 70, largeur: 720 }, 120);
+    const b64 = typeof r === "string" ? r : r && (r.image || r.data || r.base64 || r.screenshot);
+    if (!b64) throw new Erreur("Capture vide"); return { image: b64 }; }],
+  telephone_appuyer: ["Appuie sur un élément, par son texte (exact de préférence) ou par x/y ; long=true pour un appui long. Renvoie l'écran après le geste.",
+    { texte: { type: "string" }, x: { type: "integer" }, y: { type: "integer" }, long: { type: "boolean" } }, [], async (s, a) => (await appui(s, a)) + (await apres(s))],
+  telephone_glisser: ["Glissade à un doigt de (x1,y1) à (x2,y2), une à la fois en vérifiant l'écran renvoyé.",
+    { x1: { type: "integer" }, y1: { type: "integer" }, x2: { type: "integer" }, y2: { type: "integer" }, duree_ms: { type: "integer" } }, ["x1", "y1", "x2", "y2"], async (s, a) => (await GESTES.glisser(s, a)) + (await apres(s))],
+  telephone_touche: ["Touche système : " + Object.keys(TOUCHES).join(", ") + ".", { touche: { type: "string", enum: Object.keys(TOUCHES) } }, ["touche"], async (s, a) => (await GESTES.touche(s, a)) + (await apres(s))],
+  telephone_ecrire: ["Écrit du texte dans le champ désigné par champ (son texte ou indice), sinon dans le champ actif.",
+    { texte: { type: "string" }, champ: { type: "string" }, effacer: { type: "boolean" } }, ["texte"], async (s, a) => (await ecrire(s, a)) + (await apres(s, 500))],
+  telephone_applis: ["Liste les applis lançables (nom = paquet).", {}, [], async (s) => { const r = await geste(s, "packages", {}); return ((r && r.packages) || r || []).map((p) => `${p.label} = ${p.packageName}`).join("\n"); }],
+  telephone_ouvrir: ["Ouvre une appli par son nom affiché ou son paquet.", { appli: { type: "string" } }, ["appli"], async (s, a) => (await ouvrir(s, a)) + (await apres(s, 1500))],
+  telephone_raccourci: ["Action Android directe sans menus : type=alarme (heure, minute, message), minuteur (secondes, message), web (url), carte (lieu), numero (numero : clavier d'appel sans appeler), reglages (page : " + Object.keys(REGLAGES).join(", ") + ").",
+    { type: { type: "string", enum: ["alarme", "minuteur", "web", "carte", "numero", "reglages"] }, heure: { type: "integer" }, minute: { type: "integer" }, secondes: { type: "integer" }, message: { type: "string" }, url: { type: "string" }, lieu: { type: "string" }, numero: { type: "string" }, page: { type: "string" } },
+    ["type"], async (s, a) => (await raccourci(s, a)) + (await apres(s, 1500))],
+  telephone_sequence: ["Enchaîne plusieurs actions sûres (écran relu à la fin) : actions = liste de {action: appuyer|glisser|touche|ecrire|ouvrir|raccourci|attendre, + paramètres}.",
+    { actions: { type: "array", items: { type: "object" } } }, ["actions"], async (s, a) => {
+      const faits = [];
+      for (const [i, act] of (a.actions || []).entries()) {
+        try {
+          if (act.action === "attendre") { await attendre(Math.min(+act.secondes || 1, 10) * 1000); faits.push(`${i + 1}. attente`); continue; }
+          if (!GESTES[act.action]) throw new Erreur("action inconnue " + act.action);
+          faits.push(`${i + 1}. ` + (await GESTES[act.action](s, act)));
+        } catch (e) { faits.push(`${i + 1}. ÉCHEC : ${e.message} (actions suivantes non faites)`); break; }
+        await attendre(400);
+      }
+      return faits.join("\n") + (await apres(s));
+    }],
+  telephone_a_toi: ["Quand la personne doit faire elle-même un geste que tu ne peux pas faire (Installer de Play Protect, mot de passe, empreinte…) : geste = ce qu'elle doit faire, à l'impératif et court. C'est affiché sous la bulle, le pilotage se met en pause, et l'outil attend qu'elle appuie sur ▶ (2 min, rappelle-le pour attendre encore). element = ce qu'il faut toucher, à donner CHAQUE FOIS que c'est possible : son texte exact (ex. « Installer » ; plusieurs noms séparés par « | », ex. « Mettre à jour|Update »), ou pour une icône sans texte son identifiant (« id:topbar_action_Settings ») ou sa position (« 1008,204 ») : Pocketgeist l'entoure en orange. Après ▶, vérifie à l'écran que c'est fait.",
+    { geste: { type: "string" }, element: { type: "string" } }, ["geste"], async (s, a) => {
+      await geste(s, "session/a_toi", { texte: String(a.geste || "").slice(0, 200), element: String(a.element || "").slice(0, 160) });
+      for (let i = 0; i < 40; i++) {
+        await attendre(3000);
+        const e = await geste(s, "session/etat", {}).catch(() => null);
+        if (e && !e.pause) return "La personne a appuyé sur ▶. Relis l'écran pour vérifier qu'elle a bien fait le geste demandé : si ce n'est pas fait, redemande-le avec l'action « a_toi » en disant ce qui manque ; sinon continue.";
+        if (e && e.raison === "arret") return "ARRÊT : la personne a arrêté le pilotage. Arrête-toi.";
+      }
+      return "Pas encore repris : rappelle l'action « a_toi » pour attendre encore, ou demande-lui dans la conversation.";
+    }],
+  telephone_question: ["Tu as besoin d'une décision ou d'une information de la personne pendant la tâche (cas imprévu, choix, donnée que tu n'as pas) ? Pose-lui la question ici au lieu de couper la séance : la séance attend, la bulle le dit, elle répond dans Pocketgeist, l'outil te rend sa réponse et tu continues. question = une phrase claire, dans sa langue, compréhensible seule ; choix = réponses toutes prêtes si possible (6 au plus ; elle peut aussi écrire). Jamais pour un mot de passe, un code ou un secret (pour un geste, c'est a_toi). PAUSE = rappelle avec la même question pour attendre encore ; si elle t'a répondu dans la conversation, rappelle avec retirer=true.",
+    { question: { type: "string" }, choix: { type: "array", items: { type: "string" } }, retirer: { type: "boolean" } }, ["question"], async (s, a) => {
+      if (a.retirer) { await geste(s, "session/question_retirer", {}); return "Question retirée de la bulle. Continue avec la réponse qu'elle t'a donnée dans la conversation."; }
+      const choix = (Array.isArray(a.choix) ? a.choix : String(a.choix || "").split("|")).map(c => String(c).slice(0, 80)).filter(Boolean).slice(0, 6);
+      const r = await geste(s, "session/question", { question: String(a.question || "").slice(0, 600), choix: choix.join("|") });
+      const num = r && r.numero;
+      for (let i = 0; i < 40; i++) {
+        await attendre(3000);
+        const e = await geste(s, "session/question_etat", {}).catch(() => null);
+        if (!e || (num && e.numero !== num)) continue;
+        if (e.etat === "repondue") return "Réponse de la personne : " + (e.reponse || "") + "\nContinue la tâche avec cette réponse (relis l'écran d'abord).";
+        if (e.etat === "arret") return "ARRÊT : la personne a arrêté le pilotage. Arrête-toi.";
+        if (e.etat === "retiree") return "La question n'attend plus (séance terminée ou question retirée). Parle-lui dans la conversation.";
+      }
+      return "PAUSE: pas encore de réponse. Rappelle l'action « question » avec la même question pour attendre encore (elle n'est pas reposée).";
+    }],
+  telephone_autoriser: ["La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES ou APPLI_PROTEGEE) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, ou appli:<paquet> pour une appli interdite ; raison = une phrase : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. N'insiste jamais après un non.",
+    { reglage: { type: "string" }, raison: { type: "string" } }, ["reglage"], async (s, a) => {
+      const r = await geste(s, "session/autoriser", { reglage: String(a.reglage || ""), raison: String(a.raison || "").slice(0, 200) });
+      if (String(r).includes("deja")) return "Déjà autorisé.";
+      if (String(r).includes("inconnu")) return "Réglage inconnu : mdp_ia, connexion_ia, reglages_ia ou install_ia.";
+      for (let i = 0; i < 40; i++) {
+        await attendre(3000);
+        const e = await geste(s, "session/droit_etat", {}).catch(() => null);
+        if (e && e.reponse) return e.reponse === "non" ? "REFUSED: la personne a refusé. Fais autrement, ou parle-lui." : "Autorisé : réessaie.";
+      }
+      return "Pas encore de réponse : rappelle l'action « autoriser » pour attendre encore.";
+    }],
+  telephone_terminer: ["À appeler quand tu as FINI d'utiliser le téléphone : le halo s'éteint et la personne voit que tu as terminé.", {}, [], async (s) => { await geste(s, "session/end", {}); return "Séance terminée."; }],
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Un seul connecteur pour tous les appareils (décision du 05/11/2026 : l'offre gratuite de Claude n'autorise qu'un
+// connecteur personnalisé). Une connexion (un ajout du connecteur dans l'appli Claude) relie un ou plusieurs appareils ;
+// l'IA ne choisit l'appareil que si c'est vraiment ambigu : l'action dit si c'est un téléphone ou un PC, un seul
+// appareil de ce type en ligne = lui, plusieurs = le dernier utilisé (ou celui nommé dans « appareil »).
+const ACTIONS_TEL = Object.keys(OUTILS).map((n) => n.replace(/^telephone_/, ""));
+const ACTIONS_CONNEXION = {
+  appareils: "Liste les appareils reliés à ce connecteur (nom, type, en ligne ou non, dernier utilisé).",
+  relier: "Relie un autre appareil à ce connecteur : la personne ouvre Pocketgeist (téléphone) ou Pocketgeist Desktop (PC) sur cet appareil, Réglages → Connecteur → « Afficher un code », et te donne le code à 6 chiffres. Paramètres : code (obligatoire), nom (facultatif, ex. « PC du bureau »).",
+  renommer: "Donne un nom à un appareil relié. Paramètres : appareil (son nom actuel), nom.",
+  oublier: "Retire un appareil de ce connecteur (il n'est plus pilotable d'ici ; il reste installé). Paramètre : appareil. Seulement à la demande de la personne.",
+};
+// Le navigateur cloud de la personne (son VPS, son NAS : kit de la page de téléchargement), joint par son téléphone ou
+// son PC, qui relaie (27/11/2026). Rien à relier de plus ici ; l'accord se donne dans la bulle, comme pour le reste.
+const ACTIONS_NAVIGATEUR = ["ouvrir", "lire", "cliquer", "ecrire", "retour", "defiler", "touche", "onglets", "onglet",
+  "nouvel_onglet", "fermer_onglet", "garder_onglet", "capture", "telecharger", "telechargements", "attendre",
+  "apercu_telephone", "a_toi", "question", "terminer"];
+ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin.";
+const PROPS_CONNEXION = {
+  appareil: { type: "string", description: "Facultatif : le nom de l'appareil à piloter, seulement si plusieurs appareils du même type sont reliés et que la personne a dit lequel. Sinon ne le mets pas : le bon appareil est choisi tout seul." },
+  code: { type: "string", description: "Action relier : le code à 6 chiffres affiché par l'appareil." },
+  nom: { type: "string", description: "Actions relier et renommer : le nom de l'appareil. Action navigateur (touche) : la touche." },
+  quoi: { type: "string", description: "Action navigateur : ce qu'il faut faire dans le navigateur cloud (ouvrir, lire, cliquer…)." },
+};
+const sansAccent = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+
+async function listeAppareils(ctx) {
+  const liste = (await rpc(registre(ctx.env), "/groupe", { groupe: ctx.groupe })).appareils || [];
+  await Promise.all(liste.map(async (a) => { try { a.en_ligne = !!(await rpc(appareil(ctx.env, a.id), "/en_ligne", {})).ok; } catch { a.en_ligne = false; } }));
+  for (const a of liste) {
+    const base = a.genre === "pc" ? "PC" : "Téléphone";
+    const memes = liste.filter((x) => x.genre === a.genre && !x.nom);
+    a.nom_affiche = a.nom || (memes.length > 1 ? `${base} ${memes.indexOf(a) + 1}` : base);
+  }
+  return liste;
+}
+const COMMENT_RELIER = (genre) => genre === "pc"
+  ? "Aucun PC relié à ce connecteur. Pour en relier un : dans Pocketgeist Desktop sur ce PC, Réglages → Connecteur → « Afficher un code », puis action « relier » avec ce code."
+  : "Aucun téléphone relié à ce connecteur. Pour en relier un : dans Pocketgeist sur ce téléphone, Réglages → Connecteur → « Afficher un code », puis action « relier » avec ce code.";
+
+function choisir(liste, genre, demande) {
+  let c = liste.filter((a) => a.genre === genre);
+  if (demande) {
+    const n = sansAccent(demande);
+    let t = liste.filter((a) => sansAccent(a.nom_affiche) === n);
+    if (!t.length) t = liste.filter((a) => sansAccent(a.nom_affiche).includes(n) || n.includes(sansAccent(a.nom_affiche)));
+    if (t.length && !t.some((a) => a.genre === genre))
+      return { erreur: `« ${t[0].nom_affiche} » est un ${t[0].genre === "pc" ? "PC" : "téléphone"} : cette action est pour un ${genre === "pc" ? "PC" : "téléphone"}. Regarde la liste des actions de l'outil.` };
+    t = t.filter((a) => a.genre === genre);
+    if (!t.length) return { erreur: `Aucun appareil « ${demande} ». Appareils reliés : ${liste.map((a) => a.nom_affiche).join(", ") || "aucun"}.` };
+    c = t;
+  }
+  if (!c.length) return { erreur: COMMENT_RELIER(genre) };
+  const enLigne = c.filter((a) => a.en_ligne);
+  if (!enLigne.length) return { erreur: `${c.length === 1 ? `« ${c[0].nom_affiche} » n'est pas en ligne` : "Aucun de ces appareils n'est en ligne"} (${genre === "pc" ? "PC éteint ou en veille, ou Pocketgeist Desktop fermé" : "Pocketgeist fermé, téléphone sans réseau"}, ou connecteur désactivé). Dis-le à la personne.` };
+  if (enLigne.length === 1) return { a: enLigne[0] };
+  return { a: enLigne.find((a) => a.dernier) || enLigne[0], doute: enLigne };
+}
+
+async function outilsPc(ctx, liste) {
+  // les actions du PC : demandées à un PC en ligne (et gardées), sinon les dernières connues
+  for (const a of liste.filter((x) => x.genre === "pc" && x.en_ligne)) {
+    const r = await rpc(appareil(ctx.env, a.id), "/appel", { methode: "mcp/outils", params: {}, delai: 30 }).catch(() => ({}));
+    const outils = (r.result && r.result.outils) || [];
+    if (outils.length) { await rpc(registre(ctx.env), "/outils_pc", { outils }); return outils; }
+  }
+  return (await rpc(registre(ctx.env), "/outils_pc", {})).outils || [];
+}
+const lignesPc = (outils) => outils.map((o) => `- ${o.name} : ${String(o.description || "").slice(0, 600)}`).join("\n");
+
+async function OUTIL(ctx) {
+  const liste = await listeAppareils(ctx);
+  const tel = liste.some((a) => a.genre === "telephone"), pc = liste.some((a) => a.genre === "pc");
+  const proprietes = { action: { type: "string", description: "Ce que tu fais (voir la liste dans la description de l'outil)." }, ...ANNONCE, ...PROPS_CONNEXION };
+  const parties = ["Pilote les appareils de la personne reliés à ce connecteur (Pocketgeist : téléphone Android ; Pocketgeist Desktop : PC Windows). Choisis l'action avec « action », et ses paramètres à côté. L'appareil est choisi tout seul d'après l'action (téléphone ou PC) ; ne mets « appareil » que si la personne a nommé l'un de plusieurs appareils du même type."];
+  if (tel) {
+    const l = [];
+    for (const [nom, [desc, props, req]] of Object.entries(OUTILS)) {
+      l.push(`- ${nom.replace(/^telephone_/, "")} : ${desc}` + (Object.keys(props).length ? ` Paramètres : ${Object.keys(props).join(", ")}${req.length ? ` (obligatoires : ${req.join(", ")})` : ""}.` : ""));
+      for (const [k, v] of Object.entries(props)) if (!(k in proprietes)) proprietes[k] = v;
+    }
+    parties.push("Actions du téléphone :\n" + l.join("\n"));
+  }
+  if (pc) {
+    const outils = await outilsPc(ctx, liste);
+    for (const o of outils) for (const [k, v] of Object.entries((o.inputSchema || {}).properties || {})) if (!(k in proprietes)) proprietes[k] = v;
+    parties.push("Actions du PC (noms en anglais ; résous chaque tâche par le moyen le plus efficace pour elle : Commande, Page pour une page web, actions directes, la souris quand c'est le seul moyen ; EndSession à la fin) :\n" + (outils.length ? lignesPc(outils) : "(le PC n'est pas en ligne : action « appareils » pour vérifier)"));
+  }
+  parties.push("Actions du connecteur :\n" + Object.entries(ACTIONS_CONNEXION).map(([k, v]) => `- ${k} : ${v}`).join("\n"));
+  if (!liste.length) parties.push("Aucun appareil n'est encore relié : action « relier » avec le code affiché par l'appareil.");
+  return { name: "pocketgeist", description: parties.join("\n\n"), inputSchema: { type: "object", properties: proprietes, required: ["action"] } };
+}
+
+async function actionNavigateur(ctx, a) {
+  const quoi = String(a.quoi || "");
+  if (!ACTIONS_NAVIGATEUR.includes(quoi)) throw new Erreur("Donne « quoi » : " + ACTIONS_NAVIGATEUR.join(", ") + ".");
+  const liste = (await listeAppareils(ctx)).filter((x) => x.en_ligne).sort((x, y) => (y.dernier_tous ? 1 : 0) - (x.dernier_tous ? 1 : 0));
+  let relais = null;
+  for (const x of liste) {
+    const r = await rpc(appareil(ctx.env, x.id), "/appel", { methode: "distant/etat", params: {}, delai: 15 }).catch(() => ({}));
+    const v = r.result !== undefined ? r.result : r;
+    if (v && v.relie) { relais = x; break; }
+  }
+  if (!relais) throw new Erreur("Aucun navigateur cloud joignable : la personne doit l'installer (kit de la page de téléchargement de Pocketgeist) et le régler dans Pocketgeist (Réglages → Mon navigateur cloud), sur un téléphone ou un PC en ligne.");
+  const donnees = { ...a, ia: IA || "Claude" };
+  delete donnees.quoi; delete donnees.appareil; delete donnees.code;
+  const r = await rpc(appareil(ctx.env, relais.id), "/appel", { methode: "distant/appel", params: { action: quoi, donnees }, delai: 280 });
+  const v = r.result !== undefined ? r.result : r;
+  if (r.erreur) throw new Erreur(r.erreur);
+  if (v && v.erreur) throw new Erreur(String(v.erreur));
+  if (v && v.jpeg) return [{ type: "image", data: v.jpeg, mimeType: "image/jpeg" }];
+  return [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }];
+}
+
+async function actionConnexion(ctx, action, a) {
+  const reg = registre(ctx.env);
+  if (action === "appareils") {
+    const liste = await listeAppareils(ctx);
+    if (!liste.length) return "Aucun appareil relié. " + COMMENT_RELIER("telephone").replace(/^Aucun téléphone relié à ce connecteur\. /, "");
+    return liste.map((x) => `- ${x.nom_affiche} : ${x.genre === "pc" ? "PC (Pocketgeist Desktop)" : "téléphone (Pocketgeist)"}, ${x.en_ligne ? "en ligne" : "pas en ligne"}${x.dernier_tous ? ", utilisé en dernier" : ""}`).join("\n");
+  }
+  if (action === "relier") {
+    const r = await rpc(reg, "/relier", { groupe: ctx.groupe, code: String(a.code || ""), nom: a.nom ? String(a.nom) : "" });
+    if (r.trop) throw new Erreur("Trop d'essais : demande à la personne un nouveau code dans Pocketgeist, et réessaie dans quelques minutes.");
+    if (!r.ok) throw new Erreur("Code faux ou expiré (valable 2 minutes) : demande-lui d'afficher un nouveau code.");
+    const liste = await listeAppareils(ctx);
+    const x = liste.find((y) => y.id === r.id) || {};
+    let t = `« ${x.nom_affiche || (r.genre === "pc" ? "PC" : "Téléphone")} » est relié à ce connecteur (${r.genre === "pc" ? "PC" : "téléphone"}${x.en_ligne ? ", en ligne" : ", pas en ligne pour l'instant"}).`;
+    if (r.genre === "pc") { const o = await outilsPc(ctx, liste); if (o.length) t += " Ses actions (même outil « pocketgeist ») :\n" + lignesPc(o); }
+    else t += " Ses actions (même outil « pocketgeist ») : " + ACTIONS_TEL.join(", ") + ".";
+    return t;
+  }
+  const liste = await listeAppareils(ctx);
+  const n = sansAccent(a.appareil);
+  const x = liste.find((y) => sansAccent(y.nom_affiche) === n) || liste.find((y) => n && sansAccent(y.nom_affiche).includes(n));
+  if (!x) throw new Erreur(`Aucun appareil « ${a.appareil || ""} ». Appareils reliés : ${liste.map((y) => y.nom_affiche).join(", ") || "aucun"}.`);
+  if (action === "renommer") {
+    if (!String(a.nom || "").trim()) throw new Erreur("Donne le nouveau nom dans « nom ».");
+    await rpc(reg, "/renommer", { groupe: ctx.groupe, id: x.id, nom: String(a.nom).trim() });
+    return `« ${x.nom_affiche} » s'appelle maintenant « ${String(a.nom).trim().slice(0, 40)} ».`;
+  }
+  await rpc(reg, "/oublier", { groupe: ctx.groupe, id: x.id });
+  return `« ${x.nom_affiche} » n'est plus relié à ce connecteur.` + (liste.length === 1 ? " C'était le dernier appareil : la connexion est coupée (il faudra rajouter le connecteur)." : "");
+}
+
+async function appelTelephone(stub, nom, a) {
+  const o = OUTILS[nom];
+  if (!o) return { content: [{ type: "text", text: "Action inconnue" }], isError: true };
+  if (nom !== "telephone_terminer") {
+    await geste(stub, "session/start", { ia: IA || "claude" }).catch(() => {});
+    if (a.annonce) await geste(stub, "session/annonce", { texte: String(a.annonce).slice(0, 220) }).catch(() => {});
+  }
+  stub.__attente = 0;
+  const r = await o[3](stub, a);
+  const contenu = r && r.image ? [{ type: "image", data: r.image, mimeType: "image/jpeg" }] : [{ type: "text", text: String(r) }];
+  // ce que la personne a fait pendant l'outil : sinon l'IA croit à un geste raté
+  const note = nom === "telephone_terminer" ? "" : await notePersonne(stub);
+  if (note) contenu.push({ type: "text", text: note });
+  return { content: contenu };
+}
+
+async function appelPc(stub, nom, a) {
+  const r = await rpc(stub, "/appel", { methode: "mcp/appel", params: { nom, arguments: a, seance: stub.__seance || "", ia: IA }, delai: 290 });
+  if (r.erreur) return { content: [{ type: "text", text: "Erreur : " + r.erreur }], isError: true };
+  const res = r.result || {};
+  return { content: res.content || [{ type: "text", text: String(res.error || "(rien)") }], isError: !!res.isError };
+}
+
+async function traiterMcp(m, ctx) {
+  const { id, method } = m;
+  const params = m.params || {};
+  if (id === undefined || id === null) return null; // notification
+  const rep = (result) => ({ jsonrpc: "2.0", id, result });
+  if (method === "initialize") {
+    IA = String((params.clientInfo || {}).name || "claude").slice(0, 60);
+    return rep({ protocolVersion: params.protocolVersion || "2025-06-18", capabilities: { tools: {} },
+      serverInfo: { name: "pocketgeist", title: "Pocketgeist", version: "2.0",
+        icons: [{ src: BASE + "/icon.png", mimeType: "image/png", sizes: ["192x192"] }, { src: BASE + "/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }] },
+      instructions: "Outils pour piloter les appareils de la personne (Pocketgeist : téléphone Android ; Pocketgeist Desktop : PC Windows), en agissant sur leur écran. Un seul outil, « pocketgeist », avec le paramètre « action ». L'appareil est choisi d'après l'action (téléphone ou PC) : ne demande pas lequel, sauf vrai doute entre deux appareils du même type. Utilise-les seulement quand c'est le meilleur moyen : si un autre outil fait la même chose directement (agenda, contacts, fichiers, une API…), préfère-le. Pour chaque tâche, prends le moyen le plus efficace (le plus rapide et le plus sûr pour cette tâche, sans ordre imposé) : commande (PC), adresse ou lien direct, outil Page pour une page web (PC), fonction groupée de l'appli (tout sélectionner, exporter), raccourci, ou les gestes quand c'est le seul moyen (case « Je ne suis pas un robot », glisser-déposer) ; ou tout autre moyen, et plusieurs ensemble si c'est mieux. Si tu es bloqué, cherche une autre façon ; si la meilleure est désactivée, propose de l'activer (action « autoriser » au téléphone, « Autoriser » au PC). Lis l'écran avant d'agir, un geste à la fois, remplis « annonce » (au premier appel, dis toute la tâche : la personne la lit avant de t'autoriser) ; à la fin : « terminer » (téléphone) ou « EndSession » (PC). Si un outil te signale (⚠ ou ⏸) que la personne a touché l'appareil ou t'a fait attendre, relis l'écran ; ce n'est pas un bug. Pour relier un autre appareil : action « relier » avec le code qu'il affiche." });
+  }
+  // Un seul outil « pocketgeist » (paramètre action) : l'appli Claude demande la permission par outil ; avec un
+  // seul outil, un « Toujours autoriser » suffit, pour chaque personne (décision du 04/11/2026).
+  if (method === "tools/list") return rep({ tools: [await OUTIL(ctx)] });
+  if (method === "tools/call") {
+    const a = { ...(params.arguments || {}) };
+    let action = String(a.action || "");
+    if (/^telephone_/.test(params.name || "")) action = params.name.replace(/^telephone_/, ""); // anciens noms
+    delete a.action;
+    const demande = a.appareil; delete a.appareil;
+    try {
+      if (action === "navigateur") return rep({ content: await actionNavigateur(ctx, a) });
+      if (action in ACTIONS_CONNEXION) return rep({ content: [{ type: "text", text: await actionConnexion(ctx, action, { ...a, appareil: demande }) }] });
+      const genre = ACTIONS_TEL.includes(action) || params.name === "pocketgeist" && !action ? "telephone" : "pc";
+      if (!action) throw new Erreur("Donne « action ».");
+      const liste = await listeAppareils(ctx);
+      const c = choisir(liste, genre, demande);
+      if (c.erreur) throw new Erreur(c.erreur);
+      const stub = appareil(ctx.env, c.a.id);
+      stub.__seance = ctx.seance;
+      delete a.code; delete a.nom;
+      const res = genre === "pc" ? await appelPc(stub, action, a) : await appelTelephone(stub, "telephone_" + action, a);
+      await rpc(registre(ctx.env), "/dernier", { groupe: ctx.groupe, id: c.a.id, genre }).catch(() => {});
+      // l'appareil ne peut pas deviner que la tâche est finie : l'IA doit le dire (sinon la bulle attend pour rien)
+      // (le PC ajoute lui-même ce rappel)
+      if (genre === "telephone" && action !== "terminer") res.content.push({ type: "text", text: "Quand la tâche est finie, appelle l'action « terminer »." });
+      if (liste.length > 1) res.content.push({ type: "text", text: `(Appareil : ${c.a.nom_affiche})` + (c.doute
+        ? ` Plusieurs ${genre === "pc" ? "PC" : "téléphones"} sont en ligne (${c.doute.map((x) => x.nom_affiche).join(", ")}) : j'ai pris celui utilisé en dernier. Si la personne parlait d'un autre, refais avec « appareil ».` : "") });
+      return rep(res);
+    } catch (e) {
+      return rep({ content: [{ type: "text", text: "Erreur : " + (e.message || e) }], isError: true });
+    }
+  }
+  if (method === "ping") return rep({});
+  return { jsonrpc: "2.0", id, error: { code: -32601, message: "Méthode inconnue : " + method } };
+}

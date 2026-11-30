@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocketgeist : couleurs et thème (sombre, esprit « fantôme »). -->
+<resources>
+    <color name="pg_fond">#13101E</color>
+    <color name="pg_carte">#1E1830</color>
+    <color name="pg_bord">#2E2645</color>
+    <color name="pg_texte">#EEE9FF</color>
+    <color name="pg_texte_doux">#A69DC4</color>
+    <color name="pg_accent">#B39DFF</color>
+    <color name="pg_accent_fonce">#7C5CFA</color>
+    <color name="pg_ok">#5EE6A0</color>
+    <color name="pg_alerte">#FFB45E</color>
+    <color name="pg_erreur">#FF7A85</color>
+
+    <style name="Theme.Pocketgeist" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/pg_accent</item>
+        <item name="colorPrimaryVariant">@color/pg_accent_fonce</item>
+        <item name="colorOnPrimary">@color/pg_fond</item>
+        <item name="colorSecondary">@color/pg_accent</item>
+        <item name="colorOnSecondary">@color/pg_fond</item>
+        <item name="colorSurface">@color/pg_carte</item>
+        <item name="colorOnSurface">@color/pg_texte</item>
+        <item name="android:colorBackground">@color/pg_fond</item>
+        <item name="android:windowBackground">@color/pg_fond</item>
+        <item name="android:textColorPrimary">@color/pg_texte</item>
+        <item name="android:textColorSecondary">@color/pg_texte_doux</item>
+        <item name="android:statusBarColor">@color/pg_fond</item>
+        <item name="android:navigationBarColor">@color/pg_fond</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

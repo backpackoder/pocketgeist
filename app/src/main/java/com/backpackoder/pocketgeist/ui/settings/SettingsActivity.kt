@@ -1,0 +1,587 @@
+package com.backpackoder.pocketgeist.ui.settings
+
+import com.backpackoder.pocketgeist.pocketgeist.MiseAJour
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.switchmaterial.SwitchMaterial
+import com.backpackoder.pocketgeist.R
+import com.backpackoder.pocketgeist.config.ConfigManager
+import com.backpackoder.pocketgeist.events.model.EventType
+import com.backpackoder.pocketgeist.pocketgeist.AccesClient
+import com.backpackoder.pocketgeist.pocketgeist.Appairage
+import com.backpackoder.pocketgeist.pocketgeist.Ecran
+
+/** Pocketgeist : réglages, sans cloud. Les autorisations système s'ouvrent dans Android. */
+class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
+
+    private lateinit var config: ConfigManager
+    private lateinit var http: SwitchMaterial
+    private lateinit var ws: SwitchMaterial
+    private lateinit var batterie: SwitchMaterial
+    private lateinit var installer: SwitchMaterial
+    private lateinit var notifAffichage: SwitchMaterial
+    private var miseAJourEnCours = false
+    private lateinit var listeAppareils: android.widget.LinearLayout
+    private val minuterie = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val demandeNotif = registerForActivityResult(ActivityResultContracts.RequestPermission()) { rafraichir() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        config = ConfigManager.getInstance(this)
+        e = Ecran(this)
+        e.entete(getString(R.string.pg_reglages), null)
+
+        val langue = e.carte(getString(R.string.pg_section_langue))
+        val codes = listOf("", "en", "fr", "es")
+        val noms = listOf(getString(R.string.pg_langue_auto), "English", "Français", "Español")
+        val actuelle = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',').substringBefore('-')
+        val groupe = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
+        codes.forEachIndexed { i, code ->
+            groupe.addView(android.widget.RadioButton(this).apply {
+                id = 7100 + i; text = noms[i]; textSize = 14f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+                isChecked = code == actuelle
+            })
+        }
+        langue.addView(groupe)
+        groupe.setOnCheckedChangeListener { _, id ->
+            val code = codes[(id - 7100).coerceIn(0, codes.size - 1)]
+            if (code != actuelle) {
+                androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                    if (code.isEmpty()) androidx.core.os.LocaleListCompat.getEmptyLocaleList()
+                    else androidx.core.os.LocaleListCompat.forLanguageTags(code))
+            }
+        }
+
+        val appareils = e.carte(getString(R.string.pg_section_appareils), getString(R.string.pg_appareils_detail))
+        listeAppareils = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        appareils.addView(listeAppareils)
+        afficherAppareils()
+        e.bouton(appareils, "🔗  " + getString(R.string.pg_appairer), plein = true) { appairer() }
+        e.note(appareils, getString(R.string.pg_mes_adresses, adressesDuTelephone().joinToString(", ").ifEmpty { "?" }))
+
+        val serveurs = e.carte(getString(R.string.pg_section_serveurs), getString(R.string.pg_serveurs_detail))
+        http = e.interrupteur(serveurs, getString(R.string.pg_serveur_http), getString(R.string.pg_http_detail))
+        http.setOnCheckedChangeListener { _, c -> if (!miseAJourEnCours) config.setSocketServerEnabledWithNotification(c) }
+        ws = e.interrupteur(serveurs, getString(R.string.pg_serveur_ws), getString(R.string.pg_ws_detail))
+        ws.setOnCheckedChangeListener { _, c -> if (!miseAJourEnCours) config.setWebSocketEnabledWithNotification(c) }
+        // Ports : rarement utiles, cachés derrière « Avancé »
+        val ports = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        val lienPorts = android.widget.TextView(this).apply {
+            text = getString(R.string.pg_ports_avance); textSize = 14f; setPadding(0, e.dp(12), 0, e.dp(4))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_accent))
+            setOnClickListener { ports.visibility = if (ports.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
+        }
+        serveurs.addView(lienPorts); serveurs.addView(ports)
+        ports.addView(android.widget.TextView(this).apply { text = getString(R.string.pg_serveur_http); textSize = 13f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux)) })
+        e.champPort(ports, config.socketServerPort) { config.setSocketServerPortWithNotification(it) }
+        ports.addView(android.widget.TextView(this).apply { text = getString(R.string.pg_serveur_ws); textSize = 13f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux)) })
+        e.champPort(ports, config.websocketPort) { config.setWebSocketPortWithNotification(it) }
+
+        val perms = e.carte(getString(R.string.pg_section_permissions), getString(R.string.pg_permissions_detail))
+        batterie = e.interrupteur(perms, getString(R.string.pg_batterie), getString(R.string.pg_batterie_detail))
+        batterie.setOnClickListener {
+            ouvrir(if (sansRestrictionBatterie()) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                   else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+        installer = e.interrupteur(perms, getString(R.string.pg_installer), getString(R.string.pg_installer_detail))
+        installer.setOnClickListener { ouvrir(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+        notifAffichage = e.interrupteur(perms, getString(R.string.pg_notifs_affichage), getString(R.string.pg_notifs_affichage_detail))
+        notifAffichage.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifsAutorisees()) {
+                demandeNotif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                ouvrir(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        }
+
+        val jeton = e.carte(getString(R.string.pg_section_jeton), getString(R.string.pg_jeton_detail))
+        e.bouton(jeton, "📋  " + getString(R.string.pg_copier_jeton)) {
+            getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("Pocketgeist", config.authToken))
+            android.widget.Toast.makeText(this, R.string.pg_jeton_copie, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        e.bouton(jeton, "🔄  " + getString(R.string.pg_changer_jeton)) {
+            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_changer_jeton), getString(R.string.pg_changer_jeton_confirmer),
+                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🔄", getString(R.string.pg_changer_jeton), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
+                    config.regenererJeton()
+                    android.widget.Toast.makeText(this, R.string.pg_jeton_change, android.widget.Toast.LENGTH_LONG).show()
+                }))
+        }
+
+        val pilotage = e.carte(getString(R.string.pg_section_pilotage), getString(R.string.pg_pilotage_detail))
+        val swSons = e.interrupteur(pilotage, getString(R.string.pg_sons), getString(R.string.pg_sons_detail))
+        swSons.isChecked = com.backpackoder.pocketgeist.pocketgeist.Sons.actifs(this)
+        swSons.setOnCheckedChangeListener { _, c -> com.backpackoder.pocketgeist.pocketgeist.Sons.setActifs(this, c); if (c) com.backpackoder.pocketgeist.pocketgeist.Sons.demande(this) }
+        // Avant que l'IA commence : demander, compte à rebours de 3 s, ou rien
+        val titreAccord = android.widget.TextView(this).apply {
+            text = getString(R.string.pg_accord_reglage); textSize = 15.5f; setPadding(0, dp(10), 0, 0)
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+        }
+        pilotage.addView(titreAccord)
+        val choixAccord = listOf("demander" to R.string.pg_accord_demander, "rebours" to R.string.pg_accord_choix_rebours, "rien" to R.string.pg_accord_rien)
+        val groupeAccord = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
+        choixAccord.forEachIndexed { i, (cle, t) ->
+            groupeAccord.addView(android.widget.RadioButton(this).apply {
+                id = 7300 + i; text = getString(t); textSize = 14.5f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+                isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.modeAccord(this@SettingsActivity) == cle
+            })
+        }
+        pilotage.addView(groupeAccord)
+        // Android prévient deux fois du même choix quand le bouton de départ a été coché à la construction : une seule
+        // réaction par choix (sinon deux avertissements empilés, vu le 27/11/2026)
+        var dernierChoix = groupeAccord.checkedRadioButtonId
+        groupeAccord.setOnCheckedChangeListener { g, id ->
+            if (id == dernierChoix || id == -1) return@setOnCheckedChangeListener
+            dernierChoix = id
+            val cle = choixAccord[(id - 7300).coerceIn(0, 2)].first
+            val avant = com.backpackoder.pocketgeist.pocketgeist.Pilotage.modeAccord(this)
+            if (cle == "rien" && avant != "rien") com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_avert_titre), getString(R.string.pg_avert_accord_rien),
+                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("⚠", getString(R.string.pg_avert_activer), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
+                    com.backpackoder.pocketgeist.pocketgeist.Pilotage.setModeAccord(this, cle) }),
+                surAbandon = { g.check(7300 + choixAccord.indexOfFirst { it.first == avant }) })
+            else com.backpackoder.pocketgeist.pocketgeist.Pilotage.setModeAccord(this, cle)
+        }
+
+        // Quand je touche l'écran pendant que l'IA agit : pause, ou on travaille à deux (mêmes choix que sur le PC)
+        val titreToucher = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, 0)
+        }
+        titreToucher.addView(android.widget.TextView(this).apply {
+            text = getString(R.string.pg_toucher_titre); textSize = 15.5f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+        })
+        pilotage.addView(titreToucher) // chaque choix dit lui-même ce qu'il fait (plus de long paragraphe)
+        val groupeToucher = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
+        listOf(R.string.pg_toucher_pause, R.string.pg_toucher_deux).forEachIndexed { i, t ->
+            groupeToucher.addView(android.widget.RadioButton(this).apply {
+                id = 7200 + i; text = getString(t); textSize = 14.5f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+                isChecked = (i == 0) == com.backpackoder.pocketgeist.pocketgeist.Pilotage.pauseSiUtilisateur(this@SettingsActivity)
+            })
+        }
+        pilotage.addView(groupeToucher)
+        groupeToucher.setOnCheckedChangeListener { _, id -> com.backpackoder.pocketgeist.pocketgeist.Pilotage.setPauseSiUtilisateur(this, id == 7200) }
+        // Protections : ce que l'IA ne fait pas sans ta permission (chacune réglable, protégée par défaut)
+        val protections = e.carte(getString(R.string.pg_section_protections), getString(R.string.pg_protections_detail))
+        val swInstall = e.interrupteur(protections, getString(R.string.pg_protection_install), getString(R.string.pg_protection_install_detail))
+        swInstall.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.installAutorise(this)
+        avecAvertissement(swInstall, R.string.pg_avert_install) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setInstallAutorise(this, it) }
+        val swMdp = e.interrupteur(protections, getString(R.string.pg_protection_mdp), getString(R.string.pg_protection_mdp_detail))
+        swMdp.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.motsDePasseAutorises(this)
+        avecAvertissement(swMdp, R.string.pg_avert_mdp) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setMotsDePasseAutorises(this, it) }
+        val swConnexion = e.interrupteur(protections, getString(R.string.pg_protection_connexion), getString(R.string.pg_protection_connexion_detail))
+        swConnexion.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.connexionAutorisee(this)
+        avecAvertissement(swConnexion, R.string.pg_avert_connexion) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setConnexionAutorisee(this, it) }
+        resumeApplis = e.note(protections, "")
+        e.bouton(protections, "📱  " + getString(R.string.pg_applis_titre)) { startActivity(Intent(this, ApplisActivity::class.java)) }
+        val swReglages = e.interrupteur(protections, getString(R.string.pg_reglages_ia), getString(R.string.pg_reglages_ia_detail))
+        swReglages.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesAutorises(this)
+        avecAvertissement(swReglages, R.string.pg_avert_reglages) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setReglagesAutorises(this, it) }
+        // les fichiers du téléphone, sans écran : deux réglages séparés, désactivés par défaut (15/11/2026)
+        val swLister = e.interrupteur(protections, getString(R.string.pg_fichiers_lister), getString(R.string.pg_fichiers_lister_detail))
+        swLister.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.LISTER)
+        swLister.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.LISTER, v) }
+        val swCopier = e.interrupteur(protections, getString(R.string.pg_fichiers_copier), getString(R.string.pg_fichiers_copier_detail))
+        swCopier.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER)
+        avecAvertissement(swCopier, R.string.pg_avert_fichiers_copier) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER, it) }
+        // presse-papiers et arrêt d'applis : chacun son droit, éteint par défaut (lot 2 de l'évaluation, 15/11/2026)
+        for ((cle, titre, detail) in listOf(Triple("presse_papiers_ia", R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail),
+                Triple("arret_applis_ia", R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail))) {
+            val sw = e.interrupteur(protections, getString(titre), getString(detail))
+            sw.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.droitAccorde(this, cle)
+            sw.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Pilotage.setDroit(this, cle, v) }
+        }
+
+        val avantConnecteur = e.colonne.childCount
+        carteConnecteur()
+        val cartesConnecteur = (avantConnecteur until e.colonne.childCount).map { e.colonne.getChildAt(it) }
+
+
+
+        // Ordre de lecture : ce qu'on règle le plus d'abord ; tout le technique dans « Avancé » (fermé)
+        fun vue(c: android.widget.LinearLayout) = c.parent as android.view.View
+        val entete = e.colonne.getChildAt(0)
+        // l'essentiel d'abord ; les autorisations Android seulement s'il en manque une, sinon dans « Avancé » (05/11/2026)
+        val manque = !sansRestrictionBatterie() || !notifsAutorisees()
+        val principales = listOf(vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue)) + (if (manque) listOf(vue(perms)) else emptyList())
+        val cloud = carteCloud()
+        val ajout = e.carte(getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail))
+        e.bouton(ajout, "➕  " + getString(R.string.pg_appareil_ajouter)) { ajouterAppareil() }
+        val avancees = listOf(vue(appareils)) + (if (manque) emptyList() else listOf(vue(perms))) + listOf(vue(cloud), vue(serveurs), vue(jeton), vue(ajout))
+        e.colonne.removeAllViews()
+        e.colonne.addView(entete)
+        principales.forEach { e.colonne.addView(it) }
+        val titreAvance = android.widget.TextView(this).apply {
+            textSize = 15f; setPadding(dp(6), dp(14), dp(6), dp(14))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_accent))
+        }
+        fun majAvance(ouvert: Boolean) {
+            titreAvance.text = getString(R.string.pg_section_avance) + if (ouvert) "  ▾" else "  ▸"
+            avancees.forEach { it.visibility = if (ouvert) android.view.View.VISIBLE else android.view.View.GONE }
+        }
+        var avanceOuvert = false
+        titreAvance.setOnClickListener { avanceOuvert = !avanceOuvert; majAvance(avanceOuvert) }
+        e.colonne.addView(titreAvance)
+        avancees.forEach { e.colonne.addView(it) }
+        majAvance(false)
+
+        // les composants libres de l'appli et leurs licences (comme dans toutes les applis)
+        val apropos = e.carte(getString(R.string.pg_apropos_titre), "Pocketgeist " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+        carteMiseAJour(apropos)
+        e.bouton(apropos, "📄  " + getString(R.string.pg_licences_titre)) { startActivity(Intent(this, LicencesActivity::class.java)) }
+
+        setContentView(e.racine)
+    }
+
+    private var majApropos: (() -> Unit)? = null
+
+    /** Mon navigateur cloud : le navigateur de l'IA installé sur mon VPS ou mon NAS (kit de la page de téléchargement). */
+    private fun carteCloud(): android.widget.LinearLayout {
+        val D = com.backpackoder.pocketgeist.pocketgeist.Distant
+        val F = com.backpackoder.pocketgeist.pocketgeist.Feuille
+        val carte = e.carte(getString(R.string.pg_cloud_titre), getString(R.string.pg_cloud_detail))
+        val etat = e.note(carte, "")
+        fun maj() {
+            val a = D.adresseReglee(this)
+            etat.text = when {
+                a.isBlank() -> getString(R.string.pg_cloud_aucun)
+                D.pret() -> "● " + getString(R.string.pg_cloud_relie, D.nom.ifBlank { a })
+                else -> getString(R.string.pg_cloud_attente, a)
+            }
+        }
+        maj()
+        e.bouton(carte, "⚙  " + getString(R.string.pg_cloud_regler)) {
+            val adresse = F.champ(this, getString(R.string.pg_cloud_adresse_indice), D.adresseReglee(this),
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
+            val jeton = F.champ(this, getString(R.string.pg_cloud_jeton_indice), "",
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            lateinit var feuille: com.backpackoder.pocketgeist.pocketgeist.Feuille.Ouverte
+            // la feuille reste ouverte tant que la saisie est refusée : rien de ce qui a été tapé n'est perdu
+            val actions = mutableListOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("💾", getString(R.string.pg_enregistrer), fermer = false) {
+                val a = adresse.text.toString().trim(); val j = jeton.text.toString().trim()
+                // https, ou http seulement vers une adresse privée (Tailscale, réseau de la maison)
+                if (!a.startsWith("https://") && !Regex("^http://(100|10|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\.").containsMatchIn(a)) {
+                    android.widget.Toast.makeText(this, R.string.pg_cloud_adresse_invalide, android.widget.Toast.LENGTH_LONG).show()
+                } else if (j.length < 16) {
+                    android.widget.Toast.makeText(this, R.string.pg_cloud_jeton_invalide, android.widget.Toast.LENGTH_LONG).show()
+                } else { D.regler(this, a, j); feuille.fermer(); maj(); etat.postDelayed({ maj() }, 4000) }
+            })
+            if (D.adresseReglee(this).isNotBlank()) actions += com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🗑", getString(R.string.pg_cloud_oublier), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) { D.oublier(this); maj() }
+            feuille = F.ouvrir(this, getString(R.string.pg_cloud_titre), getString(R.string.pg_cloud_feuille), F.champs(this, adresse, jeton), actions)
+        }
+        return carte
+    }
+
+    /** Mises à jour depuis le site de Pocketgeist : état, bouton, interrupteur « automatiques » (27/11/2026). */
+    private fun carteMiseAJour(apropos: android.widget.LinearLayout) {
+        val maj = com.backpackoder.pocketgeist.pocketgeist.MiseAJour
+        val etatMaj = android.widget.TextView(this).apply {
+            textSize = 13.5f; setPadding(0, dp(6), 0, 0)
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
+        }
+        apropos.addView(etatMaj)
+        var recherche = false
+        lateinit var maj2: () -> Unit
+        val boutonMaj = e.bouton(apropos, "") {
+            recherche = true
+            maj2()
+            val installer = maj.disponible != null
+            Thread { maj.verifier(applicationContext, installer); runOnUiThread { recherche = false; maj2() } }.start()
+        }
+        maj2 = {
+            val v = maj.disponible?.nom.orEmpty()
+            val texte = when {
+                recherche && maj.etat != MiseAJour.Etat.TELECHARGEMENT && maj.etat != MiseAJour.Etat.INSTALLATION ->
+                    getString(R.string.pg_maj_verification)
+                maj.etat == MiseAJour.Etat.A_JOUR -> getString(R.string.pg_maj_a_jour)
+                maj.etat == MiseAJour.Etat.DISPONIBLE -> getString(R.string.pg_maj_disponible, v)
+                maj.etat == MiseAJour.Etat.TELECHARGEMENT -> getString(R.string.pg_maj_telechargement, v)
+                maj.etat == MiseAJour.Etat.INSTALLATION -> getString(R.string.pg_maj_installation, v)
+                maj.etat == MiseAJour.Etat.ERREUR -> getString(R.string.pg_maj_erreur, maj.derniereErreur(this))
+                else -> ""
+            }
+            etatMaj.text = texte
+            etatMaj.visibility = if (texte.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+            boutonMaj.isEnabled = !recherche && maj.etat != MiseAJour.Etat.TELECHARGEMENT && maj.etat != MiseAJour.Etat.INSTALLATION
+            boutonMaj.text = if (maj.disponible != null) "⬇  " + getString(R.string.pg_maj_installer, v)
+                else "🔄  " + getString(R.string.pg_maj_verifier)
+            // une version à installer : bouton plein (action principale) ; sinon bouton à contour
+            val couleur = { id: Int -> androidx.core.content.ContextCompat.getColor(this, id) }
+            val plein = maj.disponible != null
+            boutonMaj.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (plein) couleur(R.color.pg_accent) else android.graphics.Color.TRANSPARENT)
+            boutonMaj.setTextColor(couleur(if (plein) R.color.pg_fond else R.color.pg_accent))
+        }
+        majApropos = maj2
+        maj2()
+        val auto = e.interrupteur(apropos, getString(R.string.pg_maj_auto), getString(R.string.pg_maj_auto_detail))
+        auto.isChecked = maj.automatique(this)
+        auto.setOnCheckedChangeListener { _, oui -> maj.setAutomatique(this, oui) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesPocketgeistOuverts = true
+        config.addListener(this)
+        rafraichir()
+        com.backpackoder.pocketgeist.pocketgeist.MiseAJour.ecouteur = majApropos
+        majApropos?.invoke()
+        // « Toutes sauf 2 » / « Seulement 3 »
+        val n = com.backpackoder.pocketgeist.pocketgeist.Pilotage.listeApplis(this).size
+        resumeApplis?.text = if (com.backpackoder.pocketgeist.pocketgeist.Pilotage.modeApplis(this) == "seulement")
+            resources.getQuantityString(R.plurals.pg_applis_resume_seulement, n, n)
+            else if (n == 0) getString(R.string.pg_applis_resume_toutes) else resources.getQuantityString(R.plurals.pg_applis_resume_sauf, n, n)
+    }
+
+    override fun onPause() {
+        com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesPocketgeistOuverts = false
+        config.removeListener(this)
+        com.backpackoder.pocketgeist.pocketgeist.MiseAJour.ecouteur = null
+        super.onPause()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private lateinit var e: com.backpackoder.pocketgeist.pocketgeist.Ecran
+    private var resumeApplis: android.widget.TextView? = null
+    private lateinit var etatConnecteur: android.widget.TextView
+
+    /** Connecteur de l'appli Claude : la façon la plus simple (abonnement, sans clé d'API, sans serveur à soi). */
+    private fun carteConnecteur() {
+        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
+        val carte = e.carte(getString(R.string.pg_conn_titre), getString(R.string.pg_conn_detail))
+        val sw = e.interrupteur(carte, getString(R.string.pg_conn_activer), getString(R.string.pg_conn_activer_detail))
+        sw.isChecked = C.actif(this)
+        etatConnecteur = e.note(carte, "")
+        val etapes = e.note(carte, getString(R.string.pg_conn_etapes, C.adresse(this) + "/mcp"))
+        etapes.setTextIsSelectable(true)
+        e.bouton(carte, getString(R.string.pg_conn_code), plein = true) {
+            // « Afficher un code » allume le connecteur s'il est éteint : c'est ce que la personne veut (05/11/2026)
+            if (!C.actif(this)) { sw.isChecked = true } // son écouteur active le connecteur (une seule fois)
+            startActivity(android.content.Intent(this, com.backpackoder.pocketgeist.ui.CodeActivity::class.java))
+        }
+        e.bouton(carte, getString(R.string.pg_conn_revoquer)) {
+            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, texte = getString(R.string.pg_conn_revoquer_confirmer),
+                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🔌", getString(R.string.pg_conn_revoquer_oui), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
+                    Thread {
+                        val ok = try { C.revoquer(this); true } catch (_: Exception) { false }
+                        runOnUiThread { android.widget.Toast.makeText(this, if (ok) R.string.pg_conn_revoque else R.string.pg_conn_revoque_echec, android.widget.Toast.LENGTH_SHORT).show() }
+                    }.start()
+                }))
+        }
+        // Avancé : son propre connecteur
+        val lien = android.widget.TextView(this).apply {
+            text = getString(R.string.pg_conn_avance); textSize = 14f; setPadding(0, dp(12), 0, dp(4))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_accent))
+        }
+        val avance = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        lien.setOnClickListener { avance.visibility = if (avance.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
+        carte.addView(lien); carte.addView(avance)
+        val champ = android.widget.EditText(this).apply {
+            setText(C.adresse(this@SettingsActivity)); textSize = 14f; isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+        }
+        avance.addView(champ)
+        e.bouton(avance, "💾  " + getString(R.string.pg_enregistrer)) {
+            C.regler(this, sw.isChecked, champ.text.toString())
+            etapes.text = getString(R.string.pg_conn_etapes, C.adresse(this) + "/mcp")
+            android.widget.Toast.makeText(this, R.string.pg_enregistre, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        sw.setOnCheckedChangeListener { _, on -> C.regler(this, on, C.adresse(this)); majConnecteur() }
+        C.surEtat = { runOnUiThread { majConnecteur() } }
+        majConnecteur()
+    }
+
+    private fun majConnecteur() {
+        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
+        etatConnecteur.text = getString(when { !C.actif(this) -> R.string.pg_conn_etat_off; C.connecte -> R.string.pg_conn_etat_ok; else -> R.string.pg_conn_etat_attente })
+    }
+
+    /** Noms des appareils (Tailscale répond au nom d'une adresse 100.x / fd7a:…), cherchés une fois en arrière-plan. */
+    private val nomsAppareils = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private var nomsCherches = false
+
+    private fun chercherNoms(liste: Collection<String>) {
+        if (nomsCherches) return
+        nomsCherches = true
+        Thread {
+            liste.forEach { ip ->
+                try {
+                    val n = java.net.InetAddress.getByName(ip).canonicalHostName
+                    if (n.isNotBlank() && n != ip && !n.first().isDigit() && !n.contains(':')) nomsAppareils[ip] = n.substringBefore('.')
+                } catch (_: Exception) { }
+            }
+            if (nomsAppareils.isNotEmpty()) runOnUiThread { afficherAppareils() }
+        }.start()
+    }
+
+    /** Une ligne par appareil autorisé, avec une croix pour le retirer (après confirmation). */
+    private fun afficherAppareils() {
+        listeAppareils.removeAllViews()
+        val liste = AccesClient.liste()
+        chercherNoms(liste)
+        if (liste.isEmpty()) {
+            listeAppareils.addView(android.widget.TextView(this).apply {
+                text = getString(R.string.pg_appareils_vide); textSize = 14f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
+            })
+        }
+        // une ligne par appareil : son nom (Tailscale) en grand, ses adresses en petit
+        AccesClient.initNoms(this)
+        // le nom choisi par l'utilisateur d'abord, sinon celui de Tailscale, sinon l'adresse
+        val groupes = liste.groupBy { AccesClient.nom(it) ?: nomsAppareils[it] ?: it }
+        groupes.forEach { (nom, adresses) ->
+            val ip = adresses.first()
+            val ligne = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val textes = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            textes.addView(android.widget.TextView(this).apply {
+                text = nom; textSize = 15.5f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+            })
+            if (nom != ip || adresses.size > 1) textes.addView(android.widget.TextView(this).apply {
+                text = adresses.joinToString("  ·  "); textSize = 11.5f; typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
+            })
+            ligne.addView(textes, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            // un appui sur l'appareil : lui donner un nom
+            textes.setOnClickListener { nommerAppareil(adresses, nom.takeIf { it != ip } ?: "") }
+            ligne.addView(android.widget.ImageButton(this).apply {
+                setImageResource(R.drawable.ic_pg_effacer); contentDescription = getString(R.string.pg_appareil_retirer)
+                setColorFilter(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
+                val fond = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, fond, true)
+                setBackgroundResource(fond.resourceId)
+                setOnClickListener {
+                    com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this@SettingsActivity, texte = getString(R.string.pg_appareil_retirer_confirmer, nom),
+                        actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🗑", getString(R.string.pg_appareil_retirer), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
+                            AccesClient.enregistrer(AccesClient.liste() - adresses.toSet()); afficherAppareils()
+                        }))
+                }
+            }, android.widget.LinearLayout.LayoutParams(dp(44), dp(44)))
+            listeAppareils.addView(ligne)
+        }
+    }
+
+    /** Fiche d'un appareil : son nom (choisi par l'utilisateur) et son adresse. */
+    private fun nommerAppareil(adresses: List<String>, actuel: String) {
+        val champ = com.backpackoder.pocketgeist.pocketgeist.Feuille.champ(this, getString(R.string.pg_appareil_nom_indice), actuel)
+        com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_appareil_nommer), adresses.joinToString("  ·  "), champ,
+            listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("💾", getString(R.string.pg_enregistrer)) {
+                adresses.forEach { AccesClient.nommer(it, champ.text.toString()) }; afficherAppareils() }))
+    }
+
+    private fun ajouterAppareil() {
+        val champNom = com.backpackoder.pocketgeist.pocketgeist.Feuille.champ(this, getString(R.string.pg_appareil_nom_indice))
+        val champ = com.backpackoder.pocketgeist.pocketgeist.Feuille.champ(this, getString(R.string.pg_appareil_ip_indice), type = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
+        com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail), com.backpackoder.pocketgeist.pocketgeist.Feuille.champs(this, champNom, champ),
+            listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("💾", getString(R.string.pg_enregistrer)) {
+                val ip = champ.text.toString().trim()
+                if (AccesClient.adresseValide(ip)) {
+                    AccesClient.ajouter(ip); AccesClient.initNoms(this)
+                    if (champNom.text.isNotBlank()) AccesClient.nommer(ip, champNom.text.toString())
+                    afficherAppareils()
+                }
+                else android.widget.Toast.makeText(this, getString(R.string.pg_adresse_invalide, ip), android.widget.Toast.LENGTH_LONG).show()
+            }))
+    }
+
+    /** Affiche un code à 6 chiffres valable 2 minutes ; se ferme tout seul quand un appareil est appairé. */
+    private fun appairer() {
+        val code = Appairage.demarrer()
+        // annuler, retour ou toucher à côté : le code ne reste pas valable
+        val feuille = com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_code_titre, code.substring(0, 3) + " " + code.substring(3)), " ",
+            surAbandon = { Appairage.arreter() }, surFermeture = { minuterie.removeCallbacksAndMessages(null) })
+        val texte = feuille.texte
+        val dialogue = feuille
+        val adresse = adressesDuTelephone().firstOrNull() ?: "<ip>"
+        val tic = object : Runnable {
+            override fun run() {
+                val appaire = Appairage.dernierAppareil
+                when {
+                    appaire != null -> {
+                        dialogue.fermer()
+                        afficherAppareils()
+                        android.widget.Toast.makeText(this@SettingsActivity,
+                            getString(R.string.pg_appaire, appaire), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    !Appairage.actif() -> { texte.text = getString(R.string.pg_code_expire) }
+                    else -> {
+                        texte.text = getString(R.string.pg_code_detail, Appairage.msRestantes() / 1000,
+                            adresse, config.socketServerPort, code)
+                        minuterie.postDelayed(this, 1000)
+                    }
+                }
+            }
+        }
+        tic.run()
+    }
+
+    /** Adresses IP de ce téléphone (Tailscale, Wi-Fi…), pour savoir où joindre Pocketgeist. */
+    private fun adressesDuTelephone(): List<String> = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<java.net.Inet4Address>()
+            .mapNotNull { it.hostAddress }
+            .sortedBy { if (it.startsWith("100.")) 0 else 1 }
+    } catch (_: Exception) { emptyList() }
+
+    private fun ouvrir(intent: Intent) {
+        try { startActivity(intent) } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        rafraichir()
+    }
+
+    private fun sansRestrictionBatterie() =
+        getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+
+    private fun notifsAutorisees() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun rafraichir() {
+        miseAJourEnCours = true
+        http.isChecked = config.socketServerEnabled
+        ws.isChecked = config.websocketEnabled
+        batterie.isChecked = sansRestrictionBatterie()
+        installer.isChecked = packageManager.canRequestPackageInstalls()
+        notifAffichage.isChecked = notifsAutorisees()
+        miseAJourEnCours = false
+    }
+
+    override fun onOverlayVisibilityChanged(visible: Boolean) {}
+    override fun onOverlayOffsetChanged(offset: Int) {}
+    override fun onSocketServerEnabledChanged(enabled: Boolean) { runOnUiThread { rafraichir() } }
+    override fun onSocketServerPortChanged(port: Int) {}
+    override fun onWebSocketEnabledChanged(enabled: Boolean) { runOnUiThread { rafraichir() } }
+    override fun onWebSocketPortChanged(port: Int) {}
+
+    /** Un réglage sensible : l'activer demande une confirmation qui dit le risque ; le désactiver, jamais. */
+    private fun avecAvertissement(sw: android.widget.CompoundButton, message: Int, enregistrer: (Boolean) -> Unit) {
+        var retour = false
+        sw.setOnCheckedChangeListener { _, actif ->
+            if (retour) { retour = false; return@setOnCheckedChangeListener }
+            if (!actif) { enregistrer(false); return@setOnCheckedChangeListener }
+            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_avert_titre), getString(message),
+                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("⚠", getString(R.string.pg_avert_activer), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) { enregistrer(true) }),
+                surAbandon = { retour = true; sw.isChecked = false })
+        }
+    }
+}

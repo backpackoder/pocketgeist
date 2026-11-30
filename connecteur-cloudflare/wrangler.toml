@@ -1,0 +1,17 @@
+# Connecteur Pocketgeist sur Cloudflare (offre gratuite : Workers + Durable Objects en stockage SQLite).
+name = "pocketgeist-connector"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "REGISTRE"
+class_name = "Registre"
+
+[[durable_objects.bindings]]
+name = "APPAREIL"
+class_name = "Appareil"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Registre", "Appareil"]

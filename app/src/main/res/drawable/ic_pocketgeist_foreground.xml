@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocketgeist : un petit fantôme qui sort d'une poche de jean et s'agrippe au bord (zone sûre : 21 à 87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- le fantôme (le bas est caché par la poche) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M37,47 A17,17 0 0,1 71,47 L71,66 L37,66 Z
+            M44.5,46 a3.3,4.3 0 1,0 6.6,0 a3.3,4.3 0 1,0 -6.6,0 Z
+            M56.9,46 a3.3,4.3 0 1,0 6.6,0 a3.3,4.3 0 1,0 -6.6,0 Z
+            M51.2,55.5 a2.8,3.2 0 1,0 5.6,0 a2.8,3.2 0 1,0 -5.6,0 Z" />
+    <!-- la poche -->
+    <path
+        android:fillColor="#2A2156"
+        android:pathData="M25,59 L83,59 L83,77 Q83,82.5 77.5,84.5 L56,91 Q54,91.6 52,91 L30.5,84.5 Q25,82.5 25,77 Z" />
+    <!-- bord supérieur de la poche -->
+    <path
+        android:fillColor="#3D3380"
+        android:pathData="M25,59 L83,59 L83,64 L25,64 Z" />
+    <!-- coutures -->
+    <path
+        android:strokeColor="#8F7FE0"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M28.5,67 L28.5,76.5 Q28.5,80.3 32,81.6 L54,88 L76,81.6 Q79.5,80.3 79.5,76.5 L79.5,67" />
+    <!-- les mains agrippées au bord -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,61.5 a4.2,3.6 0 1,0 8.4,0 a4.2,3.6 0 1,0 -8.4,0 Z
+            M63.6,61.5 a4.2,3.6 0 1,0 8.4,0 a4.2,3.6 0 1,0 -8.4,0 Z" />
+</vector>

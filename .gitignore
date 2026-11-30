@@ -1,0 +1,24 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+output
+.idea
+/test/
+makeportal
+__pycache__/
+
+# connecteur Cloudflare : fichiers techniques (identifiant du compte, position de l IP) jamais dans le dépôt
+connecteur-cloudflare/node_modules/
+connecteur-cloudflare/.wrangler/

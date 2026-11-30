@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+"""Pocketgeist Distant : entre l'IA et le navigateur de travail. L'IA ne parle jamais à Brave directement : elle passe
+ici, où s'appliquent les mêmes réglages que sur le téléphone (mots de passe, connexion, sites interdits), et où chaque
+action est écrite au journal (nom de l'action et réussite, jamais le contenu des pages ni le texte tapé)."""
+import base64, hashlib, hmac, json, os, queue, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+
+class Refus(Exception):
+    pass
+
+
+JETON = os.environ["JETON"]
+DOSSIER = os.environ.get("DOSSIER", "/donnees")
+REGLAGES = os.path.join(DOSSIER, "reglages.json")
+JOURNAL = os.path.join(DOSSIER, "journal.jsonl")
+DEFAUTS = {"mdp_ia": False, "connexion_ia": False, "sites_interdits": []}
+VOIR = os.environ.get("VOIR", "")
+NOM = os.environ.get("NOM", "")  # le nom que la personne donne à cet appareil (« NAS », « VPS »…), affiché par ses applis
+SUFFIXE_NOM = f" ({NOM})" if NOM else ""
+ATTENTE = 230  # sous les délais de l'IA : au-delà, elle rappelle le même outil
+etat = {"navigateur": None}
+pw = None
+
+# La séance, suivie par la bulle du téléphone. C'est le téléphone qui vient ici (il est souvent derrière une box ou en 4G).
+cv = threading.Condition()
+S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "reponse": None,
+     "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None}
+
+
+def changer(**kw):
+    with cv:
+        S.update(kw)
+        S["version"] += 1
+        cv.notify_all()
+
+
+def annoncer(texte):
+    texte = (texte or "").strip()[:220]
+    with cv:
+        if texte and (not S["annonces"] or S["annonces"][-1] != texte):
+            S["annonces"] = (S["annonces"] + [texte])[-30:]
+            S["version"] += 1
+            cv.notify_all()
+
+
+def garde(annonce, ia):
+    """Avant toute action : l'accord dans la bulle, puis pas de pause. Mêmes réponses que sur le téléphone."""
+    with cv:
+        if S["arret"] and time.time() - S["arret"] >= 600:
+            S["arret"] = 0.0  # un vieil arrêt ne compte plus (ni ici ni plus bas)
+        if S["arret"]:  # l'arrêt vaut pour l'IA qui travaillait, pas pour une séance d'après
+            S["arret"] = 0.0
+            raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
+        if S["etat"] == "libre":
+            S.update(etat="demande", raison=(annonce or "").strip()[:220], ia=ia or "", annonces=[], reponse=None, pause=None)
+            S["version"] += 1
+            cv.notify_all()
+        fin = time.time() + ATTENTE
+        while S["etat"] == "demande" and time.time() < fin:
+            cv.wait(1)
+        if S["etat"] == "demande":
+            raise Refus("PAUSE: pas encore de réponse dans la bulle. Rappelle le même outil pour attendre encore."
+                        + ("" if time.time() - S["vu"] < 40 else " Le téléphone n'est pas relié pour l'instant."))
+        if S["reponse"] in ("telephone", "pc"):
+            ou = ("son téléphone (outils du téléphone, Pocketgeist)" if S["reponse"] == "telephone"
+                  else "son PC (outils du PC, Pocketgeist Desktop)")
+            S.update(reponse=None, etat="libre")
+            raise Refus(f"APPAREIL: la personne veut que tu fasses cette tâche sur {ou}, pas sur le navigateur distant{SUFFIXE_NOM}. Ne réessaie pas ici.")
+        if S["reponse"] == "non":
+            S.update(reponse=None, etat="libre")
+            raise Refus("REFUSED: la personne a refusé. Ne réessaie pas tout seul : parle-lui dans la conversation.")
+        while S["pause"] and time.time() < fin:
+            cv.wait(1)
+        if S["pause"]:
+            raise Refus("PAUSE: la personne a mis en pause. Rappelle le même outil pour attendre encore.")
+        if S["arret"] or S["etat"] != "accepte":
+            S["arret"] = 0.0
+            raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
+    annoncer(annonce)
+
+
+def a_toi(texte):
+    changer(pause="a_toi", a_toi=(texte or "").strip()[:300])
+    with cv:
+        fin = time.time() + ATTENTE
+        while S["pause"] == "a_toi" and time.time() < fin:
+            cv.wait(1)
+        if S["pause"] == "a_toi":
+            return {"reponse": "PAUSE: pas encore de ▶. Rappelle le même outil pour attendre encore."}
+    return {"reponse": "La personne a appuyé sur ▶. Regarde la page : si ce n'est pas fait, redemande-le ; sinon continue."}
+
+
+def question(texte, choix, retirer=False):
+    """L'IA pose une question pendant la séance (16/11/2026) : la séance attend, la bulle de l'appareil qui suit le dit et ouvre
+    la discussion ; la réponse revient ici. Rappeler avec la même question attend encore ; retirer=True l'efface (réponse
+    donnée dans la conversation)."""
+    texte = (texte or "").strip()[:600]
+    with cv:
+        if retirer:
+            if S["pause"] == "question":
+                S.update(pause=None, question=None); S["version"] += 1; cv.notify_all()
+            return {"reponse": "Question retirée de la bulle."}
+        if not texte:
+            raise Refus("Question vide.")
+        q = S["question"]
+        if not (S["pause"] == "question" and q and q["texte"] == texte):
+            S["num_question"] += 1
+            if isinstance(choix, str):
+                choix = choix.split("|")
+            choix = [str(c).strip()[:80] for c in (choix or []) if str(c).strip()][:6]
+            S.update(pause="question", reponse_question=None,
+                     question={"num": S["num_question"], "texte": texte, "choix": list(dict.fromkeys(choix))})
+            S["version"] += 1; cv.notify_all()
+        fin = time.time() + ATTENTE
+        while S["pause"] == "question" and time.time() < fin:
+            cv.wait(1)
+        if S["pause"] == "question":
+            return {"reponse": "PAUSE: pas encore de réponse. Rappelle le même outil avec la même question pour attendre encore "
+                               "(ou retirer=true si la personne t'a répondu dans la conversation)."}
+        if S["arret"] or S["etat"] != "accepte":
+            raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
+        r, S["reponse_question"] = S["reponse_question"], None
+    return {"reponse": "Réponse de la personne : " + (r or "(vide)") + "\nContinue la tâche avec cette réponse."}
+
+
+def apercu_telephone(d):
+    """La page à la taille d'un téléphone, dans un navigateur caché : rien ne s'affiche sur l'écran que la personne regarde
+    (avant, une page « aperçu téléphone » ouverte dans Brave donnait une vue étroite et grise sur tous ses appareils, 18/11/2026).
+    Sans les comptes de Brave : pour voir l'allure d'une page, pas pour agir dessus."""
+    adresse = str(d.get("adresse") or "").strip()
+    if not adresse:
+        raise Refus("Donne « adresse » : la page à voir à la taille d'un téléphone.")
+    site_permis(adresse)
+    appareil = dict(pw.devices.get(str(d.get("appareil") or "Pixel 7"), pw.devices["Pixel 7"]))
+    nav = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
+    try:
+        ctx = nav.new_context(**appareil)
+        p = ctx.new_page()
+        p.goto(adresse, wait_until="domcontentloaded", timeout=30000)
+        p.wait_for_timeout(int(min(float(d.get("attendre") or 1.5), 10) * 1000))
+        r = p.evaluate(LIRE, "")
+        image = p.screenshot(type="jpeg", quality=70, full_page=bool(d.get("toute_la_page")), timeout=15000)
+        return {"titre": r.get("titre"), "adresse": r.get("adresse"), "texte": (r.get("texte") or "")[:6000],
+                "elements": [{k: e[k] for k in ("balise", "texte") if k in e} for e in r.get("elements", [])][:200],
+                "taille": appareil.get("viewport"), "jpeg": base64.b64encode(image).decode()}
+    finally:
+        nav.close()
+
+
+def fin_seance():
+    """La séance se termine : les onglets ouverts pendant la séance se ferment (ceux d'avant et ceux que l'IA a gardés restent)."""
+    travaux.put(("vue/ranger_onglets", {}, queue.Queue(), time.time() + 60))
+
+
+def repondre_bulle(quoi, par="", texte=None):
+    # la demande arrive sur plusieurs appareils : seule la première réponse compte (un ✕ tardif ailleurs ne coupe rien)
+    if quoi in ("oui", "non", "telephone", "pc") and S["etat"] != "demande":
+        return
+    if quoi == "oui":
+        changer(etat="accepte", reponse="oui", par=par)  # la séance appartient à l'appareil qui a accepté
+    elif quoi == "non":
+        changer(etat="libre", reponse="non", raison="")
+    elif quoi in ("telephone", "pc"):
+        changer(etat="libre", reponse=quoi, raison="")
+    elif quoi == "pause":
+        changer(pause="manuelle")
+    elif quoi == "reprendre":
+        if S["pause"] != "question":  # une question attend sa réponse, pas un ▶
+            changer(pause=None, a_toi="")
+    elif quoi == "reponse_question":
+        if S["pause"] == "question":
+            changer(pause=None, question=None, reponse_question=str(texte or "").strip()[:2000])
+    elif quoi == "message":  # la personne écrit à l'IA depuis sa bulle (26/11/2026) : remis avec la réponse de son prochain outil
+        t = str(texte or "").strip()[:2000]
+        if t and S["etat"] == "accepte":
+            with cv:
+                S.setdefault("messages", []).append(t)
+    elif quoi == "arret":
+        changer(etat="libre", pause=None, a_toi="", arret=time.time(), annonces=[], question=None)
+        fin_seance()
+
+
+def suivre(depuis):
+    with cv:
+        S["vu"] = time.time()
+        fin = time.time() + 25
+        while S["version"] == depuis and time.time() < fin:  # après un redémarrage du serveur, la version repart de 0 : on répond tout de suite
+            cv.wait(1)
+        S["vu"] = time.time()
+        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "question")} | {"voir": VOIR, "nom": NOM}
+
+
+# Playwright ne supporte qu'un fil : toutes les actions passent par celui-ci
+travaux = queue.Queue()
+
+
+def ouvrier():
+    global pw
+    pw = sync_playwright().start()
+    while True:
+        action, d, sortie, limite = travaux.get()
+        if time.time() > limite:  # l'appelant a déjà reçu « délai dépassé » : on ne la fait pas en retard
+            sortie.put((False, Refus("Délai dépassé : action abandonnée.")))
+            continue
+        if action == "apercu_telephone":
+            try:
+                sortie.put((True, apercu_telephone(d)))
+            except Exception as e:
+                sortie.put((False, e))
+            continue
+        try:
+            if action == "vue/agrandir":  # la fenêtre de Brave remplit toujours l'écran fixe du NAS
+                try:
+                    q = page()
+                    c = q.context.new_cdp_session(q)
+                    w = c.send("Browser.getWindowForTarget")
+                    if w["bounds"].get("windowState") != "maximized":
+                        c.send("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {"windowState": "maximized"}})
+                    c.detach()
+                except Exception:
+                    pass
+                sortie.put((True, {"ok": True}))
+                continue
+            if action == "vue/ranger_onglets":
+                avant, garder = etat.pop("onglets_avant", None), etat.pop("garder", set())
+                if avant is not None and etat.get("navigateur") is not None:
+                    ouverts = [x for x in etat["navigateur"].contexts[0].pages if not x.is_closed()]
+                    fermer = [x for x in ouverts if x not in avant and x not in garder]
+                    if fermer and len(fermer) == len(ouverts):
+                        fermer = fermer[1:]  # jamais tout : Brave garderait une fenêtre vide
+                    for x in fermer:
+                        try:
+                            x.close()
+                        except Exception:
+                            pass
+                    etat["page"] = None
+                    noter("onglets_fermes", True, str(len(fermer)))
+                sortie.put((True, {"ok": True}))
+                continue
+            if action == "vue/defiler":
+                # l'onglet que je regarde (celui qui est devant), pas forcément celui de l'IA ; sans le changer
+                page()  # (reconnexion au navigateur si besoin)
+                vus = [x for x in etat["navigateur"].contexts[0].pages if not x.is_closed()]
+                q = next((x for x in vus if x.evaluate("document.visibilityState") == "visible"), None) or page()
+                q.mouse.move(float(d.get("x", 200)), float(d.get("y", 300)))
+                q.mouse.wheel(float(d.get("dx", 0)), float(d.get("dy", 0)))
+                sortie.put((True, {"ok": True}))
+                continue
+            sortie.put((True, faire(action, d)))
+        except Exception as e:
+            sortie.put((False, e))
+
+# repère ce qui se touche sur la page, et le numérote : l'IA agit par numéro, pas par coordonnées
+LIRE = """(pref) => {
+  const vus = [];
+  document.querySelectorAll('[data-pg]').forEach(e => e.removeAttribute('data-pg'));
+  const sel = 'a[href],button,input,textarea,select,[role=button],[role=link],[role=textbox],[contenteditable=true],[onclick]';
+  let n = 0;
+  for (const e of document.querySelectorAll(sel)) {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    if (!r.width || !r.height || s.visibility === 'hidden' || s.display === 'none') continue;
+    if (e.type === 'hidden') continue;
+    n++; const id = pref ? pref + '.' + n : String(n); e.setAttribute('data-pg', id);
+    vus.push({n: id, balise: e.tagName.toLowerCase(), type: e.type || null,
+      texte: (e.innerText || e.value && e.type !== 'password' && e.value || e.getAttribute('aria-label') || e.placeholder || e.title || e.name || '').trim().slice(0, 80)});
+    if (n >= 200) break;
+  }
+  return {titre: document.title, adresse: location.href, texte: (document.body.innerText || '').slice(0, 6000), elements: vus,
+          mot_de_passe: !!document.querySelector('input[type=password]')};
+}"""
+
+
+def reglages():
+    try:
+        return {**DEFAUTS, **json.load(open(REGLAGES))}
+    except (OSError, ValueError):
+        return dict(DEFAUTS)
+
+
+def noter(action, ok, erreur=None):
+    with open(JOURNAL, "a") as f:
+        f.write(json.dumps({"t": int(time.time()), "action": action, "ok": ok, "erreur": erreur}) + "\n")
+
+
+def page():
+    b = etat["navigateur"]
+    if b is None or not b.is_connected():
+        b = etat["navigateur"] = pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=10000)
+    c = b.contexts[0]
+    # l'onglet où l'IA travaille (gardé), sinon le dernier ; toujours mis devant : la personne voit ce que fait l'IA
+    # (15/11/2026 : l'IA travaillait dans un onglet caché derrière un autre, « rien ne bouge »)
+    p = etat.get("page")
+    if p is None or p.is_closed() or p.context is not c:
+        ouvertes = [x for x in c.pages if not x.is_closed()]  # un onglet fermé à la main ne doit pas bloquer la suite
+        p = ouvertes[-1] if ouvertes else c.new_page()
+        etat["page"] = p
+    try:
+        p.bring_to_front()
+    except Exception:
+        pass
+    return p
+
+
+def site_permis(adresse):
+    hote = (urlparse(adresse).hostname or "").lower()
+    for s in reglages()["sites_interdits"]:
+        s = s.lower().strip()
+        if s and (hote == s or hote.endswith("." + s)):
+            raise Refus(f"SITE_PROTEGE: {hote} est interdit à l'IA. Propose de l'autoriser, ou demande à la personne de le faire.")
+
+
+def lire(p):
+    """La page et ses cadres intégrés (iframes) : chaque élément a un numéro, « 2.15 » pour le 15e du cadre 2."""
+    r = p.evaluate(LIRE, "")
+    for i, f in enumerate(p.frames):
+        if i == 0 or f.is_detached():
+            continue
+        try:
+            c = f.evaluate(LIRE, str(i))
+        except Exception:
+            continue
+        if c.get("elements") or (c.get("texte") or "").strip():
+            r["elements"] += c["elements"]
+            r["texte"] += f"\n\n[cadre {i} : {(c.get('adresse') or '')[:80]}]\n" + (c.get("texte") or "")[:2000]
+            r["mot_de_passe"] = r["mot_de_passe"] or c.get("mot_de_passe")
+    r["onglets"] = len(p.context.pages)
+    return r
+
+
+def element(p, n):
+    s = str(n)
+    if "." in s:  # dans un cadre intégré
+        i = int(s.split(".", 1)[0])
+        if i >= len(p.frames):
+            raise Refus("Ce cadre n'existe plus : relis la page (action lire).")
+        e = p.frames[i].locator(f'[data-pg="{s}"]')
+        if e.count() == 0:
+            raise Refus("Cet élément n'existe plus : relis la page (action lire).")
+        return e.first
+    return element_principal(p, n)
+
+
+def par_texte(p, d):
+    """« n » donné, ou sinon « texte » : l'élément dont le texte (ou l'étiquette) est ce texte, sinon celui qui le contient.
+    L'IA n'a plus à relire la page pour trouver un numéro (17/11/2026 : cliquer {"texte": …} échouait)."""
+    if d.get("n") not in (None, ""):
+        return d["n"]
+    t = str(d.get("texte_bouton") or d.get("texte") or "").strip().lower()
+    if not t:
+        raise Refus("Donne « n » (le numéro de l'élément, voir lire) ou « texte » (le texte du bouton ou du lien).")
+    els = lire(p).get("elements") or []
+    t = " ".join(t.split())
+
+    def txt(e):
+        return " ".join(str(e.get("texte") or "").lower().split())
+    exacts = [e for e in els if txt(e) == t]
+    contient = [e for e in els if t in txt(e)]
+    choix = exacts or contient
+    if not choix:
+        raise Refus(f"Aucun élément avec le texte « {t[:60]} » : relis la page (lire) ou donne son numéro.")
+    return choix[0]["n"]
+
+
+def element_principal(p, n):
+    e = p.locator(f'[data-pg="{int(n)}"]')
+    if e.count() == 0:
+        raise Refus("Cet élément n'existe plus : relis la page (action lire).")
+    return e.first
+
+
+def connexion(e):
+    """Un bouton qui valide un formulaire avec un mot de passe : se connecter à un compte."""
+    return e.evaluate("""x => { const f = x.closest('form') || document;
+      return !!f.querySelector('input[type=password]') && (x.type === 'submit' || x.tagName === 'BUTTON'); }""")
+
+
+def decrire(action, d, p):
+    """Ce que fait l'IA, en une phrase, quand elle ne le dit pas elle-même (la bulle doit toujours montrer ce qui se passe)."""
+    try:
+        if action == "ouvrir":
+            return "Ouvre " + (urlparse(str(d.get("adresse", ""))).hostname or str(d.get("adresse", ""))[:60])
+        if action in ("cliquer", "ecrire"):
+            t = ""
+            try:
+                e = element(p, d.get("n"))
+                t = (e.inner_text(timeout=1000) or e.get_attribute("aria-label") or e.get_attribute("placeholder") or "").strip()[:50]
+            except Exception:
+                pass
+            if action == "cliquer":
+                return f"Clique sur « {t} »" if t else "Clique dans la page"
+            return f"Écrit dans « {t} »" if t else "Écrit dans un champ"
+        return {"lire": "Lit la page", "retour": "Revient à la page précédente", "capture": "Regarde la page",
+                "defiler": "Fait défiler la page", "touche": f"Appuie sur {d.get('nom', '')}".strip(),
+                "onglets": "Regarde les onglets", "onglet": "Change d'onglet", "nouvel_onglet": "Ouvre un nouvel onglet",
+                "fermer_onglet": "Ferme un onglet", "telecharger": "Télécharge un fichier",
+                "telechargements": "Regarde les fichiers téléchargés"}.get(action, "")
+    except Exception:
+        return ""
+
+
+def faire(action, d):
+    p = page()
+    if etat.get("onglets_avant") is None:  # premier geste de la séance : les onglets d'avant resteront à la fin
+        etat["onglets_avant"] = {x for x in p.context.pages if not x.is_closed()}
+    if d.pop("_ia", False) and not d.get("annonce"):  # seulement les actions de l'IA (pas celles de ma vue)
+        t = decrire(action, d, p)
+        if t:
+            annoncer(t)
+    site_permis(p.url)
+    r = reglages()
+    if action == "ouvrir":
+        site_permis(d["adresse"])
+        p.goto(d["adresse"], wait_until="domcontentloaded", timeout=30000)
+        return lire(p)
+    if action == "lire":
+        return lire(p)
+    if action == "cliquer":
+        e = element(p, par_texte(p, d))
+        if connexion(e) and not r["connexion_ia"]:
+            raise Refus("CONNEXION_PROTEGEE: se connecter à un compte est réservé à la personne (À toi).")
+        e.click(timeout=10000)
+        p.wait_for_load_state("domcontentloaded", timeout=15000)
+        return lire(p)
+    if action == "ecrire":
+        e = element(p, par_texte(p, {"n": d.get("n"), "texte": d.get("champ") or ""}) if d.get("n") in (None, "") else d["n"])
+        if e.get_attribute("type") == "password" and not r["mdp_ia"]:
+            raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
+        e.fill(str(d.get("texte", "")), timeout=10000)
+        return lire(p)
+    if action == "retour":
+        p.go_back(wait_until="domcontentloaded", timeout=15000)
+        return lire(p)
+    if action == "defiler":  # dy > 0 : vers le bas ; ou « vers » : haut, bas, debut, fin
+        vers = str(d.get("vers") or "")
+        if vers in ("debut", "fin"):
+            p.keyboard.press("Home" if vers == "debut" else "End")
+        else:
+            dy = int(d.get("dy") or (-700 if vers == "haut" else 700))
+            p.mouse.move(200, 300)
+            p.mouse.wheel(0, dy)
+        p.wait_for_timeout(400)
+        return lire(p)
+    if action == "touche":  # Enter, Tab, Escape, PageDown, ArrowDown…
+        nom = str(d.get("nom") or "")
+        if nom not in TOUCHES:
+            raise Refus("Touche inconnue : " + ", ".join(sorted(TOUCHES)) + ".")
+        if nom == "Enter" and not r["connexion_ia"] and p.evaluate("() => !!document.querySelector('input[type=password]')"):
+            raise Refus("CONNEXION_PROTEGEE: valider une page de connexion est réservé à la personne (À toi).")
+        p.keyboard.press(nom)
+        try:
+            p.wait_for_load_state("domcontentloaded", timeout=8000)
+        except Exception:
+            pass
+        return lire(p)
+    if action == "onglets":
+        return {"onglets": [{"n": i, "titre": x.title()[:100], "adresse": x.url, "actif": x is p}
+                            for i, x in enumerate(p.context.pages) if not x.is_closed()]}
+    if action in ("onglet", "fermer_onglet"):
+        pages = [x for x in p.context.pages if not x.is_closed()]
+        i = int(d.get("n", -1))
+        if not 0 <= i < len(pages):
+            raise Refus("Onglet inconnu : regarde la liste (action onglets).")
+        if action == "fermer_onglet":
+            pages[i].close()
+            etat["page"] = None
+            return {"ok": True, "onglets": len(pages) - 1}
+        etat["page"] = pages[i]
+        return lire(page())
+    if action == "nouvel_onglet":
+        adresse = str(d.get("adresse") or "about:blank")
+        site_permis(adresse)
+        q = p.context.new_page()
+        etat["page"] = q
+        if adresse != "about:blank":
+            q.goto(adresse, wait_until="domcontentloaded", timeout=30000)
+        return lire(page())
+    if action == "garder_onglet":  # cet onglet reste ouvert après la séance
+        etat.setdefault("garder", set()).add(p)
+        return {"ok": True, "garde": p.title()[:80]}
+    if action == "telecharger":  # clique sur un lien ou un bouton qui télécharge un fichier, et attend le fichier
+        e = element(p, par_texte(p, d))
+        avant = set(os.listdir(TELECHARGEMENTS)) if os.path.isdir(TELECHARGEMENTS) else set()
+        c = p.context.new_cdp_session(p)
+        try:
+            c.send("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": DOSSIER_BRAVE, "eventsEnabled": True})
+        except Exception:
+            pass
+        e.click(timeout=10000)
+        fin = time.time() + 90
+        while time.time() < fin:
+            p.wait_for_timeout(700)
+            if not os.path.isdir(TELECHARGEMENTS):
+                continue
+            nouveaux = [x for x in set(os.listdir(TELECHARGEMENTS)) - avant if not x.endswith((".crdownload", ".tmp", ".part"))]
+            if nouveaux:
+                x = max(nouveaux, key=lambda y: os.path.getmtime(os.path.join(TELECHARGEMENTS, y)))
+                p.wait_for_timeout(500)
+                return {"fichier": x, "taille": os.path.getsize(os.path.join(TELECHARGEMENTS, x)),
+                        "suite": "Récupère-le avec ~/workspace/bin/brave-recuperer « nom » [dossier] (il est ensuite effacé du navigateur)."}
+        raise Refus("Aucun fichier téléchargé en 90 s : la page en a peut-être ouvert un dans un onglet (onglets), ou il faut cliquer ailleurs.")
+    if action == "telechargements":
+        if not os.path.isdir(TELECHARGEMENTS):
+            return {"fichiers": []}
+        return {"fichiers": [{"nom": x, "taille": os.path.getsize(os.path.join(TELECHARGEMENTS, x))}
+                             for x in sorted(os.listdir(TELECHARGEMENTS)) if not x.startswith(".")]}
+    if action == "capture":
+        return {"jpeg": capture(p)}
+    raise Refus("Action inconnue.")
+
+
+# les actions de l'IA : une autre est refusée tout de suite, sans demander l'accord de la personne pour rien (16/11/2026 :
+# un essai d'action retirée a ouvert une séance acceptée qui n'a rien fait pendant 3 min)
+ACTIONS = {"ouvrir", "lire", "cliquer", "ecrire", "retour", "defiler", "touche", "onglets", "onglet", "fermer_onglet",
+           "nouvel_onglet", "garder_onglet", "capture", "telecharger", "telechargements"}
+# hors du navigateur (sans le fil de Playwright) : récupérer un fichier téléchargé, attendre, l'aide
+ACTIONS_SERVEUR = {"fichier", "effacer_telechargement", "attendre", "aide", "apercu_telephone"}
+TELECHARGEMENTS = "/telechargements"  # dossier des téléchargements de Brave, vu d'ici
+DOSSIER_BRAVE = "/config/Downloads"  # le même, vu par Brave
+AIDE = {
+    "actions": {
+        "ouvrir": {"adresse": "https://…"}, "lire": {}, "cliquer": {"n": "15 ou 2.15", "ou texte": "texte du bouton ou du lien"},
+        "ecrire": {"n": "numéro du champ", "ou champ": "étiquette du champ", "texte": "ce qu'il faut écrire"},
+        "retour": {}, "defiler": {"vers": "haut|bas|debut|fin", "ou dy": 700}, "touche": {"nom": "Enter|Tab|Escape|PageDown|ArrowDown…"},
+        "onglets": {}, "onglet": {"n": 2}, "nouvel_onglet": {"adresse": "…"}, "fermer_onglet": {"n": 2}, "garder_onglet": {},
+        "capture": {}, "telecharger": {"n": "…", "ou texte": "…"}, "telechargements": {},
+        "fichier": {"nom": "…"}, "effacer_telechargement": {"nom": "…", "sha256": "…"},
+        "attendre": {"jusqu_a": "un bout d'adresse ou de texte de la page", "secondes": "230 au plus"},
+        "apercu_telephone": {"adresse": "…", "toute_la_page": False, "appareil": "Pixel 7 (ou iPhone 13…)"},
+        "a_toi": {"texte": "le geste à faire par la personne"}, "question": {"question": "…", "choix": ["…"]}, "terminer": {},
+    },
+    "conseils": ["cliquer, ecrire, retour, defiler, touche renvoient déjà la page relue : pas besoin de lire après.",
+                 "Pour attendre que la personne finisse quelque chose (connexion), attendre plutôt que relire en boucle.",
+                 "Un fichier à télécharger : telecharger, puis ~/workspace/bin/brave-recuperer nom dossier (vérifié, puis effacé ici).",
+                 "Voir une page à la taille d'un téléphone : apercu_telephone (navigateur caché, capture et texte), jamais une page "
+                 "« aperçu téléphone » ouverte dans ce navigateur (l'écran que la personne regarde doit rester un écran d'ordinateur)."],
+}
+
+TOUCHES = {"Enter", "Tab", "Shift+Tab", "Escape", "PageDown", "PageUp", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight",
+           "Home", "End", "Backspace", "Delete", "Space"}
+
+
+def capture(p):
+    """Directement à Brave : Playwright rendait une image plus grande que la page (1440 pour 1080), d'où le blanc et les touchers à côté."""
+    return base64.b64encode(p.screenshot(type="jpeg", quality=55, timeout=8000)).decode()
+
+
+class Requete(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def repondre(self, code, corps):
+        # la réponse d'une action de l'IA emporte les messages que la personne lui a écrits entre-temps
+        action = self.path.strip("/")
+        if isinstance(corps, dict) and (action in ACTIONS or action in ("attendre", "question")) and S.get("messages"):
+            with cv:
+                messages, S["messages"] = S.get("messages") or [], []
+            corps = dict(corps, message_de_la_personne=" / ".join(messages),
+                         consigne_message="La personne t'a écrit : tiens-en compte avant de continuer ; si c'est une question, réponds-lui.")
+        data = json.dumps(corps, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        return self.repondre(404, {"erreur": "inconnu"})
+
+    def do_POST(self):
+        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + JETON):
+            return self.repondre(401, {"erreur": "jeton"})
+        action = self.path.strip("/")
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            d = json.loads(self.rfile.read(n) or b"{}")
+            if action == "suivre":
+                return self.repondre(200, suivre(int(d.get("depuis", 0))))
+            if action == "repondre":
+                repondre_bulle(d.get("quoi"), str(d.get("par") or ""), d.get("texte"))
+                noter("bulle_" + str(d.get("quoi")), True)
+                return self.repondre(200, {"ok": True})
+            if action == "terminer":
+                changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None, messages=[])
+                fin_seance()
+                noter(action, True)
+                return self.repondre(200, {"ok": True})
+            if action == "vue/defiler":
+                # ma vue (téléphone) fait défiler la page : ne clique sur rien, permis à tout moment ; passe par le navigateur
+                # lui-même (le glissé envoyé à travers l'image ne faisait pas défiler : 15/11/2026)
+                sortie = queue.Queue()
+                travaux.put((action, d, sortie, time.time() + 8))
+                ok, res = sortie.get(timeout=10)
+                return self.repondre(200 if ok else 500, res if ok else {"erreur": str(res)[:200]})
+            if action == "aide":
+                return self.repondre(200, AIDE)
+            if action == "presence":  # l'IA dit ce qu'elle fait ailleurs (crochet de la VM) : la bulle l'affiche, la séance reste ouverte
+                if S["etat"] != "accepte":
+                    return self.repondre(200, {"ok": False, "raison": "pas de séance"})
+                texte_ia = str(d.get("texte") or "").strip()[:120]
+                if texte_ia:
+                    annoncer(texte_ia)
+                S["derniere"] = time.time()
+                return self.repondre(200, {"ok": True})
+            if action == "apercu_telephone":  # navigateur caché : ni séance, ni accord, rien sur l'écran partagé
+                sortie = queue.Queue()
+                travaux.put((action, d, sortie, time.time() + 80))
+                ok, res = sortie.get(timeout=90)
+                if not ok:
+                    raise res if isinstance(res, Refus) else Refus("Aperçu impossible : " + str(res)[:200])
+                noter(action, True)
+                return self.repondre(200, res)
+            if action in ("fichier", "effacer_telechargement"):  # un fichier téléchargé : récupéré par la VM, puis effacé d'ici
+                nom = os.path.basename(str(d.get("nom") or ""))
+                chemin = os.path.join(TELECHARGEMENTS, nom)
+                if not nom or not os.path.isfile(chemin):
+                    raise Refus("Fichier introuvable dans les téléchargements (action telechargements pour la liste).")
+                contenu = open(chemin, "rb").read()
+                empreinte = hashlib.sha256(contenu).hexdigest()
+                if action == "effacer_telechargement":
+                    if d.get("sha256") != empreinte:
+                        raise Refus("Empreinte différente : le fichier n'est pas effacé (vérifie la copie).")
+                    os.remove(chemin)
+                    noter(action, True)
+                    return self.repondre(200, {"ok": True})
+                if len(contenu) > 40 * 1024 * 1024:
+                    raise Refus("Fichier de plus de 40 Mo : trop gros pour cette voie.")
+                noter(action, True)
+                return self.repondre(200, {"nom": nom, "taille": len(contenu), "sha256": empreinte,
+                                           "contenu": base64.b64encode(contenu).decode()})
+            if action == "question" and S["etat"] == "accepte":  # pendant la séance : la pause d'une question ne bloque pas sa propre attente
+                S["derniere"] = time.time()
+                res = question(d.get("question"), d.get("choix"), bool(d.get("retirer")))
+                S["derniere"] = time.time()
+                noter(action, True)
+                return self.repondre(200, res)
+            if action not in ACTIONS and action not in ("a_toi", "question", "attendre"):
+                raise Refus("Action inconnue : " + action[:40] + " (" + ", ".join(sorted(ACTIONS)) + ").")
+            S["derniere"] = time.time()  # l'IA est là, même si elle attend une pause (l'expiration ne la coupe pas)
+            garde(d.get("annonce"), d.get("ia"))
+            S["derniere"] = time.time()
+            if action == "question":  # première demande de la séance : l'accord vient d'être donné
+                res = question(d.get("question"), d.get("choix"), bool(d.get("retirer")))
+                noter(action, True)
+                return self.repondre(200, res)
+            if action == "attendre":  # attendre ici qu'un bout d'adresse ou de texte apparaisse, au lieu de relire en boucle
+                cherche = str(d.get("jusqu_a") or "").strip().lower()
+                if not cherche:
+                    raise Refus("Donne « jusqu_a » : un bout d'adresse ou de texte que la page doit montrer.")
+                fin = time.time() + min(float(d.get("secondes") or ATTENTE), ATTENTE)
+                while True:
+                    sortie = queue.Queue()
+                    travaux.put(("lire", {}, sortie, time.time() + 20))
+                    ok, res = sortie.get(timeout=25)
+                    if ok and (cherche in str(res.get("adresse", "")).lower() or cherche in str(res.get("texte", "")).lower()):
+                        S["derniere"] = time.time()
+                        noter(action, True)
+                        return self.repondre(200, res | {"trouve": True})
+                    if time.time() > fin:
+                        S["derniere"] = time.time()
+                        return self.repondre(200, {"trouve": False, "adresse": res.get("adresse") if ok else None,
+                                                   "suite": "PAUSE: pas encore. Rappelle attendre pour attendre encore, ou demande à la personne (question)."})
+                    S["derniere"] = time.time()
+                    time.sleep(2)
+            if action == "a_toi":
+                res = a_toi(d.get("texte"))
+                noter(action, True)
+                return self.repondre(200, res)
+            sortie = queue.Queue()
+            d["_ia"] = True
+            travaux.put((action, d, sortie, time.time() + 115))
+            try:
+                ok, res = sortie.get(timeout=120)
+            except queue.Empty:
+                raise Refus("PAUSE: l'action a pris trop de temps et a été abandonnée (rien n'a été fait) : relis la page puis réessaie.")
+            S["derniere"] = time.time()
+            if not ok:
+                raise res
+            noter(action, True)
+            self.repondre(200, res)
+        except Refus as e:
+            noter(action, False, str(e).split(":")[0])
+            self.repondre(403, {"erreur": str(e)})
+        except Exception as e:
+            noter(action, False, type(e).__name__)
+            etat["navigateur"] = None
+            self.repondre(500, {"erreur": str(e)[:300]})
+
+
+def veilleur():
+    """Une séance sans aucune action de l'IA pendant 3 min se termine (conversation fermée sans « terminer ») ;
+    le travailleur du navigateur est relancé s'il est tombé."""
+    global fil_ouvrier
+    tour = 0
+    while True:
+        time.sleep(10)
+        tour += 1
+        if tour % 6 == 1:  # toutes les minutes (et au démarrage)
+            travaux.put(("vue/agrandir", {}, queue.Queue(), time.time() + 30))
+        silence = time.time() - S.get("derniere", time.time())
+        # 3 min sans signe de vie ; 10 min pendant une pause qui attend la personne (l'IA qui attend rappelle son outil)
+        if S["etat"] == "accepte" and ((not S["pause"] and silence > 180) or (S["pause"] and S["pause"] != "arret" and silence > 600)):
+            changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None)
+            fin_seance()
+            noter("expiration", True)
+        if not fil_ouvrier.is_alive():
+            noter("ouvrier_relance", True)
+            etat["navigateur"] = None
+            fil_ouvrier = threading.Thread(target=ouvrier, daemon=True)
+            fil_ouvrier.start()
+
+
+if __name__ == "__main__":
+    fil_ouvrier = threading.Thread(target=ouvrier, daemon=True)
+    fil_ouvrier.start()
+    threading.Thread(target=veilleur, daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", 8043), Requete).serve_forever()

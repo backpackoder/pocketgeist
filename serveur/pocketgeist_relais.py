@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Relais Pocketgeist : l'assistant de l'appli envoie un ordre à TON ordinateur ou serveur, qui le fait exécuter
+par TON IA en ligne de commande (Claude Code par défaut, avec ton abonnement), laquelle pilote le téléphone par
+l'outil MCP « telephone ». Aucune clé d'API dans le téléphone.
+
+Sans dépendance (Python 3.9+). Mode d'emploi : serveur/README.md du dépôt Pocketgeist.
+
+  pocketgeist_relais.py --ecoute 100.64.0.1:8790 --telephones ~/.config/pocketgeist-mcp/telephones.json
+
+Par défaut, le relais prépare lui-même Claude Code pour cette seule tâche : seul l'outil du téléphone, sans tes
+instructions CLAUDE.md, ta mémoire ni tes autres outils (environ 10 000 tokens par étape au lieu de 120 000).
+Le comportement de l'IA est donc le même pour tout le monde, quel que soit le compte utilisé.
+
+Accès : seulement depuis les téléphones déclarés dans telephones.json (leur adresse IP) et, si --jeton-fichier est
+donné, avec ce jeton (en-tête « Authorization: Bearer … »). Une tâche à la fois.
+  POST /tache    {"but": "…", "mode": "auto|rapide|equilibre|intelligent", "modele": "<facultatif : sonnet, claude-opus-5-5…>",
+                  "escalade": true, "budget_usd": 0, "limite_minutes": 10,
+                  "session": "<id renvoyé la fois d'avant>", "contexte": "<sessions précédentes>"}
+                 -> {"resultat": "…", "statut": "OK|ECHEC|QUESTION", "session": "<id>", "modele": "sonnet", …}
+  POST /arreter  -> arrête la tâche en cours
+Les PC (Pocketgeist Desktop) déclarés dans --ordinateurs peuvent aussi envoyer des ordres : la tâche est alors faite
+sur ce PC par pc_faire.py (Claude Code avec seulement les outils de Pocketgeist Desktop, --pc-faire).
+  GET  /etat     -> {"libre": true|false}
+"""
+import argparse
+import datetime
+import re
+import hmac
+import json
+import os
+import shlex
+import signal
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CONSIGNE = (
+    "{contexte}"
+    "The owner of the phone \"{telephone}\" sent you this request from the Pocketgeist app on that phone:\n\n"
+    "{but}\n\n"
+    "Do it on the phone with the telephone_* tools (parameter telephone=\"{telephone}\"). Be quick: read the screen "
+    "(telephone_ecran) rather than taking screenshots; prefer telephone_raccourci (alarm, timer, web page, settings "
+    "page…) and telephone_appuyer with the element's text; chain several sure actions with telephone_sequence; check "
+    "the screen after anything uncertain. Fill the annonce parameter of each tool with one short sentence, in the owner's "
+    "language, saying what you are doing and why (it is shown to the owner on the phone). When the owner pauses or touches the phone, the tools wait by themselves; "
+    "if a tool answers that the owner stopped the control (PAUSE … arrêté), stop at once. If a tool answers REGLAGES, the owner has not allowed you to change phone settings: "
+    "do not look for a workaround; explain what they need to do themselves. Do not buy anything, send messages or payments, delete anything or change security settings "
+    "unless the request says so; never type a password or code. If you are stuck (the same attempt fails twice, or the "
+    "request is impossible), stop instead of trying again and again. "
+    "If the owner must do a gesture you cannot do (Play Protect « Install », a password, a fingerprint), use telephone_a_toi. "
+    "If you need a decision or information that only the owner has (a choice between several options, something "
+    "risky or ambiguous), do not guess: ask your question briefly; they will answer in the same conversation. "
+    "When finished, answer in one or two sentences, in the language of the request, with what you did (or your "
+    "question) and call telephone_terminer so the owner sees you are done, then add a last line that is exactly STATUT: OK if the request is done, STATUT: QUESTION if you are "
+    "waiting for the owner's answer, or STATUT: ECHEC if it failed."
+)
+# Suite d'une session (l'IA a déjà les règles et tout ce qui s'est passé) : réponse du propriétaire ou nouvelle demande.
+SUITE = (
+    "The owner of the phone \"{telephone}\" answers in the Pocketgeist app (same conversation, same rules):\n\n"
+    "{but}\n\n"
+    "Read the screen again before acting. End with the STATUT line as before (OK, QUESTION or ECHEC)."
+)
+SESSION_VALIDE = re.compile(r"^[0-9a-fA-F-]{8,64}$")
+MODELE_VALIDE = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,63}$")
+
+# Modes choisis dans l'appli (Réglages → Ton IA). Automatique : équilibré, puis le plus intelligent s'il échoue.
+MODELES = {"rapide": "haiku", "equilibre": "sonnet", "intelligent": "opus", "auto": "sonnet"}
+MODELE_RELANCE = "opus"
+
+DOSSIER_ETAT = os.path.expanduser("~/.config/pocketgeist-relais")
+MCP_PAR_DEFAUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp", "pocketgeist_mcp.py")
+
+occupe = threading.Lock()
+en_cours = {"proc": None, "arrete": False}
+
+
+def lire_telephones(chemin):
+    try:
+        with open(os.path.expanduser(chemin)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def preparer_claude(args):
+    """Écrit la configuration minimale de Claude Code (outil téléphone seul, contexte réduit) et renvoie la commande."""
+    os.makedirs(os.path.join(DOSSIER_ETAT, "travail"), exist_ok=True)
+    env = {"POCKETGEIST_TELEPHONES": os.path.abspath(os.path.expanduser(args.telephones))}
+    if args.mcp_dossier:
+        env["POCKETGEIST_DOSSIER"] = os.path.abspath(os.path.expanduser(args.mcp_dossier))
+    mcp = {"mcpServers": {"telephone": {"type": "stdio", "command": "python3",
+                                        "args": [os.path.abspath(os.path.expanduser(args.mcp))], "env": env}}}
+    reglages = {
+        # tes instructions personnelles (CLAUDE.md) et ta mémoire ne servent à rien ici et coûtent cher à chaque étape
+        "claudeMdExcludes": [os.path.expanduser("~/.claude/CLAUDE.md"), "**/CLAUDE.md", "**/CLAUDE.local.md"],
+        "autoMemoryEnabled": False,
+        "disableClaudeAiConnectors": True,
+    }
+    chemin_mcp = os.path.join(DOSSIER_ETAT, "mcp.json")
+    chemin_reglages = os.path.join(DOSSIER_ETAT, "reglages.json")
+    for chemin, contenu in ((chemin_mcp, mcp), (chemin_reglages, reglages)):
+        with open(chemin, "w") as f:
+            json.dump(contenu, f, indent=2)
+    if not args.dossier:
+        args.dossier = os.path.join(DOSSIER_ETAT, "travail")
+    commande = (f'{shlex.quote(args.claude)} -p {{consigne}} {{reprise}} --model {{modele}} --output-format json --tools "" '
+                f'--allowedTools "mcp__telephone__*" --strict-mcp-config --mcp-config {shlex.quote(chemin_mcp)} '
+                f'--settings {shlex.quote(chemin_reglages)}')
+    if args.budget_usd:
+        commande += f" --max-budget-usd {args.budget_usd}"
+    return commande
+
+
+def noter(journal, but, duree, res, modele):
+    if not journal:
+        return
+    u = (res or {}).get("usage", {}) or {}
+    ligne = "| {} | Pocketgeist : {} | {} | {} min | {} / {} / {} | {} | {} |\n".format(
+        datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), but.replace("|", "/").replace("\n", " ")[:120],
+        ",".join((res or {}).get("modelUsage", {}).keys()) or modele or "?", round(duree / 60, 1),
+        u.get("input_tokens", "?"), u.get("output_tokens", "?"),
+        (u.get("cache_read_input_tokens", 0) or 0) + (u.get("cache_creation_input_tokens", 0) or 0),
+        f"{(res or {}).get('total_cost_usd', 0):.2f} $" if res else "?",
+        ((res or {}).get("result") or "échec").replace("\n", " ").replace("|", "/")[:300])
+    with open(os.path.expanduser(journal), "a", encoding="utf-8") as f:
+        f.write(ligne)
+
+
+def lancer_une_fois(args, consigne, modele, delai, session="", budget=0.0):
+    """Lance l'IA une fois ; renvoie (res json ou None, texte, statut 'OK'|'ECHEC'|'QUESTION'|None, arrêtée?).
+    session : reprend cette conversation de Claude Code ({reprise} devient --resume <session>)."""
+    morceaux = []
+    for m in shlex.split(args.commande):
+        if m == "{reprise}":
+            morceaux += ["--resume", session] if session else []
+        else:
+            morceaux.append(m.replace("{consigne}", consigne).replace("{modele}", modele))
+    if budget and budget > 0 and args.commande_par_defaut:
+        morceaux += ["--max-budget-usd", f"{budget:.2f}"]  # limite de dépense réglée dans l'appli
+    proc = subprocess.Popen(morceaux, cwd=os.path.expanduser(args.dossier), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    en_cours["proc"] = proc
+    try:
+        sortie, erreurs = proc.communicate(timeout=delai)
+    except subprocess.TimeoutExpired:
+        tuer(proc)
+        proc.communicate()
+        return None, None, "DELAI", False
+    finally:
+        en_cours["proc"] = None
+    if en_cours["arrete"]:
+        return None, None, None, True
+    try:
+        res = json.loads(sortie.strip())
+        texte = res.get("result") or ""
+    except ValueError:
+        res, texte = None, sortie.strip()[-2000:] or erreurs.strip()[-500:]
+    if proc.returncode != 0 and not texte:
+        texte = f"erreur (code {proc.returncode}) : {erreurs.strip()[-300:]}"
+    statut = None
+    lignes = texte.rstrip().splitlines()
+    if lignes and lignes[-1].strip().upper().startswith("STATUT:"):
+        fin = lignes[-1].upper()
+        statut = "QUESTION" if "QUESTION" in fin else "OK" if "OK" in fin else "ECHEC"
+        texte = "\n".join(lignes[:-1]).strip()
+    return res, texte, statut, False
+
+
+def tuer(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)  # l'IA et l'outil du téléphone qu'elle a lancé
+    except ProcessLookupError:
+        pass
+
+
+def executer(args, telephone, but, mode, limite_minutes, session="", contexte="", modele_choisi="", escalade=True, budget=0.0):
+    session = session if SESSION_VALIDE.match(session or "") else ""
+    if contexte:
+        contexte = "Context from the Pocketgeist app (earlier in this session and previous sessions):\n" + contexte[:6000] + "\n\n"
+    consigne = CONSIGNE.format(telephone=telephone, but=but, contexte=contexte)
+    suite = SUITE.format(telephone=telephone, but=but)
+    mode = mode if mode in MODELES else "auto"
+    delai = min(args.delai, limite_minutes * 60) if limite_minutes > 0 else args.delai
+    debut = time.time()
+    en_cours["arrete"] = False
+    if modele_choisi and MODELE_VALIDE.match(modele_choisi):
+        essais = [modele_choisi]  # modèle précis choisi dans l'appli : jamais d'autre
+    else:
+        essais = [MODELES[mode]] + ([MODELE_RELANCE] if mode == "auto" and escalade else [])
+    texte, modele, cout, statut, id_session = "", essais[0], 0.0, None, session
+    jetons = {"input_tokens": 0, "output_tokens": 0, "cache": 0}
+    for i, modele in enumerate(essais):
+        reste = delai - (time.time() - debut)
+        if reste < 30:
+            break
+        if i == 0 and id_session:
+            res, t, statut, arrete = lancer_une_fois(args, suite, modele, reste, id_session, budget - cout if budget else 0)
+            if res is None and not arrete and statut != "DELAI":  # conversation introuvable : on repart de zéro
+                id_session = ""
+                res, t, statut, arrete = lancer_une_fois(args, consigne, modele, delai - (time.time() - debut), "", budget - cout if budget else 0)
+        else:
+            c = consigne if i == 0 else consigne + "\n\nA first attempt failed with this report: " + texte + \
+                "\nLook at the current screen and finish the request."
+            if budget and cout >= budget:
+                break  # plus de budget pour une relance
+            res, t, statut, arrete = lancer_une_fois(args, c, modele, reste, "", budget - cout if budget else 0)
+        u = (res or {}).get("usage") or {}
+        jetons["input_tokens"] += u.get("input_tokens") or 0
+        jetons["output_tokens"] += u.get("output_tokens") or 0
+        jetons["cache"] += (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+        if res and res.get("session_id"):
+            id_session = res["session_id"]
+        cout += (res or {}).get("total_cost_usd") or 0
+        noter(args.journal, but, time.time() - debut, res, modele)
+        if arrete:
+            texte = "arrêté depuis le téléphone"
+            break
+        if statut == "DELAI":
+            texte = f"durée maximum atteinte ({round(delai / 60)} min)"
+            break
+        texte = t
+        if statut != "ECHEC":
+            break
+    return {"resultat": texte, "statut": statut if statut in ("OK", "ECHEC", "QUESTION") else "OK", "session": id_session,
+            "modele": modele, "duree_s": round(time.time() - debut), "cout_usd": round(cout, 4),
+            "tokens_entree": jetons["input_tokens"], "tokens_sortie": jetons["output_tokens"], "tokens_cache": jetons["cache"]}
+
+
+def executer_pc(args, nom, but, limite_minutes, session="", modele=""):
+    """Tâche envoyée par l'assistant de Pocketgeist Desktop : faite sur ce PC par pc_faire.py (Claude Code avec
+    seulement les outils de Pocketgeist Desktop). Même réponse que pour un téléphone."""
+    pc = lire_telephones(args.ordinateurs).get(nom, {})
+    if not args.pc_faire or not pc.get("mcp"):
+        return {"resultat": "Ce relais ne sait pas piloter ce PC (--pc-faire, ou adresse mcp dans --ordinateurs).",
+                "statut": "ECHEC", "session": session}
+    cmd = ["python3", os.path.expanduser(args.pc_faire), "--mcp", pc["mcp"],
+           "--limite", str(limite_minutes or 10), "--modele", modele or "sonnet"]
+    if args.journal:
+        cmd += ["--journal", os.path.expanduser(args.journal)]
+    if session:
+        cmd += ["--session", session]
+    debut = time.time()
+    try:
+        proc = subprocess.Popen(cmd + [but], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        en_cours["proc"], en_cours["arrete"] = proc, False
+        sortie, _ = proc.communicate(timeout=min(args.delai, (limite_minutes or 10) * 60 + 120))
+    except subprocess.TimeoutExpired:
+        tuer(proc)
+        return {"resultat": "Délai dépassé.", "statut": "ECHEC", "session": session}
+    finally:
+        en_cours["proc"] = None
+    if en_cours.get("arrete"):
+        return {"resultat": "Arrêté.", "statut": "ECHEC", "session": session}
+    lignes = [x for x in (sortie or "").strip().splitlines()]
+    statut, id_session, texte = "OK", session, []
+    for x in lignes:
+        if x.upper().startswith("STATUT:"):
+            statut = x.split(":", 1)[1].strip().upper()
+        elif x.startswith("SESSION:"):
+            id_session = x.split(":", 1)[1].strip()
+        elif not x.startswith(("COUT:", "COÛT:", "Coût")):
+            texte.append(x)
+    return {"resultat": "\n".join(texte).strip() or "✓", "statut": statut if statut in ("OK", "ECHEC", "QUESTION") else "OK",
+            "session": id_session, "modele": modele or "sonnet", "duree_s": round(time.time() - debut)}
+
+
+def creer_gestionnaire(args):
+    jeton = open(os.path.expanduser(args.jeton_fichier)).read().strip() if args.jeton_fichier else ""
+
+    class Gestionnaire(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def repondre(self, code, obj):
+            corps = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+
+        def telephone_appelant(self):
+            ip = self.client_address[0].removeprefix("::ffff:")
+            for nom, t in lire_telephones(args.telephones).items():
+                if t.get("ip") == ip:
+                    return nom
+            for nom, o in lire_telephones(args.ordinateurs).items() if args.ordinateurs else []:
+                if o.get("ip") == ip:
+                    return "pc:" + nom
+            return None
+
+        def autorise(self):
+            nom = self.telephone_appelant()
+            if nom is None:
+                self.repondre(403, {"erreur": "appareil inconnu"}); return None
+            if jeton:
+                recu = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                if not hmac.compare_digest(recu, jeton):
+                    self.repondre(401, {"erreur": "jeton invalide"}); return None
+            return nom
+
+        def do_GET(self):
+            if self.path != "/etat":
+                self.repondre(404, {"erreur": "inconnu"}); return
+            if self.autorise():
+                self.repondre(200, {"libre": not occupe.locked()})
+
+        def do_POST(self):
+            if self.path not in ("/tache", "/arreter"):
+                self.repondre(404, {"erreur": "inconnu"}); return
+            nom = self.autorise()
+            if not nom:
+                return
+            if self.path == "/arreter":
+                proc = en_cours["proc"]
+                en_cours["arrete"] = True
+                if proc:
+                    tuer(proc)
+                self.repondre(200, {"arrete": bool(proc)}); return
+            longueur = min(int(self.headers.get("Content-Length", 0)), 8000)
+            try:
+                demande = json.loads(self.rfile.read(longueur) or b"{}")
+            except ValueError:
+                demande = {}
+            but = (demande.get("but") or "").strip()
+            if not but:
+                self.repondre(400, {"erreur": "but manquant"}); return
+            try:
+                limite = max(0, int(demande.get("limite_minutes") or 0))
+            except (TypeError, ValueError):
+                limite = 0
+            if not occupe.acquire(blocking=False):
+                self.repondre(409, {"erreur": "une tâche est déjà en cours"}); return
+            try:
+                try:
+                    budget = max(0.0, float(demande.get("budget_usd") or 0))
+                except (TypeError, ValueError):
+                    budget = 0.0
+                if nom.startswith("pc:"):
+                    self.repondre(200, executer_pc(args, nom[3:], but, limite, str(demande.get("session") or ""),
+                                                   str(demande.get("modele") or "").strip().lower()))
+                    return
+                self.repondre(200, executer(args, nom, but, str(demande.get("mode") or "auto"), limite,
+                                            str(demande.get("session") or ""), str(demande.get("contexte") or ""),
+                                            str(demande.get("modele") or "").strip().lower(),
+                                            demande.get("escalade", True) is not False, budget))
+            finally:
+                occupe.release()
+
+    return Gestionnaire
+
+
+def main():
+    p = argparse.ArgumentParser(description="Relais Pocketgeist : l'assistant de l'appli confie l'ordre à ton IA en ligne de commande.")
+    p.add_argument("--ecoute", required=True, help="adresse:port d'écoute, ex. 100.64.0.1:8790 (adresse privée, Tailscale conseillé)")
+    p.add_argument("--telephones", default=os.environ.get("POCKETGEIST_TELEPHONES", "~/.config/pocketgeist-mcp/telephones.json"),
+                   help="liste des téléphones (la même que celle de l'outil MCP) : seuls eux peuvent envoyer des ordres")
+    p.add_argument("--mcp-dossier", default=os.environ.get("POCKETGEIST_DOSSIER"),
+                   help="dossier des jetons de l'outil MCP, s'il n'est pas celui par défaut")
+    p.add_argument("--mcp", default=MCP_PAR_DEFAUT, help="chemin de pocketgeist_mcp.py (par défaut : celui du dépôt)")
+    p.add_argument("--claude", default="claude", help="chemin de Claude Code (par défaut : claude)")
+    p.add_argument("--budget-usd", help="coût maximum par tâche, en dollars (passé à Claude Code ; utile avec une clé d'API)")
+    p.add_argument("--jeton-fichier", help="fichier contenant un jeton exigé en plus (facultatif)")
+    p.add_argument("--commande", help="autre IA en ligne de commande ; {consigne} est remplacé par la demande, "
+                                      "{modele} par haiku|sonnet|opus selon le mode choisi dans l'appli, "
+                                      "{reprise} par --resume <session> pour continuer une conversation")
+    p.add_argument("--dossier", help="dossier de travail de l'IA (par défaut : un dossier vide)")
+    p.add_argument("--delai", type=int, default=3600, help="durée maximale d'une tâche, en secondes (plafond)")
+    p.add_argument("--journal", help="fichier markdown où noter chaque tâche (date, durée, tokens, coût)")
+    p.add_argument("--ordinateurs", help="PC (Pocketgeist Desktop) qui peuvent envoyer des ordres : fichier JSON "
+                                         "{\"nom\": {\"ip\": \"…\", \"mcp\": \"http://…/mcp\"}}")
+    p.add_argument("--pc-faire", help="chemin de pc_faire.py (dépôt Pocketgeist Desktop, outils/pc_faire.py)")
+    args = p.parse_args()
+    args.commande_par_defaut = not args.commande
+    if not args.commande:
+        args.commande = preparer_claude(args)
+    elif not args.dossier:
+        args.dossier = "~"
+    hote, _, port = args.ecoute.rpartition(":")
+    serveur = ThreadingHTTPServer((hote.strip("[]"), int(port)), creer_gestionnaire(args))
+    print(f"Relais Pocketgeist à l'écoute sur {args.ecoute}", flush=True)
+    serveur.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocketgeist</title>
+<meta name="description" content="Pocketgeist : une IA pilote votre téléphone ou votre PC, avec votre accord.">
+<link rel="icon" href="icone.png">
+<style>
+:root{--fond:#13101E;--carte:#1E1830;--bord:#2E2645;--texte:#EEE9FF;--doux:#A69DC4;--accent:#B39DFF;--violet:#7C5CFA}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:calc(28px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom))}
+header{text-align:center;margin-bottom:26px;animation:entre .4s ease both}
+header img{width:88px;height:88px;border-radius:22px}
+h1{font-size:28px;margin:12px 0 4px;letter-spacing:-.01em}
+.sous{color:var(--doux);margin:0}
+.carte{background:var(--carte);border:1px solid var(--bord);border-radius:20px;padding:18px;margin-bottom:14px;animation:entre .4s ease both}
+.carte:nth-of-type(2){animation-delay:.06s}
+.tete{display:flex;align-items:center;gap:12px}
+.ico{width:42px;height:42px;border-radius:12px;background:#2A2242;display:grid;place-items:center;font-size:21px;flex:none}
+.tete b{font-size:18px;display:block}
+.tete span{color:var(--doux);font-size:13.5px}
+.bouton{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;margin-top:14px;border-radius:14px;padding:0 16px;
+ background:var(--accent);color:var(--fond);font-weight:600;font-size:16px;text-decoration:none;border:0;transition:transform .12s,filter .12s}
+.bouton:active{transform:scale(.98);filter:brightness(.92)}
+.etapes-claude{margin:12px 0 0;padding-left:22px;color:var(--doux);font-size:14.5px}.etapes-claude li{margin:5px 0}.etapes-claude b{color:var(--texte);font-weight:600}
+.etapes-claude code{color:var(--texte);word-break:break-all;font-size:13px}
+.carte.ia{border-color:var(--accent)}
+.bouton.second{background:transparent;color:var(--accent);border:1px solid var(--bord)}
+.bouton[aria-disabled=true]{background:#2A2242;color:var(--doux);pointer-events:none}
+details{margin-top:12px;border-top:1px solid var(--bord);padding-top:10px}
+summary{cursor:pointer;color:var(--accent);font-size:14.5px;list-style:none;display:flex;align-items:center;gap:8px;min-height:32px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸";transition:transform .2s}
+details[open] summary::before{transform:rotate(90deg)}
+ol{margin:8px 0 2px;padding-left:22px;color:var(--doux);font-size:14.5px}
+ol li{margin:4px 0}
+ol b{color:var(--texte);font-weight:600}
+.note{color:var(--doux);font-size:13.5px;text-align:center;margin:18px 0 0}
+footer{color:#6F6790;font-size:12.5px;text-align:center;margin-top:22px}
+footer a{color:var(--doux)}
+.langues{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.langues button{background:transparent;border:1px solid var(--bord);color:var(--doux);border-radius:10px;padding:5px 11px;font-size:13px;cursor:pointer}
+.langues button.on{border-color:var(--accent);color:var(--accent)}
+@keyframes entre{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <img src="icone.png" alt="">
+ <h1>Pocketgeist</h1>
+ <p class="sous" data-t="sous"></p>
+</header>
+
+<section class="carte ia">
+ <div class="tete"><div class="ico">🤖</div><div><b data-t="ia_titre"></b><span data-t="ia_info"></span></div></div>
+ <button class="bouton" id="copier-ia"><span>📋</span><span data-t="ia_bouton"></span></button>
+</section>
+
+<section class="carte">
+ <div class="tete"><div class="ico">📱</div><div><b>Android</b><span id="android-info">…</span></div></div>
+ <a class="bouton" id="android-lien" aria-disabled="true" href="#"><span>⬇</span><span data-t="android_bouton"></span></a>
+ <details><summary data-t="comment"></summary><ol>
+  <li data-t="a1"></li><li data-t="a2"></li><li data-t="a3"></li><li data-t="a4"></li>
+ </ol></details>
+</section>
+
+<section class="carte">
+ <div class="tete"><div class="ico">💻</div><div><b>Windows</b><span id="pc-info">…</span></div></div>
+ <a class="bouton" id="pc-lien" aria-disabled="true" href="#"><span>⬇</span><span data-t="pc_bouton"></span></a>
+ <details><summary data-t="comment"></summary><ol>
+  <li data-t="p1"></li><li data-t="p2"></li><li data-t="p3"></li>
+ </ol></details>
+</section>
+
+<section class="carte">
+ <div class="tete"><div class="ico">🔗</div><div><b data-t="claude_titre"></b><span data-t="claude_info"></span></div></div>
+ <ol class="etapes-claude">
+  <li data-t="c1"></li><li data-t="c2"></li><li data-t="c3"></li><li data-t="c4"></li>
+ </ol>
+ <button class="bouton second" id="copier-adresse"><span>📋</span><span data-t="c_copier"></span></button>
+</section>
+
+<section class="carte">
+ <div class="tete"><div class="ico">🧩</div><div><b data-t="ext_titre"></b><span data-t="ext_info"></span></div></div>
+ <a class="bouton second" href="pocketgeist-extension.zip" download><span>⬇</span><span data-t="ext_bouton"></span></a>
+ <details><summary data-t="comment"></summary><ol>
+  <li data-t="e1"></li><li data-t="e2"></li><li data-t="e3"></li>
+ </ol></details>
+</section>
+
+<section class="carte">
+ <div class="tete"><div class="ico">☁</div><div><b data-t="cloud_titre"></b><span data-t="cloud_info"></span></div></div>
+ <a class="bouton second" href="pocketgeist-cloud.zip" download><span>⬇</span><span data-t="cloud_bouton"></span></a>
+ <details><summary data-t="comment"></summary><ol>
+  <li data-t="k1"></li><li data-t="k2"></li><li data-t="k3"></li><li data-t="k4"></li>
+ </ol></details>
+</section>
+
+<p class="note" data-t="maj"></p>
+<footer>
+ <div>© 2026 Pocketgeist · <a href="confidentialite.html" data-t="confid"></a> · <span data-t="licences"></span></div>
+ <div class="langues"><button data-l="fr">Français</button><button data-l="en">English</button><button data-l="es">Español</button></div>
+</footer>
+</main>
+<script>
+const TEXTES={
+ fr:{ia_titre:"Pour votre IA",ia_info:"Copiez ces instructions et collez-les à votre IA (Claude, ChatGPT…) : elle vous guide pas à pas.",ia_bouton:"Copier pour mon IA",ia_copie:"Copié : collez-le à votre IA",ia_langue:"Réponds-moi en français.",claude_titre:"Relier à l'appli Claude",claude_info:"Avec votre abonnement Claude, sans clé d'API",c1:"Dans Pocketgeist : <b>Réglages → Connecteur de l'appli Claude</b> → <b>Afficher un code de connexion</b> (sur PC : Réglages → Appli Claude).",c2:"Dans l'appli Claude : <b>Réglages → Connecteurs → Ajouter un connecteur personnalisé</b>, avec cette adresse : <code>https://pocketgeist-connector.backpackoder.workers.dev/mcp</code>",c3:"Sur la page qui s'ouvre, tapez le code à 6 chiffres (valable 2 minutes).",c4:"Essayez : « regarde l'écran de mon téléphone ». La bulle de Pocketgeist demande votre accord : touchez ✓.",c_copier:"Copier l'adresse",c_copie:"Adresse copiée",cloud_titre:"Votre propre cloud",cloud_info:"Facultatif, pour votre serveur (VPS, NAS) : l'IA y travaille sur le web",cloud_bouton:"Télécharger le kit",k1:"Il faut un serveur Linux avec Docker, et <b>Tailscale</b> (gratuit) sur ce serveur et sur votre téléphone ou votre PC.",k2:"Décompressez le kit sur le serveur, puis lancez <b>sh installer.sh</b> dans son dossier.",k3:"Dans Pocketgeist : Réglages → Avancé → <b>Mon navigateur cloud</b>, collez l'adresse et le jeton affichés.",k4:"Quand vous demandez une tâche sur le web, la bulle propose de la faire dans votre cloud. Détails : LISEZMOI.txt dans le kit.",ext_titre:"Extension du navigateur",ext_info:"Facultative, pour Pocketgeist Desktop et Chrome",ext_bouton:"Télécharger",e1:"Décompressez le fichier dans un dossier que vous gardez. (Pocketgeist Desktop en installe déjà une copie à jour : Réglages → Extension du navigateur → Ouvrir le dossier.)",e2:"Dans Chrome, ouvrez <b>chrome://extensions</b> et activez <b>Mode développeur</b>.",e3:"<b>Charger l'extension non empaquetée</b>, puis choisissez ce dossier.",sous:"Une IA pilote votre téléphone ou votre PC, avec votre accord et sous vos yeux.",
+  android_bouton:"Télécharger",pc_bouton:"Télécharger",comment:"Installer",
+  a1:"Ouvrez le fichier téléchargé.",a2:"Si Android le demande, autorisez l'installation depuis cette source. Si Play Protect avertit, choisissez <b>Installer quand même</b>.",a3:"Ouvrez Pocketgeist et suivez les étapes.",a4:"Si Android affiche « Paramètre restreint » au moment d'activer l'accessibilité : ouvrez la fiche de l'appli (Paramètres → Applis → Pocketgeist), menu <b>⋮</b>, <b>Autoriser les paramètres restreints</b>, puis réessayez.",
+  p1:"Si Edge bloque le téléchargement (« n'est pas fréquemment téléchargé ») : icône des téléchargements → <b>…</b> → <b>Conserver</b> → flèche à côté de Supprimer → <b>Conserver quand même</b>. Puis ouvrez le fichier.",p2:"Si Windows affiche « Windows a protégé votre ordinateur », choisissez <b>Informations complémentaires</b> puis <b>Exécuter quand même</b>.",p3:"Choisissez <b>Installer</b> (environ 3 minutes), puis <b>Ouvrir</b> : l'accueil vous guide pour relier votre IA. Pocketgeist Desktop démarre ensuite avec Windows (icône près de l'horloge).",
+  maj:"Les mises à jour s'installent ensuite toutes seules, en dehors des séances.",licences:"Licences des composants dans l'appli",confid:"Confidentialité",
+  infoA:(v,t)=>`Version ${v} · ${t} · Android 11 ou plus récent`,infoP:(v,t)=>`Version ${v} · ${t} · Windows 10 ou 11`,mo:"Mo",indispo:"Indisponible pour le moment"},
+ en:{ia_titre:"For your AI",ia_info:"Copy these instructions and paste them to your AI (Claude, ChatGPT…): it guides you step by step.",ia_bouton:"Copy for my AI",ia_copie:"Copied: paste it to your AI",ia_langue:"Answer me in English.",claude_titre:"Connect the Claude app",claude_info:"With your Claude subscription, no API key",c1:"In Pocketgeist: <b>Settings → Claude app connector</b> → <b>Show a connection code</b> (on PC: Settings → Claude app).",c2:"In the Claude app: <b>Settings → Connectors → Add custom connector</b>, with this address: <code>https://pocketgeist-connector.backpackoder.workers.dev/mcp</code>",c3:"On the page that opens, type the 6-digit code (valid 2 minutes).",c4:"Try it: « look at my phone screen ». The Pocketgeist bubble asks for your consent: tap ✓.",c_copier:"Copy the address",c_copie:"Address copied",cloud_titre:"Your own cloud",cloud_info:"Optional, for your server (VPS, NAS): the AI works on the web there",cloud_bouton:"Download the kit",k1:"You need a Linux server with Docker, and <b>Tailscale</b> (free) on that server and on your phone or PC.",k2:"Unzip the kit on the server, then run <b>sh installer.sh</b> in its folder.",k3:"In Pocketgeist: Settings → Advanced → <b>My cloud browser</b>, paste the address and token shown.",k4:"When you ask for a web task, the bubble offers to do it in your cloud. Details: LISEZMOI.txt in the kit.",ext_titre:"Browser extension",ext_info:"Optional, for Pocketgeist Desktop and Chrome",ext_bouton:"Download",e1:"Unzip the file into a folder you keep. (Pocketgeist Desktop already installs an up-to-date copy: Settings → Browser extension → Open the folder.)",e2:"In Chrome, open <b>chrome://extensions</b> and turn on <b>Developer mode</b>.",e3:"<b>Load unpacked</b>, then choose that folder.",sous:"An AI drives your phone or PC, with your consent and before your eyes.",
+  android_bouton:"Download",pc_bouton:"Download",comment:"Install",
+  a1:"Open the downloaded file.",a2:"If Android asks, allow installs from this source. If Play Protect warns you, choose <b>Install anyway</b>.",a3:"Open Pocketgeist and follow the steps.",a4:"If Android shows “Restricted setting” when you turn on accessibility: open the app info (Settings → Apps → Pocketgeist), menu <b>⋮</b>, <b>Allow restricted settings</b>, then try again.",
+  p1:"If Edge blocks the download (“is not commonly downloaded”): downloads icon → <b>…</b> → <b>Keep</b> → arrow next to Delete → <b>Keep anyway</b>. Then open the file.",p2:"If Windows shows “Windows protected your PC”, choose <b>More info</b>, then <b>Run anyway</b>.",p3:"Choose <b>Install</b> (about 3 minutes), then <b>Open</b>: the home screen guides you to connect your AI. Pocketgeist Desktop then starts with Windows (icon near the clock).",
+  maj:"Updates then install by themselves, outside sessions.",licences:"Component licences in the app",confid:"Privacy",
+  infoA:(v,t)=>`Version ${v} · ${t} · Android 11 or newer`,infoP:(v,t)=>`Version ${v} · ${t} · Windows 10 or 11`,mo:"MB",indispo:"Unavailable for now"},
+ es:{ia_titre:"Para tu IA",ia_info:"Copia estas instrucciones y pégalas en tu IA (Claude, ChatGPT…): te guía paso a paso.",ia_bouton:"Copiar para mi IA",ia_copie:"Copiado: pégalo en tu IA",ia_langue:"Respóndeme en español.",claude_titre:"Conectar la app de Claude",claude_info:"Con tu suscripción de Claude, sin clave de API",c1:"En Pocketgeist: <b>Ajustes → Conector de la app Claude</b> → <b>Mostrar un código de conexión</b> (en PC: Ajustes → App de Claude).",c2:"En la app de Claude: <b>Ajustes → Conectores → Añadir conector personalizado</b>, con esta dirección: <code>https://pocketgeist-connector.backpackoder.workers.dev/mcp</code>",c3:"En la página que se abre, escribe el código de 6 cifras (válido 2 minutos).",c4:"Prueba: «mira la pantalla de mi teléfono». La burbuja de Pocketgeist pide tu permiso: toca ✓.",c_copier:"Copiar la dirección",c_copie:"Dirección copiada",cloud_titre:"Tu propia nube",cloud_info:"Opcional, para tu servidor (VPS, NAS): la IA trabaja allí en la web",cloud_bouton:"Descargar el kit",k1:"Necesitas un servidor Linux con Docker, y <b>Tailscale</b> (gratis) en ese servidor y en tu teléfono o PC.",k2:"Descomprime el kit en el servidor y ejecuta <b>sh installer.sh</b> en su carpeta.",k3:"En Pocketgeist: Ajustes → Avanzado → <b>Mi navegador en la nube</b>, pega la dirección y el token mostrados.",k4:"Cuando pidas una tarea web, la burbuja ofrece hacerla en tu nube. Detalles: LISEZMOI.txt en el kit.",ext_titre:"Extensión del navegador",ext_info:"Opcional, para Pocketgeist Desktop y Chrome",ext_bouton:"Descargar",e1:"Descomprime el archivo en una carpeta que conserves. (Pocketgeist Desktop ya instala una copia actualizada: Ajustes → Extensión del navegador → Abrir la carpeta.)",e2:"En Chrome, abre <b>chrome://extensions</b> y activa <b>Modo de desarrollador</b>.",e3:"<b>Cargar descomprimida</b> y elige esa carpeta.",sous:"Una IA controla tu teléfono o tu PC, con tu permiso y ante tus ojos.",
+  android_bouton:"Descargar",pc_bouton:"Descargar",comment:"Instalar",
+  a1:"Abre el archivo descargado.",a2:"Si Android lo pide, permite instalar desde esta fuente. Si Play Protect avisa, elige <b>Instalar de todas formas</b>.",a3:"Abre Pocketgeist y sigue los pasos.",a4:"Si Android muestra «Ajuste restringido» al activar la accesibilidad: abre la información de la app (Ajustes → Aplicaciones → Pocketgeist), menú <b>⋮</b>, <b>Permitir ajustes restringidos</b> y vuelve a intentarlo.",
+  p1:"Si Edge bloquea la descarga («no se descarga con frecuencia»): icono de descargas → <b>…</b> → <b>Conservar</b> → flecha junto a Eliminar → <b>Conservar de todos modos</b>. Después abre el archivo.",p2:"Si Windows muestra «Windows protegió su PC», elige <b>Más información</b> y luego <b>Ejecutar de todas formas</b>.",p3:"Elige <b>Instalar</b> (unos 3 minutos) y luego <b>Abrir</b>: la pantalla de inicio te guía para conectar tu IA. Después Pocketgeist Desktop se inicia con Windows (icono junto al reloj).",
+  maj:"Después, las actualizaciones se instalan solas, fuera de las sesiones.",licences:"Licencias de los componentes en la app",confid:"Privacidad",
+  infoA:(v,t)=>`Versión ${v} · ${t} · Android 11 o posterior`,infoP:(v,t)=>`Versión ${v} · ${t} · Windows 10 u 11`,mo:"MB",indispo:"No disponible por ahora"}};
+let L=(localStorage.getItem('langue')||(navigator.language||'en')).slice(0,2);if(!TEXTES[L])L='en';
+let V=null;
+function taille(o,t){return (o/1048576).toFixed(o<10485760?1:0).replace('.',L==='en'?'.':',')+' '+t.mo}
+function dessiner(){const t=TEXTES[L];document.documentElement.lang=L;
+ document.querySelectorAll('[data-t]').forEach(e=>e.innerHTML=t[e.dataset.t]);
+ document.querySelectorAll('.langues button').forEach(b=>b.classList.toggle('on',b.dataset.l===L));
+ for(const [cle,id,info] of [['android','android','infoA'],['pc','pc','infoP']]){const x=V&&V[cle];const lien=document.getElementById(id+'-lien');
+  if(x){lien.href=x.adresse;lien.setAttribute('aria-disabled','false');lien.setAttribute('download','');
+   document.getElementById(id+'-info').textContent=t[info](cle==='pc'?String(x.version).replace(/^.*pocketgeist\./,''):x.nom,taille(x.taille,t))}
+  else if(V){document.getElementById(id+'-info').textContent=t.indispo}}}
+document.querySelectorAll('.langues button').forEach(b=>b.onclick=()=>{L=b.dataset.l;localStorage.setItem('langue',L);dessiner()});
+async function copier(texte,bouton,cle){try{await navigator.clipboard.writeText(texte)}catch(e){const z=document.createElement('textarea');z.value=texte;document.body.appendChild(z);z.select();document.execCommand('copy');z.remove()}
+ const s=bouton.querySelector('[data-t]');s.textContent=TEXTES[L][cle];setTimeout(()=>dessiner(),2500)}
+document.getElementById('copier-ia').onclick=async e=>{const b=e.currentTarget;let t='';try{t=await (await fetch('llms.txt',{cache:'no-store'})).text()}catch(x){}
+ copier(TEXTES[L].ia_langue+'\n\n'+t,b,'ia_copie')};
+document.getElementById('copier-adresse').onclick=e=>copier('https://pocketgeist-connector.backpackoder.workers.dev/mcp',e.currentTarget,'c_copie');
+dessiner();
+fetch('versions.json',{cache:'no-store'}).then(r=>r.json()).then(j=>{V=j;dessiner()}).catch(()=>{V={};dessiner()});
+</script>
+</body>
+</html>
