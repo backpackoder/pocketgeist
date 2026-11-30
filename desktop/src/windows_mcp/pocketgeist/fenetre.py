@@ -1,0 +1,586 @@
+"""Pocketgeist Desktop : la fenêtre de l'appli (comme l'appli du téléphone) : accueil, assistant, réglages, applis.
+
+C'est une page web (page.py) servie par Pocketgeist lui-même (http://127.0.0.1:8000/pocketgeist/app), affichée dans
+notre propre fenêtre (lanceur.py --fenetre) par le moteur web de Windows, WebView2, présent sur Windows 10 et 11.
+Sécurité : les échanges de la page (/pocketgeist/api/…) exigent un jeton secret, tiré au hasard à chaque démarrage et
+donné seulement à la fenêtre que Pocketgeist ouvre lui-même (dans l'adresse, après #) : un site web ouvert dans le
+navigateur ne peut ni lire ni changer les réglages (en-tête obligatoire, donc refus du navigateur avant même d'arriver).
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import secrets
+import subprocess
+import threading
+import time
+
+from windows_mcp import pocketgeist as _pg
+
+def _jeton() -> str:
+    """Le même d'un démarrage à l'autre (une fenêtre restée ouverte se reconnecte) ; tiré au hasard la première fois,
+    gardé dans %USERPROFILE%\\.windows-mcp\\fenetre-jeton (un site web ne peut pas le lire)."""
+    f = _pg.DOSSIER / "fenetre-jeton"
+    try:
+        j = f.read_text(encoding="utf-8").strip()
+        if len(j) >= 20:
+            return j
+    except OSError:
+        pass
+    j = secrets.token_urlsafe(24)
+    try:
+        _pg.DOSSIER.mkdir(exist_ok=True)
+        f.write_text(j, encoding="utf-8")
+    except OSError:
+        pass
+    return j
+
+
+JETON = _jeton()
+PORT = 8000
+PROFIL = _pg.DOSSIER / "fenetre"
+TITRE = "Pocketgeist Desktop"
+
+page = ""                 # page ouverte (« accueil », « reglages »…), dite par la fenêtre ; "" = fermée
+_vue_a = 0.0              # dernière nouvelle de la fenêtre
+_cibles: dict = {}        # cadres à l'écran de quelques éléments (surbrillance du tutoriel)
+_aller_a: str | None = None  # page demandée par Pocketgeist (tutoriel, menu)
+_processus: subprocess.Popen | None = None
+_lance_a = 0.0            # dernier lancement de la fenêtre : pendant qu'elle démarre, un autre clic n'en ouvre pas une deuxième
+
+
+def version() -> str:
+    try:
+        from importlib.metadata import version as v
+
+        return v("windows-mcp")
+    except Exception:
+        return "?"
+
+
+def ouverte() -> bool:
+    return bool(page) and time.monotonic() - _vue_a < 4
+
+
+def fenetre_appli(visible_seulement: bool = False) -> int:
+    """La vraie fenêtre de l'appli : visible et la plus grande de celles qui s'appellent « Pocketgeist Desktop ». FindWindowW
+    pouvait rendre une fenêtre cachée du même nom : la page « Navigateur de l'IA » ne s'agrandissait pas (17/11/2026)."""
+    try:
+        from ctypes import wintypes
+
+        u = ctypes.windll.user32
+        trouvees: list = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def chaque(h, _):
+            if u.IsWindowVisible(h):
+                n = u.GetWindowTextLengthW(h)
+                if n == len(TITRE):
+                    b = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(h, b, n + 1)
+                    if b.value == TITRE:
+                        r = wintypes.RECT()
+                        u.GetWindowRect(h, ctypes.byref(r))
+                        trouvees.append(((r.right - r.left) * (r.bottom - r.top), h))
+            return True
+
+        u.EnumWindows(chaque, 0)
+        if trouvees:
+            return max(trouvees)[1]
+        return 0 if visible_seulement else (u.FindWindowW(None, TITRE) or 0)
+    except Exception:
+        return 0
+
+
+def etat_fenetre() -> dict:
+    """Pour le diagnostic : où est la fenêtre, agrandie ou non, et l'écran autour."""
+    try:
+        from ctypes import wintypes
+
+        u = ctypes.windll.user32
+        h = fenetre_appli()
+        if not h:
+            return {"ouverte": False}
+        r = wintypes.RECT()
+        u.GetWindowRect(h, ctypes.byref(r))
+        return {"ouverte": True, "rect": [r.left, r.top, r.right, r.bottom], "agrandie": bool(u.IsZoomed(h)),
+                "reduite": bool(u.IsIconic(h)), "zone": list(_zone(h)), "page": page}
+    except Exception as e:
+        return {"erreur": str(e)[:100]}
+
+
+def _zone(h) -> tuple[int, int, int, int]:
+    """La zone de travail (sans la barre des tâches) de l'écran où est la fenêtre."""
+    from ctypes import wintypes
+
+    class INFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    u = ctypes.windll.user32
+    m = u.MonitorFromWindow(h, 2)  # le plus proche
+    i = INFO()
+    i.cbSize = ctypes.sizeof(INFO)
+    u.GetMonitorInfoW(m, ctypes.byref(i))
+    w = i.rcWork
+    return w.left, w.top, w.right, w.bottom
+
+
+def _origine() -> tuple[int, int]:
+    """Coin haut gauche de la zone affichée de la fenêtre, à l'écran."""
+    try:
+        from ctypes import wintypes
+
+        u = ctypes.windll.user32
+        h = fenetre_appli()
+        p = wintypes.POINT(0, 0)
+        if h and u.ClientToScreen(h, ctypes.byref(p)):
+            return p.x, p.y
+    except Exception:
+        pass
+    return 0, 0
+
+
+def cible(nom: str):
+    c = _cibles.get(nom)
+    if not (c and ouverte()):
+        return None
+    ox, oy = _origine()
+    return int(c[0]) + ox, int(c[1]) + oy, int(c[2]) + ox, int(c[3]) + oy
+
+
+def _edge() -> str | None:
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            p = os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def _devant() -> None:
+    """Met la fenêtre de Pocketgeist au premier plan (elle existe déjà)."""
+    try:
+        u = ctypes.windll.user32
+        h = fenetre_appli()
+        if h:
+            # réduite : on la rouvre ; agrandie (page « Navigateur de l'IA ») : elle le reste (SW_RESTORE la rapetissait)
+            u.ShowWindow(h, 9 if u.IsIconic(h) else 5)  # SW_RESTORE / SW_SHOW
+            u.keybd_event(0x12, 0, 0, 0)  # Windows ne laisse passer devant qu'après une touche : Alt bref
+            u.keybd_event(0x12, 0, 2, 0)
+            u.SetForegroundWindow(h)
+    except Exception:
+        pass
+
+
+def ouvrir(page_voulue: str = "accueil") -> None:
+    """Ouvre la fenêtre (ou la met devant, sur la page voulue ; « approuver|… » et « code » : une fenêtre par-dessus)."""
+    global _processus, _aller_a, _lance_a
+    _aller_a = page_voulue
+    if ouverte() or fenetre_appli(visible_seulement=True):
+        _devant()
+        return
+    if time.monotonic() - _lance_a < 12:  # elle démarre encore : elle ira sur la page voulue en arrivant (17/11/2026)
+        return
+    _lance_a = time.monotonic()
+    edge = _edge()
+    adresse = f"http://127.0.0.1:{PORT}/pocketgeist/app#t={JETON}&p=accueil"
+    if not edge:
+        os.startfile(adresse)
+        return
+    PROFIL.mkdir(parents=True, exist_ok=True)
+    _oublier_taille()
+    l, h = LARGEUR, HAUTEUR
+    try:  # centrée sur l'écran (pixels logiques d'Edge)
+        u = ctypes.windll.user32
+        k = max(1.0, u.GetDpiForSystem() / 96) if hasattr(u, "GetDpiForSystem") else 1.0
+        x, y = int((u.GetSystemMetrics(0) / k - l) / 2), int((u.GetSystemMetrics(1) / k - h) / 2.4)
+    except Exception:
+        x, y = 200, 80
+    _processus = subprocess.Popen([edge, f"--app={adresse}", f"--user-data-dir={PROFIL}", "--no-first-run",
+                                   "--no-default-browser-check", f"--window-size={l},{h}",
+                                   f"--window-position={max(0, x)},{max(0, y)}",
+                                   "--disable-features=Translate", "--disable-extensions", "--disable-sync",
+                                   "--disable-background-networking", "--disable-component-update", "--no-pings"],
+                                  creationflags=0x08000000)  # un démarrage plus court : rien d'utile ici
+
+    def devant_quand_prete():
+        # lancée par un autre programme (l'installateur, le serveur), Windows la laissait derrière la fenêtre active
+        # (essai sur un Windows neuf, 28/11/2026) : on la met devant dès qu'elle existe
+        for _ in range(40):
+            time.sleep(0.25)
+            if fenetre_appli(visible_seulement=True):
+                _devant()
+                return
+
+    threading.Thread(target=devant_quand_prete, daemon=True).start()
+
+
+LARGEUR, HAUTEUR = 500, 660  # comme une appli : pas toute la hauteur de l'écran
+
+
+def _oublier_taille() -> None:
+    """Edge retient la taille de la fenêtre d'une fois sur l'autre : on l'oublie, la taille voulue s'applique."""
+    f = PROFIL / "Default" / "Preferences"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        nav = d.get("browser", {})
+        if any(k in nav for k in ("app_window_placement", "window_placement")):
+            nav.pop("app_window_placement", None)
+            nav.pop("window_placement", None)
+            f.write_text(json.dumps(d), encoding="utf-8")
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+# ---- échanges avec la page -----------------------------------------------------------------------------------
+REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
+                   "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
+                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto"}
+
+
+def _ecran() -> dict:
+    """La page « Navigateur de l'IA » : l'adresse à afficher, et si l'IA s'en sert en ce moment."""
+    from windows_mcp.pocketgeist import distant
+
+    # plus de lecture seule (décidé le 08/11/2026) : j'y vais et je clique quand je veux, pendant une séance ou entre deux
+    occupe = _pg.seance.active() and _pg.seance.distant
+    return {"adresse": distant.adresse_vue(True) if distant.voir else "", "mains": True, "occupe": occupe, "nom": distant.nom}
+
+
+def _taille_fenetre(grande: bool) -> None:
+    """La page « Écran du NAS » prend tout l'écran ; en revenant aux autres pages, la fenêtre reprend sa taille."""
+    try:
+        u = ctypes.windll.user32
+        h = fenetre_appli()
+        if not h:
+            return
+        if grande:
+            u.ShowWindow(h, 3)  # SW_MAXIMIZE
+            if not u.IsZoomed(h):  # refusée : on la pose sur toute la zone de travail de son écran
+                z = _zone(h)
+                u.SetWindowPos(h, 0, z[0], z[1], z[2] - z[0], z[3] - z[1], 0x0004 | 0x0010)  # SWP_NOZORDER | SWP_NOACTIVATE
+        else:
+            u.ShowWindow(h, 9)  # SW_RESTORE
+    except Exception:
+        pass
+
+
+def _ext_etat() -> dict:
+    try:
+        from windows_mcp.pocketgeist import extension
+
+        return extension.etat
+    except Exception:
+        return {}
+
+
+def _ouvrir_extensions_chrome() -> None:
+    """Ouvre la page des extensions de Chrome (chrome://… ne s'ouvre pas par un lien : on lance Chrome avec)."""
+    import shutil as _sh
+    import winreg
+
+    chemin = ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe") as k:
+            chemin = winreg.QueryValue(k, None)
+    except OSError:
+        chemin = _sh.which("chrome") or ""
+    if chemin:
+        subprocess.Popen([chemin, "chrome://extensions"])
+
+
+def etat() -> dict:
+    from windows_mcp.pocketgeist import assistant, connecteur, tutoriel
+
+    global _aller_a
+    s = _pg.seance
+    aller, _aller_a = _aller_a, None
+    return {
+        "langue": _pg.langue(), "version": version(), "aller_a": aller, "tutoriel": tutoriel.en_cours,
+        "seance": {"active": s.active(), "demande": s.demande_en_cours(), "pause": s.pause, "qui": s.qui(), "distant": s.distant,
+                   "pilote": s.pilote, "annonces": s.annonces[-30:], "premier": s.total - len(s.annonces) + 1},
+        "reglages": {k: v for k, v in _pg.R.items() if k in REGLAGES_PERMIS},
+        "assistant": assistant.etat(),
+        "ecran": _ecran(),
+        "commande": {"texte": s.commande_a_autoriser, "attend": s.pause == "a_toi" and bool(s.commande_a_autoriser)},
+        "question": {"texte": s.question_texte, "choix": s.question_choix, "num": s.question_num,
+                     "attend": s.question_etat == "attente", "echanges": [list(x) for x in s.echanges],
+                     "en_seance": s.active() or s.demande_en_cours(), "en_pause": s.pause is not None},
+        "extension": {"reliee": _ext_etat().get("reliee", False), "version": _ext_etat().get("version", ""),
+                      "navigateur": _ext_etat().get("navigateur", "")},
+        "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(),
+                       "erreur": connecteur.etat["erreur"], "adresse": connecteur.adresse(),
+                       "adresse_reglee": str(_pg.R.get("connecteur_adresse") or "")},
+    }
+
+
+def commande_connecteur(d: dict) -> dict:
+    from windows_mcp.pocketgeist import connecteur
+
+    quoi = d.get("quoi")
+    if quoi == "activer":
+        connecteur.regler(True)
+    elif quoi == "desactiver":
+        connecteur.regler(False)
+    elif quoi == "code":
+        connecteur.regler(True)
+        return {"code": connecteur.code(), "expire_s": 120}
+    elif quoi == "revoquer":
+        connecteur.revoquer()
+    elif quoi == "adresse":  # son propre connecteur (vide : le connecteur commun)
+        v = str(d.get("adresse") or "").strip().rstrip("/")
+        if v and (not v.startswith("https://") or len(v) > 200 or " " in v):
+            return {"erreur": _pg.texte("L'adresse doit commencer par https://", "The address must start with https://", "La dirección debe empezar por https://")}
+        s = _pg.seance
+        if s.active() and not s.geste_recent():  # comme les autres réglages sensibles : pas pendant une séance sans geste
+            return {"erreur": _pg.texte("Termine d'abord la séance de l'IA.", "End the AI session first.", "Termina primero la sesión de la IA.")}
+        _pg.regler(connecteur_adresse=v)
+        if connecteur.actif():  # reconnecte à la nouvelle adresse
+            connecteur.regler(False)
+            time.sleep(1.0)
+            connecteur.regler(True)
+    elif quoi == "approuver":
+        try:
+            return {"ok": True, "nom": connecteur.approuver(str(d.get("demande", "")))}
+        except Exception as exc:
+            return {"erreur": str(exc)[:200]}
+    return {"ok": True}
+
+
+def licences() -> list[dict]:
+    """Les composants libres de Pocketgeist Desktop et leurs licences (27/11/2026) : ceux inclus dans son code, puis
+    chaque bibliothèque installée avec lui, lue dans ses métadonnées (nom, version, licence, texte de la licence)."""
+    from importlib import metadata
+    from pathlib import Path
+
+    ici = Path(__file__).with_name("licences")
+
+    def lire(nom: str) -> str:
+        try:
+            return (ici / nom).read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    sortie = [
+        {"nom": "Windows-MCP", "version": "", "licence": "MIT", "texte": lire("windows-mcp-MIT.txt")},
+        {"nom": "uiautomation (Python-UIAutomation-for-Windows)", "version": "", "licence": "Apache 2.0", "texte": lire("apache-2.0.txt")},
+        {"nom": "Python", "version": __import__("platform").python_version(), "licence": "PSF", "texte": ""},
+        {"nom": "uv", "version": "", "licence": "MIT ou Apache 2.0", "texte": lire("apache-2.0.txt")},
+    ]
+    vus = set()
+    for dist in sorted(metadata.distributions(), key=lambda x: (x.metadata.get("Name") or "").lower()):
+        nom = dist.metadata.get("Name") or ""
+        if not nom or nom.lower() in vus or nom.lower() == "windows-mcp":
+            continue
+        vus.add(nom.lower())
+        lic = (dist.metadata.get("License-Expression") or dist.metadata.get("License") or "").strip()
+        if not lic or len(lic) > 60:  # parfois le texte entier : on garde le nom donné par les classifieurs
+            lic = next((c.split("::")[-1].strip() for c in dist.metadata.get_all("Classifier") or [] if c.startswith("License ::")), lic[:60])
+        texte = ""
+        for f in dist.files or []:
+            if any(m in f.name.upper() for m in ("LICENSE", "LICENCE", "COPYING", "NOTICE")):
+                try:
+                    texte = Path(dist.locate_file(f)).read_text(encoding="utf-8", errors="replace")[:20000]
+                    break
+                except OSError:
+                    pass
+        sortie.append({"nom": nom, "version": dist.version or "", "licence": lic, "texte": texte})
+    return sortie
+
+
+def lien(url: str) -> None:
+    """Un lien pocketgeist:// ouvert par le navigateur (page de connexion de l'appli Claude) : approuver ou code."""
+    from urllib.parse import parse_qs, urlparse
+
+    u = urlparse(url)
+    q = parse_qs(u.query)
+    if u.netloc == "approuver" and q.get("d"):
+        d = q["d"][0]
+        if d.replace("-", "").replace("_", "").isalnum() and 8 <= len(d) <= 64:
+            nom = (q.get("n", [""])[0] or "Claude")[:40].replace("|", " ")
+            ouvrir(f"approuver|{d}|{nom}")
+            return
+    if u.netloc == "code":
+        ouvrir("code")
+        return
+    ouvrir("accueil")
+
+
+# ce qui ouvre une porte à l'IA : pendant une séance, seulement juste après un geste de la personne (une IA qui cliquerait
+# dans la fenêtre de Pocketgeist ne peut pas s'autoriser elle-même ; audit du 14/11/2026)
+SENSIBLES = {"mdp_ia", "connexion_ia", "reglages_ia", "install_ia", "console_ia", "applis_liste", "applis_mode", "applis_calmes",
+             "accord", "connecteur", "distant_adresse", "distant_jeton"}
+
+
+def _maj(d: dict) -> dict:
+    """État des mises à jour ; {"quoi": "verifier"} cherche, {"quoi": "installer"} installe tout de suite (clic)."""
+    from windows_mcp.pocketgeist import mise_a_jour
+
+    quoi = d.get("quoi")
+    if quoi in ("verifier", "installer"):
+        threading.Thread(target=mise_a_jour.verifier, kwargs={"installer": quoi == "installer", "demande": True},
+                         daemon=True).start()
+        time.sleep(0.2)
+    return {**mise_a_jour.etat, "auto": mise_a_jour.automatique()}
+
+
+def regler(d: dict) -> dict:
+    valeurs = {k: v for k, v in d.items() if k in REGLAGES_PERMIS}
+    s = _pg.seance
+    if any(k in SENSIBLES for k in valeurs) and s.active() and not s.geste_recent():
+        from windows_mcp.pocketgeist import journal as _j
+
+        _j.note("reglage_refuse", cles=sorted(k for k in valeurs if k in SENSIBLES))
+        return {"erreur": _pg.texte("Pendant une séance, ce réglage ne change qu'après un clic de ta part.",
+                                    "During a session, this setting only changes after a click from you.",
+                                    "Durante una sesión, este ajuste solo cambia tras un clic tuyo.")}
+    for cle in ("applis_liste", "applis_calmes"):
+        if cle in valeurs:
+            valeurs[cle] = sorted({str(x).strip().lower() for x in valeurs[cle] if str(x).strip()})
+    _pg.regler(**valeurs)
+    return {"ok": True}
+
+
+def action(d: dict) -> dict:
+    from windows_mcp.pocketgeist import tutoriel
+
+    s = _pg.seance
+    quoi = d.get("quoi")
+    if quoi == "pause":
+        s.basculer_pause()
+    elif quoi == "executer":  # « ▶ Exécuter » de la page de la commande
+        if s.pause == "a_toi" and s.commande_a_autoriser:
+            s.reprendre()
+    elif quoi == "ecrire_ia":  # la page des échanges : un message à l'IA, sans question de sa part
+        if not s.ecrire_a_l_ia(str(d.get("texte") or "")):
+            return {"erreur": _pg.texte("Aucune IA ne travaille en ce moment.", "No AI is working right now.", "Ninguna IA está trabajando ahora.")}
+    elif quoi == "repondre_question":  # « ✓ Répondre et reprendre » de la page de la question
+        if not s.repondre_question(str(d.get("texte") or "")):
+            return {"erreur": "plus de question"}
+    elif quoi == "fini":  # mon tour sur l'écran du NAS est fini : l'IA reprend
+        if s.pause == "a_toi":
+            s.reprendre()
+    elif quoi == "reprendre":  # « Reprendre sans écrire » de la page des échanges
+        s.pause_pour_ecrire = False
+        if s.pause == "manuelle":
+            s.reprendre()
+    elif quoi == "arreter":
+        from windows_mcp.pocketgeist import panneau
+
+        panneau.arreter_tout()
+    elif quoi == "tutoriel":
+        tutoriel.demarrer()
+    elif quoi == "journal":
+        os.startfile(str(_pg.DOSSIER / "pocketgeist.log"))
+    elif quoi == "extension_dossier":  # le dossier à choisir dans « Charger l'extension non empaquetée »
+        from windows_mcp.pocketgeist import extension
+
+        extension.deployer_dossier()
+        os.startfile(str(extension.dossier()))
+    elif quoi == "extension_chrome":
+        _ouvrir_extensions_chrome()
+    elif quoi == "lien" and str(d.get("url", "")).startswith("https://claude.ai/"):
+        os.startfile(str(d["url"]))
+    return {"ok": True}
+
+
+def nouvelles(d: dict) -> dict:
+    """La page dit où elle en est : page affichée, cadres de quelques éléments (écran, pixels)."""
+    global page, _vue_a, _cibles
+    avant, page = page, str(d.get("page") or "")
+    if page == "commande" and _pg.seance.commande_a_autoriser and not _pg.seance.commande_vue_a:
+        _pg.seance.commande_vue_a = time.monotonic()  # la fenêtre montre la commande : ▶ possible dans 1,5 s
+    if page == "ecran" and avant != "ecran":
+        _taille_fenetre(True)
+    elif avant == "ecran" and page not in ("ecran", ""):
+        _taille_fenetre(False)
+    _vue_a = time.monotonic()
+    _cibles = d.get("cibles") or {}
+    return {"ok": True}
+
+
+def programmes() -> list[str]:
+    liste = {str(x).lower() for x in [*_pg.R.get("applis_liste", []), *_pg.R.get("applis_calmes", [])]}
+    return sorted(liste | _programmes_ouverts())
+
+
+def routes(mcp) -> None:
+    """Branche la page et ses échanges sur le serveur (127.0.0.1 seulement)."""
+    from starlette.responses import HTMLResponse, JSONResponse, Response
+
+    from windows_mcp.pocketgeist import assistant
+    from windows_mcp.pocketgeist.page import PAGE
+
+    def autorise(request) -> bool:
+        return secrets.compare_digest(request.headers.get("x-pocketgeist-jeton", ""), JETON)
+
+    @mcp.custom_route("/pocketgeist/app", methods=["GET"])
+    async def _page(request):
+        return HTMLResponse(PAGE, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    @mcp.custom_route("/pocketgeist/icone.png", methods=["GET"])
+    async def _icone(request):
+        import base64
+
+        from windows_mcp.pocketgeist.icone import APPLI_PNG
+
+        return Response(base64.b64decode(APPLI_PNG), media_type="image/png")
+
+    @mcp.custom_route("/pocketgeist/api/{nom}", methods=["GET", "POST"])
+    async def _api(request):
+        if not autorise(request):
+            return JSONResponse({"erreur": "jeton"}, status_code=403)
+        nom = request.path_params["nom"]
+        d = {}
+        if request.method == "POST":
+            try:
+                d = json.loads(await request.body() or b"{}")
+            except ValueError:
+                d = {}
+        traitement = {
+            "etat": lambda: etat(), "regler": lambda: regler(d), "action": lambda: action(d),
+            "nouvelles": lambda: nouvelles(d), "programmes": lambda: {"programmes": programmes()},
+            "assistant": lambda: assistant.commande(d), "connecteur": lambda: commande_connecteur(d),
+            "licences": lambda: {"composants": licences()},
+            "maj": lambda: _maj(d),
+        }.get(nom)
+        if not traitement:
+            return JSONResponse({"erreur": "inconnu"}, status_code=404)
+        try:
+            return JSONResponse(traitement())
+        except Exception as exc:
+            return JSONResponse({"erreur": str(exc)[:300]}, status_code=500)
+
+
+def _programmes_ouverts() -> set[str]:
+    """Programmes qui ont une fenêtre ouverte en ce moment (pour la liste des applis)."""
+    noms: set[str] = set()
+    try:
+        from ctypes import wintypes
+
+        import psutil
+
+        u = ctypes.windll.user32
+        pids: set[int] = set()
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def chaque(h, _):
+            if u.IsWindowVisible(h) and u.GetWindowTextLengthW(h):
+                pid = wintypes.DWORD()
+                u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                pids.add(pid.value)
+            return True
+
+        u.EnumWindows(chaque, 0)
+        for pid in pids:
+            try:
+                noms.add(psutil.Process(pid).name().lower())
+            except Exception:
+                pass
+    except Exception:
+        pass
+    noms -= {"explorer.exe", "python.exe", "pythonw.exe", "windows-mcp.exe", "textinputhost.exe", "msedge.exe",
+             "applicationframehost.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe"}
+    return noms

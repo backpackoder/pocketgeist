@@ -1,0 +1,257 @@
+"""Pocketgeist Desktop : le connecteur de l'appli Claude (comme sur le téléphone).
+
+Quand il est activé (Réglages → Connecteur de l'appli Claude), Pocketgeist Desktop garde une connexion sortante
+vers le connecteur commun (WebSocket ; rien à ouvrir sur le PC ni sur la box). L'appli Claude (claude.ai, appli du
+téléphone ou du PC) se branche sur ce connecteur avec un code à 6 chiffres affiché ici ; ses demandes arrivent par
+cette connexion et passent par les outils de Pocketgeist Desktop (serveur MCP local), avec toutes ses règles :
+accord dans la bulle, pause au clic, protections. Rien de ce qui passe n'est gardé par le connecteur.
+Identité de ce PC auprès du connecteur (appareil + secret) : chiffrée par Windows dans connecteur.bin.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist import jetons as _jetons
+
+ADRESSE_COMMUNE = "https://pocketgeist-connector.backpackoder.workers.dev"  # le connecteur commun (réglage vide)
+
+
+def adresse() -> str:
+    """Le connecteur choisi dans les réglages (le sien, hébergé ailleurs), sinon le connecteur commun."""
+    v = str(_pg.R.get("connecteur_adresse") or "").strip().rstrip("/")
+    return v if v.startswith("https://") else ADRESSE_COMMUNE
+FICHIER = _pg.DOSSIER / "connecteur.bin"
+MCP_LOCAL = "http://127.0.0.1:8000/mcp"
+NAVIGATEUR = "Pocketgeist-Desktop/1.0"
+
+etat = {"connecte": False, "erreur": "", "depuis": 0.0}
+_fil: threading.Thread | None = None
+_arret = threading.Event()
+
+
+def actif() -> bool:
+    return bool(_pg.R.get("connecteur_actif", False))
+
+
+def _identite() -> dict:
+    from windows_mcp.pocketgeist.assistant import _dpapi
+
+    try:
+        return json.loads(_dpapi(FICHIER.read_bytes(), False).decode())
+    except Exception:
+        return {}
+
+
+def _appel(chemin: str, auth: bool, corps: dict | None = None) -> dict:
+    # un vrai nom : Cloudflare refuse « Python-urllib » (HTTP 403 : pas de code, connecteur jamais branché ; 05/11/2026)
+    entetes = {"Content-Type": "application/json", "User-Agent": NAVIGATEUR}
+    if auth:
+        i = _identite()
+        entetes["Authorization"] = f"Bearer {i.get('id', '')}:{i.get('secret', '')}"
+    req = urllib.request.Request(adresse() + chemin, data=json.dumps(corps or {}).encode(), headers=entetes, method="POST")
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read() or b"{}")
+
+
+_verrou_inscription = threading.Lock()
+
+
+def inscrire() -> None:
+    """Une seule inscription à la fois (la liaison et la demande de code pouvaient s'inscrire en même temps avec deux
+    identifiants différents à la première utilisation : 27/11/2026)."""
+    with _verrou_inscription:
+        _inscrire()
+
+
+def _inscrire() -> None:
+    from windows_mcp.pocketgeist.assistant import _dpapi
+
+    if _identite().get("id"):
+        return
+    import os
+
+    r = _appel("/appareil/inscription", False, {"genre": "pc", "nom": ("PC " + os.environ.get("COMPUTERNAME", "")).strip()[:40]})
+    _pg.DOSSIER.mkdir(exist_ok=True)
+    FICHIER.write_bytes(_dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"]}).encode(), True))
+
+
+def code() -> str:
+    """Un code à 6 chiffres (2 minutes) à taper sur la page de connexion ouverte par l'appli Claude."""
+    inscrire()
+    return str(_appel("/appareil/code", True)["code"])
+
+
+_comptes = {"n": None, "a": 0.0}
+
+
+def comptes() -> int | None:
+    """Comptes de l'appli Claude reliés à ce PC (None : inconnu) ; demandé au connecteur au plus toutes les 60 s."""
+    if not _identite().get("id"):
+        return 0
+    if time.time() - _comptes["a"] > 60:
+        _comptes["a"] = time.time()
+        try:
+            _comptes["n"] = int(_appel("/appareil/comptes", True).get("comptes", 0))
+        except Exception:
+            pass
+    return _comptes["n"]
+
+
+def revoquer() -> None:
+    """Déconnecte tous les comptes reliés à ce PC et efface sa fiche sur le connecteur ; le PC oublie son identifiant
+    (nouvelle inscription, sans aucune connexion, si le connecteur reste allumé)."""
+    _appel("/appareil/revoquer", True)
+    FICHIER.unlink(missing_ok=True)  # le connecteur ferme la liaison : la boucle se réinscrit à la reconnexion
+
+
+def regler(actif_: bool) -> None:
+    _pg.regler(connecteur_actif=bool(actif_))
+    if actif_:
+        demarrer()
+    else:
+        _arret.set()
+
+
+def demarrer() -> None:
+    global _fil
+    if not actif():
+        return
+    _arret.clear()  # avant le test : éteindre puis rallumer vite laissait le fil s'arrêter tout seul
+    if _fil and _fil.is_alive():
+        return
+    _fil = threading.Thread(target=lambda: asyncio.run(_boucle()), name="pocketgeist-connecteur", daemon=True)
+    _fil.start()
+
+
+# ---- la connexion ----------------------------------------------------------------------------------------------
+async def _boucle() -> None:
+    import websockets
+
+    attente = 2
+    while actif() and not _arret.is_set():
+        try:
+            inscrire()
+            i = _identite()
+            url = adresse().replace("https://", "wss://") + "/appareil/ws"
+            async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {i['id']}:{i['secret']}"},
+                                          user_agent_header=NAVIGATEUR, ping_interval=None, max_size=20 * 1024 * 1024) as ws:
+                etat.update(connecte=True, erreur="", depuis=time.time())
+                attente = 2
+                vie = asyncio.create_task(_garder_en_vie(ws))
+                clients: dict = {}
+                try:
+                    async for message in ws:
+                        if _arret.is_set() or not actif():
+                            break
+                        if message == "pong":
+                            continue
+                        asyncio.create_task(_traiter(ws, message, clients))
+                finally:
+                    vie.cancel()
+                    for c in clients.values():
+                        try:
+                            await c.__aexit__(None, None, None)
+                        except Exception:
+                            pass
+        except Exception as exc:
+            etat.update(erreur=str(exc)[:200])
+            # fiche effacée sur le connecteur (410 à la connexion, 4401 en cours) : nouvelle inscription au tour suivant
+            reponse = getattr(exc, "response", None)
+            if getattr(reponse, "status_code", None) == 410 or getattr(getattr(exc, "rcvd", None), "code", None) == 4401:
+                FICHIER.unlink(missing_ok=True)
+        etat["connecte"] = False
+        for _ in range(attente * 2):
+            if _arret.is_set() or not actif():
+                return
+            await asyncio.sleep(0.5)
+        attente = min(60, attente * 2)
+
+
+async def _garder_en_vie(ws) -> None:
+    while True:
+        await asyncio.sleep(30)
+        await ws.send("ping")
+
+
+async def _client(clients: dict, seance: str, ia: str):
+    """Un client MCP local par conversation de l'appli Claude (une seule IA pilote à la fois, comme ailleurs)."""
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+    from mcp.types import Implementation
+
+    cle = seance or "?"
+    if cle not in clients:
+        try:
+            c = Client(StreamableHttpTransport(MCP_LOCAL, headers={"x-pocketgeist-session": cle, **_jetons.entete()}),
+                       client_info=Implementation(name=ia or "Claude", version="1.0"))
+        except TypeError:
+            c = Client(StreamableHttpTransport(MCP_LOCAL, headers={"x-pocketgeist-session": cle, **_jetons.entete()}))
+        await c.__aenter__()
+        clients[cle] = c
+    return clients[cle]
+
+
+def _contenu(res) -> list[dict]:
+    sortie = []
+    for c in getattr(res, "content", None) or []:
+        genre = getattr(c, "type", "")
+        if genre == "text":
+            sortie.append({"type": "text", "text": c.text})
+        elif genre == "image":
+            sortie.append({"type": "image", "data": c.data, "mimeType": c.mimeType})
+    return sortie or [{"type": "text", "text": "(rien)"}]
+
+
+async def _traiter(ws, message: str, clients: dict) -> None:
+    try:
+        d = json.loads(message)
+    except ValueError:
+        return
+    mid, methode, p = d.get("id"), d.get("method"), d.get("params") or {}
+    try:
+        if methode == "mcp/outils":
+            c = await _client(clients, "liste", "Claude")
+            outils = [{"name": o.name, "description": o.description or "", "inputSchema": o.inputSchema}
+                      for o in await c.list_tools() if o.name != "ControlStatus"]
+            resultat = {"outils": outils}
+        elif methode == "distant/etat":  # le navigateur cloud de la personne, que ce PC relaie
+            from windows_mcp.pocketgeist import distant
+
+            resultat = {"relie": distant.relie(), "nom": ""}
+        elif methode == "distant/appel":
+            from windows_mcp.pocketgeist import distant
+
+            resultat = await asyncio.to_thread(distant.appel_ia, str(p.get("action") or ""), p.get("donnees") or {})
+        elif methode == "mcp/appel":
+            c = await _client(clients, str(p.get("seance") or ""), str(p.get("ia") or "Claude"))
+            res = await c.call_tool(str(p.get("nom")), p.get("arguments") or {}, raise_on_error=False, timeout=280)
+            resultat = {"content": _contenu(res), "isError": bool(getattr(res, "is_error", False))}
+        else:
+            resultat = {"status": "error", "error": f"inconnu : {methode}"}
+    except Exception as exc:
+        resultat = {"content": [{"type": "text", "text": f"Erreur : {exc}"}], "isError": True}
+    try:
+        await ws.send(json.dumps({"id": mid, "result": resultat}))
+    except Exception:
+        pass
+
+
+def approuver(demande: str) -> str:
+    """Valide la demande ouverte dans la page de connexion (bouton « Ouvrir Pocketgeist pour autoriser ») : pas de
+    code à taper. Active le connecteur s'il ne l'était pas."""
+    inscrire()
+    try:
+        r = _appel("/appareil/approuver", True, {"demande": demande})
+    except urllib.error.HTTPError as e:
+        if e.code == 410:
+            raise RuntimeError("demande expirée : rouvre la page de connexion dans l'appli Claude") from None
+        raise
+    regler(True)
+    return str(r.get("nom") or "")
