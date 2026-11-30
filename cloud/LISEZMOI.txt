@@ -1,0 +1,21 @@
+Pocketgeist : ton navigateur cloud
+==================================
+
+Le navigateur où ton IA travaille sur le web, sur ton propre serveur (VPS, NAS, PC Linux allumé), au lieu de ton
+téléphone ou de ton PC. Tu le regardes et tu reprends la main depuis Pocketgeist ; rien ne passe par nos serveurs.
+
+Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres, et un moyen sûr de le joindre depuis ton téléphone.
+
+1. Le plus simple : Tailscale (gratuit), sur ce serveur et sur ton téléphone ou ton PC.
+   https://tailscale.com/download
+2. Sur le serveur, dans ce dossier :   sh installer.sh
+3. Dans Pocketgeist : Réglages → Mon navigateur cloud, colle l'adresse et le jeton affichés.
+4. Dans l'appli Claude, demande une tâche sur le web : la bulle de Pocketgeist propose de la faire dans ton cloud.
+
+Sans Tailscale : mets un proxy HTTPS devant (Caddy, nginx…) qui envoie ton adresse vers le port 8043 (Pocketgeist)
+et une autre vers le port 3000 (l'écran), puis relance avec ces adresses :
+   POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_VOIR=https://… sh installer.sh
+L'écran (port 3000) n'a pas de mot de passe : ne l'ouvre jamais à tout Internet sans protection devant.
+
+Arrêter : docker compose down        Mettre à jour : télécharge le nouveau kit, puis sh installer.sh
+Le jeton est dans le fichier .env : ne le partage pas.

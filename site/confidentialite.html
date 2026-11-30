@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocketgeist · Confidentialité</title>
+<link rel="icon" href="icone.png">
+<style>
+:root{--fond:#13101E;--carte:#1E1830;--bord:#2E2645;--texte:#EEE9FF;--doux:#A69DC4;--accent:#B39DFF}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom))}
+a{color:var(--accent)}
+.haut{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.haut img{width:44px;height:44px;border-radius:12px}
+.retour{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--bord);border-radius:12px;
+ color:var(--accent);text-decoration:none;font-size:14.5px;margin-left:auto}
+h1{font-size:24px;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.carte{background:var(--carte);border:1px solid var(--bord);border-radius:18px;padding:16px 18px;margin-bottom:12px;animation:entre .35s ease both}
+h2{font-size:16.5px;margin:0 0 6px;display:flex;gap:10px;align-items:center}
+p,li{color:var(--doux);font-size:15px;margin:6px 0}
+ul{padding-left:20px;margin:6px 0}
+b{color:var(--texte);font-weight:600}
+.date{color:#6F6790;font-size:12.5px;text-align:center;margin-top:18px}
+.langues{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.langues button{background:transparent;border:1px solid var(--bord);color:var(--doux);border-radius:10px;padding:5px 11px;font-size:13px;cursor:pointer}
+.langues button.on{border-color:var(--accent);color:var(--accent)}
+@keyframes entre{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<main>
+<div class="haut"><h1 data-t="titre"></h1><a class="retour" href="./"><span>←</span><span data-t="retour"></span></a></div>
+<div id="contenu"></div>
+<p class="date" data-t="date"></p>
+<div class="langues"><button data-l="fr">Français</button><button data-l="en">English</button><button data-l="es">Español</button></div>
+</main>
+<script>
+const T={
+fr:{titre:"Confidentialité",retour:"Accueil",date:"Mise à jour le 27 novembre 2026.",sections:[
+ ["📱","Sur votre appareil","<p>Pocketgeist (Android) et Pocketgeist Desktop (Windows) fonctionnent sur votre appareil. Pas de compte, pas de publicité, aucune mesure d'audience. Vos réglages, le jeton de l'appareil et les clés d'API de l'assistant restent sur l'appareil.</p>"],
+ ["🤖","Quand une IA pilote l'appareil","<p>Seulement avec votre accord, affiché dans la bulle. Ce que l'IA lit (contenu de l'écran, textes) et ce qu'elle fait passe entre votre appareil et l'IA que vous avez choisie : l'appli Claude par le connecteur Pocketgeist, un service d'IA dont vous avez donné la clé (Anthropic, OpenAI, OpenRouter…), ou votre propre serveur. Ce service traite ces contenus selon ses propres règles de confidentialité.</p>"],
+ ["🔗","Le connecteur Pocketgeist","<p>Il relie l'appli Claude à vos appareils. Il est hébergé chez Cloudflare. Il garde seulement :</p><ul><li>pour chaque appareil relié : un identifiant, son type (téléphone ou PC), son nom (modèle du téléphone, nom de l'ordinateur) et l'empreinte de son secret ;</li><li>le lien entre une connexion de l'appli Claude et vos appareils, avec l'empreinte des jetons de connexion (1 heure pour l'accès, 90 jours pour le renouvellement) ;</li><li>les codes de connexion, effacés à l'usage et valables quelques minutes.</li></ul><p><b>Rien de ce qui passe n'est enregistré</b> : ni l'écran, ni les textes, ni les gestes, ni vos messages à l'IA. Les secrets et jetons ne sont gardés que sous forme d'empreinte (SHA-256), illisible.</p><p>Pour tout effacer : dans les réglages de Pocketgeist, carte de l'appli Claude, <b>Déconnecter l'appli Claude</b>. Les connexions et la fiche de l'appareil sont supprimées du connecteur.</p>"],
+ ["🔄","Mises à jour","<p>Toutes les 6 heures, l'appli lit la liste des versions sur ce site (pocketgeist.pages.dev, chez Cloudflare). La demande contient seulement le numéro de version de l'appli. L'interrupteur « Mises à jour automatiques », dans Réglages → À propos, l'arrête. L'installateur Windows télécharge aussi uv (GitHub), Python et ses composants (python.org, PyPI).</p>"],
+ ["🌐","Hébergeurs","<p>Cloudflare, GitHub et PyPI peuvent noter des informations techniques sur les connexions (adresse IP, date), comme pour tout site web, selon leurs propres règles.</p>"]]},
+en:{titre:"Privacy",retour:"Home",date:"Updated on 27 November 2026.",sections:[
+ ["📱","On your device","<p>Pocketgeist (Android) and Pocketgeist Desktop (Windows) run on your device. No account, no ads, no analytics. Your settings, the device token and the assistant's API keys stay on the device.</p>"],
+ ["🤖","When an AI drives the device","<p>Only with your consent, shown in the bubble. What the AI reads (screen content, text) and what it does goes between your device and the AI you chose: the Claude app through the Pocketgeist connector, an AI service whose key you entered (Anthropic, OpenAI, OpenRouter…), or your own server. That service handles this content under its own privacy rules.</p>"],
+ ["🔗","The Pocketgeist connector","<p>It links the Claude app to your devices. It is hosted by Cloudflare. It keeps only:</p><ul><li>for each linked device: an identifier, its type (phone or PC), its name (phone model, computer name) and a hash of its secret;</li><li>the link between a Claude app connection and your devices, with hashes of the connection tokens (1 hour for access, 90 days for renewal);</li><li>connection codes, erased once used and valid for a few minutes.</li></ul><p><b>Nothing that passes through is recorded</b>: not the screen, the text, the gestures or your messages to the AI. Secrets and tokens are only kept as unreadable hashes (SHA-256).</p><p>To erase everything: in Pocketgeist's settings, Claude app card, <b>Disconnect the Claude app</b>. The connections and the device record are removed from the connector.</p>"],
+ ["🔄","Updates","<p>Every 6 hours, the app reads the version list on this site (pocketgeist.pages.dev, at Cloudflare). The request only contains the app's version number. The “Automatic updates” switch in Settings → About stops it. The Windows installer also downloads uv (GitHub), Python and its components (python.org, PyPI).</p>"],
+ ["🌐","Hosts","<p>Cloudflare, GitHub and PyPI may log technical connection data (IP address, date), as for any website, under their own rules.</p>"]]},
+es:{titre:"Privacidad",retour:"Inicio",date:"Actualizado el 27 de noviembre de 2026.",sections:[
+ ["📱","En tu dispositivo","<p>Pocketgeist (Android) y Pocketgeist Desktop (Windows) funcionan en tu dispositivo. Sin cuenta, sin publicidad, sin medición de audiencia. Tus ajustes, el token del dispositivo y las claves de API del asistente se quedan en el dispositivo.</p>"],
+ ["🤖","Cuando una IA controla el dispositivo","<p>Solo con tu permiso, mostrado en la burbuja. Lo que la IA lee (contenido de la pantalla, textos) y lo que hace pasa entre tu dispositivo y la IA que elegiste: la app Claude a través del conector Pocketgeist, un servicio de IA cuya clave introdujiste (Anthropic, OpenAI, OpenRouter…) o tu propio servidor. Ese servicio trata estos contenidos según sus propias reglas de privacidad.</p>"],
+ ["🔗","El conector Pocketgeist","<p>Une la app Claude con tus dispositivos. Está alojado en Cloudflare. Solo guarda:</p><ul><li>por cada dispositivo vinculado: un identificador, su tipo (teléfono o PC), su nombre (modelo del teléfono, nombre del ordenador) y la huella de su secreto;</li><li>el vínculo entre una conexión de la app Claude y tus dispositivos, con la huella de los tokens de conexión (1 hora para el acceso, 90 días para la renovación);</li><li>los códigos de conexión, borrados al usarse y válidos unos minutos.</li></ul><p><b>No se registra nada de lo que pasa</b>: ni la pantalla, ni los textos, ni los gestos, ni tus mensajes a la IA. Los secretos y tokens solo se guardan como huella ilegible (SHA-256).</p><p>Para borrarlo todo: en los ajustes de Pocketgeist, tarjeta de la app Claude, <b>Desconectar la app de Claude</b>. Las conexiones y la ficha del dispositivo se eliminan del conector.</p>"],
+ ["🔄","Actualizaciones","<p>Cada 6 horas, la app lee la lista de versiones en este sitio (pocketgeist.pages.dev, en Cloudflare). La petición solo contiene el número de versión de la app. El interruptor «Actualizaciones automáticas», en Ajustes → Acerca de, lo detiene. El instalador de Windows también descarga uv (GitHub), Python y sus componentes (python.org, PyPI).</p>"],
+ ["🌐","Alojamiento","<p>Cloudflare, GitHub y PyPI pueden anotar datos técnicos de las conexiones (dirección IP, fecha), como en cualquier sitio web, según sus propias reglas.</p>"]]}};
+let L=(localStorage.getItem('langue')||(navigator.language||'en')).slice(0,2);if(!T[L])L='en';
+function dessiner(){const t=T[L];document.documentElement.lang=L;document.title='Pocketgeist · '+t.titre;
+ document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t[e.dataset.t]);
+ document.getElementById('contenu').innerHTML=t.sections.map(([i,h,c],n)=>`<section class="carte" style="animation-delay:${n*.04}s"><h2><span>${i}</span><span>${h}</span></h2>${c}</section>`).join('');
+ document.querySelectorAll('.langues button').forEach(b=>b.classList.toggle('on',b.dataset.l===L))}
+document.querySelectorAll('.langues button').forEach(b=>b.onclick=()=>{L=b.dataset.l;localStorage.setItem('langue',L);dessiner()});
+dessiner();
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+# Pocketgeist : ton navigateur cloud (le navigateur de travail de l'IA, sur ton serveur).
+# Installation : ./installer.sh (crée le jeton, démarre, affiche l'adresse et le jeton à mettre dans Pocketgeist).
+services:
+  navigateur:
+    image: lscr.io/linuxserver/brave:1.99.55-ls144
+    restart: unless-stopped
+    ports:
+      - "${ECOUTE:-127.0.0.1}:3000:3000"   # l'écran du navigateur, regardé depuis Pocketgeist
+      - "${ECOUTE:-127.0.0.1}:8043:8043"   # Pocketgeist Distant (protégé par le jeton)
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: ${TZ:-Europe/Paris}
+      TITLE: Pocketgeist
+      BRAVE_CLI: --remote-debugging-port=9222 --remote-allow-origins=* --test-type
+      SELKIES_MANUAL_WIDTH: "1280"
+      SELKIES_MANUAL_HEIGHT: "800"
+      SELKIES_SCALING_DPI: "96"
+    volumes:
+      - profil:/config   # le profil du navigateur (sessions connectées) : volume Docker, gardé d'une mise à jour à l'autre
+      - telechargements:/config/Downloads
+    shm_size: 1g
+    mem_limit: 3g
+    security_opt: ["seccomp:unconfined"]
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+
+  # L'IA ne parle jamais au navigateur directement : elle passe par ce programme (accord dans la bulle, réglages,
+  # journal des actions sans le contenu des pages).
+  distant:
+    build: ./distant
+    restart: unless-stopped
+    network_mode: "service:navigateur"
+    depends_on: [navigateur]
+    env_file: .env
+    environment:
+      VOIR: ${VOIR}
+      NOM: ${NOM:-Cloud}
+    volumes:
+      - ./donnees:/donnees
+      - telechargements:/telechargements   # le même dossier que les téléchargements du navigateur
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1g
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+
+volumes:
+  profil:
+  telechargements:

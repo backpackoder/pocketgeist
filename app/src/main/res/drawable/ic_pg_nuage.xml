@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocketgeist : choix de l'appareil, dans le cloud (le navigateur de l'IA en ligne) ; 26/11/2026 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,19h11a4,4 0,0 0,0.6 -7.95a6,6 0,0 0,-11.45 -1.4A4.75,4.75 0,0 0,7 19z"/>
+</vector>

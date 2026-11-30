@@ -1,0 +1,2548 @@
+package com.backpackoder.pocketgeist.pocketgeist
+
+import android.accessibilityservice.AccessibilityService
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * Pocketgeist : savoir quand le téléphone est piloté, et laisser la main à l'utilisateur.
+ * - Halo : un liseré lumineux autour de l'écran tant que le téléphone est piloté (s'éteint 4 s après la dernière demande).
+ * - Reprise en main : si l'utilisateur touche l'écran pendant le pilotage (clic, défilement, saisie qui ne vient pas
+ *   de l'IA), le pilotage est mis en pause : les actions de l'IA sont refusées (« l'utilisateur a la main »)
+ *   jusqu'à 15 s sans geste de sa part. Réglable (Réglages → Pendant le pilotage).
+ * - Arrêt : bouton « Arrêter » de la notification ou de l'appli, ou bulle flottante (déplaçable comme une bulle de
+ *   discussion) affichée pendant le pilotage : pause de 2 minutes, tâche en cours annulée.
+ */
+object Pilotage {
+    private const val PREFS = "pg_pilotage"
+    private const val HALO_DUREE_MS = 4_000L
+    private const val MARGE_GESTE_IA_MS = 1_200L
+    private const val PAUSE_ARRET_MS = 5_000L // coupe une boucle automatique ; la personne peut redemander tout de suite
+
+    @Volatile private var derniereDemande = 0L
+    @Volatile private var derniereActionIA = 0L
+    @Volatile private var pauseJusqua = 0L
+    @Volatile var tacheEnCours = false
+    @Volatile var raisonPause: String? = null
+        private set
+    var surArret: (() -> Unit)? = null
+
+    private val principal = Handler(Looper.getMainLooper())
+    private var halo: VueHalo? = null
+    private var bulle: android.widget.FrameLayout? = null
+    private var boutonPause: android.widget.ImageView? = null
+    private var boutonAnnuler: android.widget.ImageView? = null
+    private var fantome: android.widget.ImageView? = null
+    private val boutonsBulle = ArrayList<android.widget.ImageView>()
+    private var bulleOuverte = false
+    private var fantomeX = 0; private var fantomeY = 0
+    /** La bulle rangée contre un bord (15/11/2026) : seule la tête du fantôme dépasse ; un glissé vers l'écran la ramène. */
+    @Volatile var rangee = false
+    private var rangeeADroite = true
+    private var vueRangee: VueRangee? = null
+    /** Ramène la bulle rangée ; parLaPersonne : elle l'a touchée pour s'en servir (ses boutons s'ouvrent). */
+    private var ramener: ((Boolean) -> Unit)? = null
+    private var ranger: (Boolean) -> Unit = {}
+
+    /** Le fantôme caché derrière le bord : la tête qui dépasse, un œil qui regarde à peine, la pochette et ses deux mains. */
+    private class VueRangee(c: Context) : View(c) {
+        var aDroite = true
+        private var phase = 0f
+        private val pulse = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_100; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+        }
+        private val lueur = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        var attention = false
+            set(v) { if (field != v) { field = v; if (v) pulse.start() else pulse.cancel(); invalidate() } }
+        private val blanc = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F1FF.toInt() }
+        private val ombre = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x55000000 }
+        private val oeil = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2A2340.toInt() }
+        private val poche = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7C5CFA.toInt() }
+        private val bordPoche = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5B3FD6.toInt(); style = android.graphics.Paint.Style.STROKE }
+        private val bordMain = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x667C5CFA; style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f }
+        override fun onDraw(cv: Canvas) {
+            val t = width.toFloat()
+            // le fantôme couché sur le côté : dessiné debout, puis tourné pour que sa tête sorte du bord vers l'écran
+            // (à droite : tête vers la gauche ; à gauche : vers la droite). Seul le haut (tête, yeux, mains) dépasse.
+            cv.save()
+            cv.rotate(if (aDroite) -90f else 90f, t / 2, t / 2)
+            if (attention) { // quelque chose m'attend : lueur jaune qui pulse autour de la tête
+                lueur.shader = android.graphics.RadialGradient(0.5f * t, 0.30f * t, 0.42f * t,
+                    intArrayOf(android.graphics.Color.argb((150 + 100 * phase).toInt(), 255, 196, 64), 0x00FFC440), floatArrayOf(0.55f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP)
+                cv.drawCircle(0.5f * t, 0.30f * t, 0.42f * t, lueur)
+            }
+            bordPoche.strokeWidth = t * 0.03f
+            cv.drawCircle(0.51f * t, 0.31f * t, 0.25f * t, ombre)
+            cv.drawCircle(0.50f * t, 0.30f * t, 0.24f * t, blanc)                       // la tête
+            cv.drawOval(0.36f * t, 0.20f * t, 0.48f * t, 0.28f * t, oeil)               // les yeux, tournés vers l'écran
+            cv.drawOval(0.52f * t, 0.20f * t, 0.64f * t, 0.28f * t, oeil)
+            val r = android.graphics.RectF(0.22f * t, 0.47f * t, 0.78f * t, 0.87f * t)  // la pochette (derrière le bord)
+            cv.drawRoundRect(r, 0.10f * t, 0.10f * t, poche); cv.drawRoundRect(r, 0.10f * t, 0.10f * t, bordPoche)
+            cv.drawOval(0.22f * t, 0.41f * t, 0.36f * t, 0.51f * t, blanc)             // ses deux mains, agrippées au rebord
+            cv.drawOval(0.64f * t, 0.41f * t, 0.78f * t, 0.51f * t, blanc)
+            cv.drawOval(0.22f * t, 0.41f * t, 0.36f * t, 0.51f * t, bordMain)
+            cv.drawOval(0.64f * t, 0.41f * t, 0.78f * t, 0.51f * t, bordMain)
+            cv.restore()
+        }
+    }
+    @Volatile private var bulleJusqua = 0L
+    private var bulleParams: WindowManager.LayoutParams? = null
+
+    // Halo et bulle toujours là : sans bulle, la demande d'accord n'apparaissait jamais (réglages retirés le 05/11/2026)
+    fun haloActive(c: Context) = true
+    fun bulleActive(c: Context) = true
+    fun pauseSiUtilisateur(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("pause_utilisateur", true)
+    fun setPauseSiUtilisateur(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("pause_utilisateur", v).apply()
+
+    // ---- Accord avant que l'IA commence --------------------------------------------------------------------------
+    // Réglage « Avant que l'IA commence » : demander (par défaut), compte à rebours de 3 s (annulable), ou rien.
+    // Valable pour une séance ; l'assistant de l'appli (ordre donné par l'utilisateur) n'en a pas besoin.
+    fun modeAccord(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("accord", "demander") ?: "demander"
+    fun setModeAccord(c: Context, v: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("accord", v).apply()
+    @Volatile private var accordDonne = false
+    @Volatile private var refusJusqua = 0L
+    /** Une IA attend l'accord : la bulle apparaît (sans halo) avec le texte ; on la touche pour Autoriser ou Refuser. */
+    @Volatile var demandeAccord = false
+    @Volatile private var derniereDemandeAccord = 0L
+    @Volatile private var reboursFin = 0L
+
+    // ---- Une seule IA à la fois : la session qui a eu l'accord pilote ; les autres attendent qu'elle ait fini (sans rien afficher) ----
+    @Volatile private var sessionPilote: String? = null
+    /** Session de l'IA qui envoie la requête HTTP en cours (en-tête X-Pocketgeist-Session). */
+    val sessionRequete = ThreadLocal<String>()
+    /** Une annonce vient-elle de l'IA qui pilote (ou de personne d'autre en ce moment) ? */
+    fun annonceDeLaSessionQuiPilote(session: String): Boolean {
+        val p = sessionPilote ?: return true
+        return session.isBlank() || idExterne(session) == p || !(seanceOuverte || accordDonne || demandeAccord)
+    }
+
+    /** null = l'IA peut agir ; sinon le message à lui renvoyer (« PAUSE: … » : elle attend et réessaie). */
+    /** ■ Arrêter a été touché : la prochaine séance redemande l'accord, même en mode « tout de suite » ou « compte à rebours ». */
+    @Volatile private var apresArret = false
+    private fun idExterne(session: String) = session.ifBlank { "?" }.let { if (it == "distant" || it == Tutoriel.SESSION) "ia-$it" else it }
+
+    @Synchronized
+    fun accord(c: Context, session: String = ""): String? {
+        // « distant » et « tutoriel » sont des séances internes : une IA extérieure ne peut pas se présenter sous ces noms
+        // (elle hériterait de l'accord donné pour l'appareil distant ; évaluation du 14/11/2026)
+        val id = idExterne(session)
+        // l'assistant de l'appli agit sans accord (la personne vient de lui parler) ; une IA extérieure attend qu'il ait
+        // fini. Ce test passe AVANT tacheEnCours (sinon toute IA extérieure agissait sans accord pendant une tâche).
+        // Avec « Mon serveur », c'est le relais qui pilote de l'extérieur pour l'assistant : il passe.
+        if (AgentIA.enCours && !AgentIA.parServeur) return if (Thread.currentThread() === AgentIA.fil) null
+            else "PAUSE: OCCUPE: l'assistant de Pocketgeist travaille sur ce téléphone ; attends qu'il ait fini"
+        if (tacheEnCours) return null
+        val maintenant0 = SystemClock.elapsedRealtime()
+        // ■ Arrêter : pendant 5 secondes, toute demande est refusée ; ensuite l'accord est redemandé (apresArret)
+        if (enPause() && raisonPause == "arret")
+            return "STOPPED: l'utilisateur a arrêté le pilotage. Ne réessaie pas tout seul : demande-lui dans la conversation."
+        // accord donné mais l'IA n'est jamais revenue (2 min) : il ne vaut plus (sinon des jours plus tard elle agit sans demander)
+        if (accordDonne && !seanceOuverte && maintenant0 - accordA > 120_000L) { accordDonne = false; sessionPilote = null }
+        var pilote = sessionPilote
+        // (plus de relève au bout de 30 s : une IA qui réfléchit garde sa séance ; elle se termine seule après 3 min sans signe de vie)
+        if (pilote != null && pilote != id && (seanceOuverte || accordDonne || demandeAccord)) {
+            autreIAEnAttente = SystemClock.elapsedRealtime() // la bulle le dit (avant, rien ne se voyait : 26/11/2026)
+            return "PAUSE: OCCUPE: une autre IA pilote déjà ce téléphone ; attends qu'elle ait fini (tes outils réessaient tout seuls)"
+        }
+        sessionPilote = id
+        if (accordDonne) return null
+        val maintenant = SystemClock.elapsedRealtime()
+        // refusé : une demande qui revient dans les 5 s (une boucle automatique) est refusée ; ensuite (l'IA t'a reparlé
+        // et tu lui as dit de recommencer), la question est reposée normalement
+        // la personne a choisi un autre appareil dans la demande : on le dit à l'IA, une seule fois
+        autreAppareil?.let { autreAppareil = null; if (maintenant - autreAppareilA < 120_000L) return it }
+        if (refusJusqua > 0) {
+            if (maintenant - refusJusqua < 5_000L)
+                return "REFUSED: l'utilisateur a refusé que tu pilotes son téléphone. Ne réessaie pas : dis-le-lui dans la conversation et demande-lui ce qu'il préfère."
+            refusJusqua = 0L
+        }
+        // une appli où la personne ne veut pas être dérangée (un jeu) : la demande attend qu'elle en sorte, rien ne s'affiche
+        if (appliCalme(c)) {
+            if (demandeAccord) { demandeAccord = false; reboursFin = 0L; principal.post { actualiserHalo(); majFiche() } }
+            return "PAUSE: la personne est dans une appli où elle ne veut pas être dérangée : ta demande d'accord partira quand elle en sortira. Réessaie plus tard, ou dis-lui dans la conversation que tu attends."
+        }
+        // après ■, la personne doit dire oui elle-même : avant, l'IA repartait seule au bout de 5 s dans ces deux modes
+        val mode = if (apresArret) "demander" else modeAccord(c)
+        if (mode == "rien") { accordDonne = true; return null }
+        if (reboursFin > 0 && maintenant >= reboursFin) { accepterAccord(); return null }
+        if (!demandeAccord) {
+            demandeAccord = true; choixAppareil = false
+            // la demande : bulle repliée, texte simple (pas la boîte, qui polluait l'écran) : on sait tout de suite de quoi il s'agit
+            setFicheVisible(c, true); setFicheDetaillee(c, false); principal.post { majBoutonInfos(); majPastilles() }
+            Sons.demande(c)
+            reboursFin = if (mode == "rebours") maintenant + 3_000 else 0L
+            principal.post { actualiserHalo() }
+        }
+        derniereDemandeAccord = maintenant
+        return "PAUSE: en attente de l'accord de l'utilisateur (il doit toucher la bulle de Pocketgeist et autoriser) ; réessaie dans quelques secondes"
+    }
+
+    // ---- Tutoriel : une vraie séance, menée par Pocketgeist lui-même ----
+    fun contexte(): Context? = contexteService
+    fun demarrerTutoriel(c: Context) {
+        sessionPilote = Tutoriel.SESSION
+        refusJusqua = 0L
+        pauseJusqua = 0L; raisonPause = null
+        if (modeAccord(c) == "rien") { accordDonne = true } else {
+            demandeAccord = true; choixAppareil = false; derniereDemandeAccord = SystemClock.elapsedRealtime()
+            reboursFin = if (modeAccord(c) == "rebours") SystemClock.elapsedRealtime() + 3_000 else 0L
+            Sons.demande(c)
+        }
+        principal.post { actualiserHalo() }
+    }
+    /** Vrai une fois l'accord donné ; ouvre alors la séance (halo, son du début). */
+    fun tutorielAccepte(): Boolean {
+        if (demandeAccord) { derniereDemandeAccord = SystemClock.elapsedRealtime(); return false }
+        if (!accordDonne) return false
+        if (!seanceOuverte) ouvrirSeance()
+        derniereDemande = SystemClock.elapsedRealtime() // Pocketgeist est là : pas de « réfléchit », pas de fin automatique
+        return true
+    }
+    fun tutorielArrete() = (enPause() && raisonPause == "arret") || (refusJusqua > 0 && !demandeAccord && !accordDonne)
+    fun finirTutoriel() {
+        cibleTuto = null
+        if (seanceOuverte) fermerSeance()
+        sessionPilote = null; accordDonne = false; refusJusqua = 0L; nomIA = null
+        synchronized(annonces) { annonces.clear(); totalAnnonces = 0 }
+        principal.post { actualiserHalo() }
+    }
+
+    /** L'IA peut-elle agir sans (nouvel) accord ? */
+    fun accordAcquis(c: Context) = accordDonne || AgentIA.enCours || tacheEnCours || modeAccord(c) == "rien"
+
+    /** La personne ouvre Pocketgeist : un refus passé est oublié (la prochaine demande repose la question). */
+    fun oublierRefus() { refusJusqua = 0L }
+
+    @Volatile private var accordA = 0L
+    /** L'IA travaille sur un autre appareil : la bulle suit, mais mes gestes ici ne la concernent pas. */
+    @Volatile var distant = false
+        private set
+    fun demandeDistante(c: Context, raison: String, nom: String) {
+        if (seanceOuverte && !distant) return // une séance est en cours sur ce téléphone : pas de demande par-dessus
+        derniereDemandeAccord = SystemClock.elapsedRealtime()
+        if (demandeAccord) return
+        distant = true; sessionPilote = "distant"; nomIA = nommer(nom) ?: nom.ifBlank { null } // « claude-ai » → « Claude »
+        raisonAccord = raison.trim().take(220); raisonA = SystemClock.elapsedRealtime()
+        demandeAccord = true; choixAppareil = false
+        setFicheVisible(c, true); setFicheDetaillee(c, false); Sons.demande(c)
+        principal.post { majBoutonInfos(); majPastilles(); actualiserHalo() }
+    }
+    fun seanceDistante() {
+        if (!distant) { distant = true; sessionPilote = "distant" }
+        // accepté ici ou sur un autre appareil (le PC) : la demande disparaît partout
+        if (demandeAccord) { demandeAccord = false; reboursFin = 0L; principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) } } }
+        accordDonne = true
+        derniereDemande = SystemClock.elapsedRealtime()
+        if (!seanceOuverte) ouvrirSeance()
+        principal.post { actualiserHalo() }
+    }
+    /** Pendant mon tour sur l'appareil distant : je suis entré dans son écran (le ▶ est devenu ✓ « J'ai fini »). */
+    @Volatile var aToiOuvert = false
+    /** L'écran de l'appareil où l'IA travaille (l'œil, ou le ▶ quand c'est à moi). */
+    fun ouvrirVue() {
+        val c = contexteService ?: return
+        if (raisonPause == "a_toi") aToiOuvert = true
+        principal.post {
+            if (com.backpackoder.pocketgeist.ui.VoirActivity.ouverte) return@post
+            try {
+                c.startActivity(android.content.Intent(c, com.backpackoder.pocketgeist.ui.VoirActivity::class.java)
+                    .putExtra(com.backpackoder.pocketgeist.ui.VoirActivity.ADRESSE, Distant.voir(c))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) // la même page si elle existe
+            } catch (e: Exception) { Journal.note("distant_erreur", "erreur" to e.message) }
+            principal.postDelayed({ vueChangee() }, 400)
+        }
+    }
+    fun finDistante() {
+        // la page du navigateur reste affichée si je la regarde : je peux continuer à m'en servir après la séance
+        val c = contexteService
+        distant = false; demandeAccord = false
+        if (seanceOuverte) fermerSeance() else sessionPilote = null
+        if (c != null) principal.post { actualiserHalo() }
+    }
+
+    fun accepterAccord() {
+        if (verrouille()) return // jamais depuis l'écran de verrouillage
+        apresArret = false
+        choixAppareil = false
+        webPossible = false
+        Journal.note("accord", "accepte" to true, "seance" to sessionPilote?.take(6))
+        accordA = SystemClock.elapsedRealtime()
+        accordDonne = true; demandeAccord = false; reboursFin = 0L
+        if (distant) contexteService?.let { Distant.repondre(it, "oui"); seanceDistante() }
+        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }
+    }
+
+    /** Choix de l'appareil dans la demande : c'est moi qui décide où l'IA travaille, pas elle. */
+    /** Après ✓ : la bulle demande où faire la tâche (« Cet appareil » ou « Via l'appli »), décidé le 08/11/2026. */
+    @Volatile var choixAppareil = false
+    /** L'IA a dit que sa tâche peut aussi se faire sur le web : seulement alors, la bulle propose le choix de l'appareil (décidé le 09/11/2026 ;
+     *  sans indication, ✓ / ✕ seulement). */
+    @Volatile var webPossible = false
+    private var boutonIci: android.widget.ImageView? = null
+    private var boutonAppli: android.widget.ImageView? = null
+    private val etiquettes = HashMap<android.widget.ImageView, android.widget.TextView>()
+    @Volatile private var autreAppareil: String? = null
+    private var autreAppareilA = 0L
+    fun choisirAutreAppareil() {
+        choixAppareil = false
+        webPossible = false
+        val versTelephone = distant
+        Journal.note("appareil", "choix" to if (versTelephone) "telephone" else "distant")
+        if (versTelephone) { contexteService?.let { Distant.repondre(it, "telephone") }; distant = false }
+        else {
+            autreAppareil = "APPAREIL: la personne veut que tu fasses cette tâche sur son navigateur distant" + Distant.nom.let { if (it.isBlank()) "" else " ($it)" } + " (Pocketgeist Distant), " +
+                "pas sur ce téléphone. Utilise l'action « navigateur » (connecteur Pocketgeist) ou les outils de ce navigateur ; ne réessaie pas ici."
+            autreAppareilA = SystemClock.elapsedRealtime()
+        }
+        sessionPilote = null
+        demandeAccord = false; reboursFin = 0L
+        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }
+    }
+
+    fun refuserAccord() {
+        choixAppareil = false
+        webPossible = false
+        Journal.note("accord", "accepte" to false, "seance" to sessionPilote?.take(6))
+        if (distant) { contexteService?.let { Distant.repondre(it, "non") }; distant = false }
+        sessionPilote = null
+        demandeAccord = false; reboursFin = 0L; refusJusqua = SystemClock.elapsedRealtime()
+        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }
+    }
+
+    // ---- « À toi » : l'IA demande un geste qu'elle ne peut pas faire (Installer de Play Protect, mot de passe…) ----
+    @Volatile private var texteAToi = ""
+    fun aToi(texte: String, element: String? = null) {
+        texteAToi = texte.trim().trimEnd('.').take(200)
+        cibleAToi = element?.trim()?.trim('«', '»', '"', '“', '”', ' ')?.takeIf { it.isNotEmpty() }?.take(160)
+        Journal.note("a_toi", "texte" to texteAToi, "element" to cibleAToi)
+        contexteService?.let { Sons.aToi(it) } // c'est à la personne d'agir : elle doit l'entendre
+        contexteService?.let { c ->
+            synchronized(annonces) {
+                annonces.addLast(c.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_consigne, texteAToi)); totalAnnonces++
+                limiterAnnonces()
+            }
+            derniereEstConsigne = true
+            if (!ficheVisible(c) || rangee) nonLus++
+        }
+        pauseJusqua = Long.MAX_VALUE; raisonPause = "a_toi"; repliParBouton = false
+        principal.post { actualiserHalo(); majSurbrillance() }
+    }
+
+    // ---- Question de l'IA (16/11/2026) : au lieu de couper la séance, l'IA pose sa question ; la séance attend, la bulle le
+    // dit, un appui ouvre la discussion dans Pocketgeist (QuestionActivity), la réponse repart à l'IA et la séance reprend.
+    class Echange(val question: String, val reponse: String)
+    @Volatile var questionTexte = ""; private set
+    @Volatile var questionChoix: List<String> = emptyList(); private set
+    @Volatile var questionNum = 0; private set
+    /** "" (aucune), "attente", "repondue", "retiree" */
+    @Volatile var questionEtat = ""; private set
+    @Volatile var questionReponse = ""; private set
+    val echanges = java.util.concurrent.CopyOnWriteArrayList<Echange>()
+
+    /** L'IA pose une question (sur ce téléphone, ou sur l'appareil distant que ce téléphone suit). Renvoie son numéro. */
+    fun question(texte: String, choix: List<String>): Int {
+        val t = texte.trim().take(600)
+        if (questionEtat == "attente" && t == questionTexte) return questionNum // l'IA rappelle l'outil pour attendre encore
+        questionTexte = t; questionChoix = choix.map { it.trim().take(80) }.filter { it.isNotEmpty() }.distinct().take(6)
+        questionNum++; questionEtat = "attente"; questionReponse = ""
+        Journal.note("question", "choix" to questionChoix.size)
+        contexteService?.let { c -> Sons.demande(c); if (!ficheVisible(c) || rangee) nonLus++ }
+        pauseJusqua = Long.MAX_VALUE; raisonPause = "question"; repliParBouton = false
+        principal.post { actualiserHalo() }
+        // l'IA a la main sur ce téléphone : la question s'ouvre d'elle-même (téléphone verrouillé : elle attend la bulle) ;
+        // séance sur un autre appareil (NAS) : je me sers de mon téléphone, la bulle suffit (17/11/2026)
+        if (!distant && !verrouille()) ouvrirQuestion()
+        return questionNum
+    }
+
+    /** Ma réponse, depuis la discussion : elle repart à l'IA et la séance reprend. */
+    fun repondreQuestion(c: Context, reponse: String) {
+        if (questionEtat != "attente") return
+        val r = reponse.trim().take(2000)
+        echanges.add(Echange(questionTexte, r))
+        questionReponse = r; questionEtat = "repondue"
+        Journal.note("question_repondue")
+        if (distant) Distant.repondre(c, "reponse_question", r)
+        repriseA = SystemClock.elapsedRealtime()
+        if (raisonPause == "question") { pauseJusqua = 0; raisonPause = null }
+        principal.post { actualiserHalo() }
+    }
+
+    /** Ce que la personne écrit à l'IA, remis avec la réponse de son prochain outil (session/etat). */
+    private val messagesADonner = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile var pausePourEcrire = false
+
+    /** La personne écrit à l'IA (une question, une précision) sans attendre qu'elle demande. */
+    fun ecrireALIA(c: Context, texte: String): Boolean {
+        val t = texte.trim().take(2000)
+        if (t.isEmpty() || !(seanceOuverte || demandeAccord)) return false
+        messagesADonner.add(t)
+        echanges.add(Echange("", t)) // dans l'historique : un message de la personne (sans question avant)
+        Journal.note("message_personne")
+        if (distant) Distant.repondre(c, "message", t)
+        if (pausePourEcrire && raisonPause == "manuelle") { pausePourEcrire = false; reprendre() }
+        return true
+    }
+
+    fun prendreMessages(): List<String> = generateSequence { messagesADonner.poll() }.toList()
+
+    /** Le bouton des échanges : la page s'ouvre, et l'IA attend pendant que j'écris (quel que soit le mode). */
+    fun ouvrirEchanges() {
+        if (seanceOuverte && !enPause()) { pausePourEcrire = true; mettreEnPause() }
+        ouvrirQuestion()
+    }
+
+    /** L'IA retire sa question (la personne a répondu dans la conversation) ou la séance se termine. */
+    fun retirerQuestion() {
+        if (questionEtat != "attente") return
+        questionEtat = "retiree"; Journal.note("question_retiree")
+        if (raisonPause == "question") { pauseJusqua = 0; raisonPause = null }
+        principal.post { actualiserHalo() }
+    }
+
+    fun ouvrirQuestion() {
+        val c = contexteService ?: return
+        principal.post {
+            try {
+                c.startActivity(android.content.Intent(c, com.backpackoder.pocketgeist.ui.QuestionActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } catch (e: Exception) { Journal.note("question_erreur", "erreur" to e.message) }
+        }
+    }
+
+    /** Pendant que je réponds dans Pocketgeist, la bulle ne sert à rien : elle se range sur le côté, sans texte, puis revient. */
+    @Volatile private var rangeeParQuestion = false
+    fun rangerPourQuestion() = principal.post { if (!rangee && bulle != null) { rangeeParQuestion = true; ranger(rangeeADroite) } }
+    fun ramenerApresQuestion() = principal.post { if (rangeeParQuestion) { rangeeParQuestion = false; if (rangee) ramener?.invoke(false) } }
+
+    // ---- Téléphone verrouillé (16/11/2026) : la bulle reste rangée sur le côté, sans texte ni boutons (n'importe qui pouvait lire
+    // ce que fait l'IA et appuyer sur ✓ sans déverrouiller) ; elle revient au déverrouillage. L'IA est prévenue (VERROUILLE).
+    @Volatile private var rangeeParVerrou = false
+    fun verrouille(): Boolean = try {
+        (contexteService?.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isKeyguardLocked == true
+    } catch (_: Exception) { false }
+    private fun suivreVerrou() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { principal.post { suivreVerrou() }; return }
+        if (bulle == null) return
+        val v = verrouille()
+        if (v && !rangee) { rangeeParVerrou = true; ranger(rangeeADroite) }
+        else if (!v && rangeeParVerrou) { rangeeParVerrou = false; if (rangee && !rangeeParQuestion) ramener?.invoke(false) }
+    }
+    /** Pour l'IA : rien à lire ni à faire sur l'écran tant que le téléphone est verrouillé. */
+    fun refusVerrou(): String? = if (seanceOuverte && verrouille() && !Tutoriel.enCours)
+        "VERROUILLE: le téléphone est verrouillé : tu ne vois que l'écran de verrouillage et tu ne peux pas le déverrouiller (ne tape jamais son code). " +
+            "Demande à la personne de le déverrouiller (telephone_question, ou dans la conversation), puis rappelle l'outil." else null
+
+    /** Ce que l'IA a fait depuis le début de la séance (les textes de la bulle), pour la discussion. */
+    fun etapesSeance(): List<String> = synchronized(annonces) { annonces.toList() }
+
+    /** Consigne du tutoriel : reste affichée (même en pause) jusqu'à la suivante, sans points. */
+    fun consigneTuto(texte: String) {
+        synchronized(annonces) {
+            if (annonces.lastOrNull() != texte) { annonces.addLast(texte); totalAnnonces++; limiterAnnonces() }
+        }
+        derniereEstConsigne = true
+        contexteService?.let { if (!ficheVisible(it) || rangee) nonLus++ }
+        principal.post { majPastilles(); majFiche() }
+    }
+
+    /** Début du tutoriel : texte visible et court. */
+    fun preparerTutoriel(c: Context) {
+        setFicheVisible(c, true); setFicheDetaillee(c, false); nonLus = 0
+        principal.post { majBoutonInfos(); dernierAffiche = ""; majPastilles(); majFiche() }
+    }
+
+    fun bulleEstOuverte() = bulleOuverte
+
+    /** Ouvre l'accueil de Pocketgeist (tutoriel : après l'accueil, les applis récentes ou le retour). */
+    fun ouvrirPocketgeist() {
+        val c = contexteService ?: return
+        val i = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        derniereActionIA = SystemClock.elapsedRealtime() // ce n'est pas un geste de la personne
+        try { c.startActivity(i) } catch (_: Exception) { }
+    }
+
+    fun pocketgeistDevant(): Boolean {
+        val c = contexteService ?: return false
+        return com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance()?.rootInActiveWindow?.packageName?.toString() == c.packageName
+    }
+
+    // ---- Gestes de la personne : leur nature, pour que le tutoriel vérifie le bon (toucher, volume, accueil…) ----
+    private val gestes = ArrayDeque<Pair<String, Long>>()
+    @Volatile private var derniereToucheVolume = 0L
+    @Volatile var deplacements = 0 // la bulle a été déplacée (tutoriel)
+        private set
+    fun gesteVu(types: Set<String>, depuis: Long) = synchronized(gestes) { gestes.any { it.first in types && it.second >= depuis } }
+    fun dernierGeste(depuis: Long): String? = synchronized(gestes) { gestes.lastOrNull { it.second >= depuis }?.first }
+    fun derniersGestes(): List<String> = synchronized(gestes) { gestes.takeLast(8).map { it.first } }
+    /** Millisecondes depuis le dernier geste de la personne (-1 : aucun) : les outils le disent à l'IA. */
+    fun msDepuisGeste(): Long = synchronized(gestes) { gestes.lastOrNull()?.let { SystemClock.elapsedRealtime() - it.second } ?: -1L }
+    fun typeTouche(code: Int) = when (code) {
+        android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_MUTE -> "volume"
+        android.view.KeyEvent.KEYCODE_BACK -> "retour"
+        android.view.KeyEvent.KEYCODE_HOME -> "accueil"
+        android.view.KeyEvent.KEYCODE_APP_SWITCH -> "recentes"
+        android.view.KeyEvent.KEYCODE_POWER -> "ecran"
+        else -> "touche"
+    }
+
+    // ---- Surbrillance : un cadre orange qui pulse autour de ce que la personne doit toucher ----
+    // Le tutoriel donne sa cible (la bulle, le texte, ▶…) ; une IA la donne par « element » de telephone_a_toi.
+    enum class Cible { BULLE, TEXTE, REPLIER, INFOS, MODE, REPRENDRE, ARRET }
+    @Volatile var cibleTuto: (() -> android.graphics.Rect?)? = null
+        set(v) { field = v; principal.post { majSurbrillance() } }
+    @Volatile private var cibleAToi: String? = null
+    private var surbrillance: VueSurbrillance? = null
+    private var surbrillanceParams: WindowManager.LayoutParams? = null
+    private val boucleSurbrillance = Runnable { majSurbrillance() }
+
+    private fun rectVue(v: View?): android.graphics.Rect? {
+        if (v == null || !v.isShown || v.width == 0 || v.alpha < 0.5f) return null
+        val p = IntArray(2); v.getLocationOnScreen(p)
+        return android.graphics.Rect(p[0], p[1], p[0] + v.width, p[1] + v.height)
+    }
+    fun rectCible(c: Cible): android.graphics.Rect? = when (c) {
+        Cible.BULLE -> rectVue(bulle) // la fenêtre du fantôme : elle ne rétrécit pas quand les boutons s'ouvrent
+        Cible.TEXTE -> rectVue(ficheCadre)
+        Cible.REPLIER -> rectVue(boutonReplier)
+        Cible.INFOS -> rectVue(boutonInfos)
+        Cible.MODE -> if (bulleOuverte) rectVue(boutonMode) else null
+        Cible.REPRENDRE -> if (bulleOuverte) rectVue(boutonPause) else rectVue(fantome)
+        Cible.ARRET -> if (bulleOuverte) rectVue(boutonArret) else rectVue(fantome)
+    }
+
+    /** L'élément de l'écran dont le texte (ou la description) est « texte » : d'abord le texte exact, sinon contenu. */
+    /** Mots d'un bouton qui dit non : jamais entouré à la place du bon (leçon : « Don't install app » pour « Install »). */
+    private val MOTS_NON = listOf("don't", "do not", "dont ", "not now", "cancel", "ne pas", "n'installez", "annuler",
+        "plus tard", "later", "refuser", "deny", "decline", "no thanks", "non merci",
+        // Play Protect : toujours proposer l'analyse, jamais « installer sans analyse » (décision du 04/11/2026)
+        "without scan", "sans analy", "don't scan", "ne pas analyser", "skip")
+
+    /**
+     * L'élément de l'écran à entourer : plusieurs noms possibles séparés par « | » (selon la langue). D'abord un nom
+     * exact (dans l'ordre donné), sinon un nom qui le contient, mais jamais un bouton qui dit non.
+     */
+    fun rectElement(texte: String): android.graphics.Rect? {
+        val noms = texte.split('|').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (noms.isEmpty()) return null
+        val s = com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance() ?: return null
+        val racine = s.rootInActiveWindow ?: return null
+        // un élément sans texte (icône ⋮ …) se désigne par son identifiant (« id:xxx ») ou sa position (« x,y »)
+        rectSansTexte(racine, texte.trim())?.let { return it }
+        val vus = ArrayList<Pair<String, android.graphics.Rect>>()
+        val pile = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>(); pile.addLast(racine)
+        var n = 0
+        while (pile.isNotEmpty() && n++ < 1500) {
+            val x = pile.removeFirst()
+            if (x.isVisibleToUser) for (t in listOfNotNull(x.text?.toString(), x.contentDescription?.toString())) {
+                val t0 = t.trim().lowercase()
+                if (t0.isEmpty()) continue
+                val r = android.graphics.Rect(); x.getBoundsInScreen(r)
+                if (!r.isEmpty) vus.add(t0 to r)
+            }
+            for (i in 0 until x.childCount) x.getChild(i)?.let { pile.addLast(it) }
+        }
+        for (nom in noms) vus.firstOrNull { it.first == nom }?.let { return it.second }
+        // un nom approchant : seulement s'il est court (pas une phrase qui contient le mot : « This app looks safe »)
+        // le nom doit y être en mots entiers : « Update » n'est pas « Updates » (27/11/2026 : l'onglet « Updates » de WhatsApp
+        // s'entourait pendant une installation)
+        for (nom in noms) {
+            val motEntier = Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(nom) + "($|[^\\p{L}\\p{N}])")
+            vus.firstOrNull { (t, _) -> motEntier.containsMatchIn(t) && t.length <= nom.length * 2 + 4 && MOTS_NON.none { it in t } }?.let { return it.second }
+        }
+        return null
+    }
+
+    private class VueSurbrillance(c: Context) : View(c) {
+        private val d = c.resources.displayMetrics.density
+        private val trait = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; strokeWidth = 3 * d; color = 0xFFFFA62B.toInt()
+        }
+        private val fond = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x30FFA62B }
+        var rond = false
+        private val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { invalidate() }
+        }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
+        override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+        override fun onDraw(cv: android.graphics.Canvas) {
+            val t = anim.animatedValue as Float
+            val m = 2 * d + (1 - t) * 5 * d // le cadre se resserre puis s'élargit
+            trait.alpha = (140 + 115 * t).toInt()
+            val rayon = if (rond) minOf(width, height) / 2f - m else 14 * d
+            cv.drawRoundRect(m, m, width - m, height - m, rayon, rayon, fond)
+            cv.drawRoundRect(m, m, width - m, height - m, rayon, rayon, trait)
+        }
+    }
+
+    private fun rectSansTexte(racine: android.view.accessibility.AccessibilityNodeInfo, cible: String): android.graphics.Rect? {
+        val point = Regex("^(\\d+)\\s*[,;]\\s*(\\d+)$").find(cible)?.destructured?.let { (a, b) -> a.toInt() to b.toInt() }
+        val id = cible.takeIf { it.startsWith("id:") }?.removePrefix("id:")?.trim()
+        if (point == null && id.isNullOrEmpty()) return null
+        var meilleur: android.graphics.Rect? = null
+        val pile = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>(); pile.addLast(racine)
+        var n = 0
+        while (pile.isNotEmpty() && n++ < 1500) {
+            val x = pile.removeFirst()
+            val r = android.graphics.Rect(); x.getBoundsInScreen(r)
+            if (x.isVisibleToUser && !r.isEmpty) {
+                if (id != null && x.viewIdResourceName?.substringAfterLast('/') == id) return r
+                if (point != null && r.contains(point.first, point.second) &&
+                    (meilleur == null || r.width() * r.height() < meilleur!!.width() * meilleur!!.height())) meilleur = r
+            }
+            for (i in 0 until x.childCount) x.getChild(i)?.let { pile.addLast(it) }
+        }
+        return meilleur ?: point?.let { android.graphics.Rect(it.first - 60, it.second - 60, it.first + 60, it.second + 60) }
+    }
+
+    // Même appui répété : l'action directe a répondu « ok » sans effet (certaines icônes) : on passe au vrai doigt simulé
+    private var dernierAppui = Triple(-999, -999, 0L)
+    fun appuiRepete(x: Int, y: Int): Boolean {
+        val (a, b, t) = dernierAppui
+        val maintenant = SystemClock.elapsedRealtime()
+        dernierAppui = Triple(x, y, maintenant)
+        return maintenant - t < 20_000L && kotlin.math.abs(a - x) < 40 && kotlin.math.abs(b - y) < 40
+    }
+
+    @Volatile private var etatSurbrillanceNote = ""
+    private fun majSurbrillance() {
+        principal.removeCallbacks(boucleSurbrillance)
+        val fournisseur = cibleTuto
+        val texte = cibleAToi?.takeIf { enPause() && raisonPause == "a_toi" }
+        if (cibleAToi != null && texte == null && !enPause()) cibleAToi = null // le geste est fait : plus rien à montrer
+        val r = try { fournisseur?.invoke() ?: texte?.let { rectElement(it) } } catch (_: Exception) { null }
+        if (texte != null) { // journal : l'élément à entourer est-il trouvé ? (une fois par changement)
+            val etat = texte + "|" + (r != null && !r.isEmpty)
+            if (etat != etatSurbrillanceNote) { etatSurbrillanceNote = etat
+                Journal.note("surbrillance", "element" to texte, "trouve" to (r != null && !r.isEmpty), "rect" to r?.flattenToString()) }
+        }
+        val vue = surbrillance
+        if (r == null || r.isEmpty) vue?.visibility = View.GONE
+        else {
+            val service = com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance()
+            val wm = (vue?.context ?: service)?.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            if (wm != null) {
+                val d = (vue?.context ?: service!!).resources.displayMetrics.density
+                val marge = (9 * d).toInt()
+                val v = vue ?: VueSurbrillance(service!!).also { nv ->
+                    val pa = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
+                    try { wm.addView(nv, pa); surbrillance = nv; surbrillanceParams = pa } catch (_: Exception) { return }
+                }
+                val pa = surbrillanceParams ?: return
+                v.rond = Math.abs(r.width() - r.height()) < 6 * d
+                val x = r.left - marge; val y = r.top - marge; val w = r.width() + 2 * marge; val h = r.height() + 2 * marge
+                // on ne bouge pas pour 1 ou 2 pixels (le cadre tremblait) ; sinon on suit
+                val seuil = (3 * d).toInt()
+                if (v.visibility != View.VISIBLE || Math.abs(pa.x - x) > seuil || Math.abs(pa.y - y) > seuil ||
+                    Math.abs(pa.width - w) > seuil || Math.abs(pa.height - h) > seuil) {
+                    pa.x = x; pa.y = y; pa.width = w; pa.height = h
+                    try { wm.updateViewLayout(v, pa) } catch (_: Exception) { }
+                }
+                v.visibility = View.VISIBLE
+            }
+        }
+        if (fournisseur != null || texte != null) principal.postDelayed(boucleSurbrillance, 60) // suit la bulle sans à-coups
+    }
+
+    fun enPause(): Boolean = SystemClock.elapsedRealtime() < pauseJusqua
+
+    // ---- Réglages du téléphone ----------------------------------------------------------------------------------
+    // Par défaut, l'IA ne peut pas agir sur les écrans de réglages : Paramètres Android, autorisations, appli de
+    // sécurité du fabricant, ni les réglages de Pocketgeist (elle ne peut donc pas s'autoriser elle-même).
+    // L'utilisateur peut l'y autoriser (Réglages → Pendant le pilotage). Lire ces écrans reste possible.
+    /** L'écran au premier plan est celui de Pocketgeist (réglages, code d'appairage…) : l'IA ne le lit pas, sauf pendant le tutoriel. */
+    fun ecranDePocketgeist(s0: AccessibilityService): Boolean = !Tutoriel.enCours &&
+        try { s0.rootInActiveWindow?.packageName?.toString() == s0.packageName } catch (_: Exception) { false }
+    fun reglagesAutorises(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("reglages_ia", false) || "reglages_ia" in permis
+    fun setReglagesAutorises(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("reglages_ia", v).apply()
+
+    private val PAQUETS_REGLAGES = setOf(
+        "com.android.settings", "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+        "com.coloros.safecenter", "com.oplus.safecenter", "com.miui.securitycenter", "com.miui.securitycore",
+        "com.samsung.android.lool", "com.samsung.android.sm.devicesecurity", "com.huawei.systemmanager",
+        "com.oneplus.security", "com.vivo.permissionmanager", "com.iqoo.secure",
+    )
+    @Volatile var reglagesPocketgeistOuverts = false
+
+    /** Vrai si l'écran au premier plan est un écran de réglages que l'IA ne doit pas modifier sans autorisation. */
+    // ---- Protections (Réglages → Protections) : chacune est un réglage, protégé par défaut ----
+    fun installAutorise(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("install_ia", false) || "install_ia" in permis
+    fun setInstallAutorise(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("install_ia", v).apply()
+    fun motsDePasseAutorises(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("mdp_ia", false) || "mdp_ia" in permis
+    fun setMotsDePasseAutorises(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("mdp_ia", v).apply()
+    private val PAQUETS_INSTALLATION = setOf("com.android.packageinstaller", "com.google.android.packageinstaller",
+        "com.miui.packageinstaller", "com.oplus.appdetail", "com.coloros.packageinstaller")
+
+    /** Écran d'installation ou de désinstallation d'une appli (installateur d'Android, Play Protect) au premier plan. */
+    fun ecranInstallation(service: AccessibilityService?): Boolean {
+        val paquet = service?.rootInActiveWindow?.packageName?.toString() ?: return false
+        return paquet in PAQUETS_INSTALLATION
+    }
+
+    // ---- Applis permises à l'IA (comme les listes de Tailscale) ----
+    // « sauf » (par défaut) : toutes les applis sauf celles de la liste ; « seulement » : seulement celles de la liste.
+    // Dans une appli interdite, l'IA ne peut ni agir ni lire l'écran (seulement en sortir) ; elle ne peut pas l'ouvrir.
+    fun modeApplis(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("applis_mode", "sauf") ?: "sauf"
+    fun setModeApplis(c: Context, v: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("applis_mode", v).apply()
+    fun listeApplis(c: Context): Set<String> = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("applis_liste", emptySet()) ?: emptySet()
+    fun setListeApplis(c: Context, v: Set<String>) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet("applis_liste", HashSet(v)).apply()
+
+    /** Les applis où aucune demande d'accord n'apparaît (autre liste que celle des applis interdites à l'IA). */
+    fun listeCalmes(c: Context): Set<String> = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("applis_calmes", emptySet()) ?: emptySet()
+    fun setListeCalmes(c: Context, v: Set<String>) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet("applis_calmes", HashSet(v)).apply()
+    private fun appliCalme(c: Context): Boolean {
+        val liste = listeCalmes(c)
+        if (liste.isEmpty()) return false
+        val paquet = try { com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance()?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        return paquet != null && paquet in liste
+    }
+
+    private fun paquetsToujoursPermis(c: Context): Set<String> {
+        val accueil = try {
+            c.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)
+                ?.activityInfo?.packageName
+        } catch (_: Exception) { null }
+        return setOfNotNull(c.packageName, accueil, "com.android.systemui")
+    }
+
+    fun paquetInterdit(c: Context, paquet: String?): Boolean {
+        if (paquet.isNullOrBlank() || paquet in paquetsToujoursPermis(c) || "appli:$paquet" in permis) return false
+        val liste = listeApplis(c)
+        return if (modeApplis(c) == "seulement") paquet !in liste else paquet in liste
+    }
+
+    /** L'appli au premier plan est interdite à l'IA. */
+    fun appliInterdite(service: AccessibilityService?): Boolean {
+        val s0 = service ?: return false
+        val paquet = try { s0.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        return paquetInterdit(s0, paquet)
+    }
+
+    // ---- Une méthode désactivée : l'IA propose de l'activer, la personne répond dans la bulle (✓ séance, ✓✓ toujours, ✕) ----
+    private val permis = java.util.concurrent.ConcurrentHashMap.newKeySet<String>() // autorisés pour cette séance seulement
+    private val DROITS = mapOf("mdp_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_mdp, "connexion_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_connexion,
+        "reglages_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_reglages, "install_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_install,
+        Fichiers.LISTER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_lister, Fichiers.COPIER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_copier,
+        "presse_papiers_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_presse_papiers, "arret_applis_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_arret_applis)
+    /** Un droit éteint par défaut, accordé pour la séance (bulle) ou pour toujours (bulle ou réglages). */
+    fun droitAccorde(c: Context, cle: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(cle, false) || cle in permis
+    fun setDroit(c: Context, cle: String, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(cle, v).apply()
+    fun permisSeance(cle: String) = cle in permis
+    @Volatile private var droit: String? = null
+    @Volatile private var droitRaison = ""
+    @Volatile private var droitReponse: String? = null
+
+    fun demanderDroit(c: Context, cle: String, raison: String): String {
+        if (!accordDonne || !seanceOuverte) return "sans_seance" // pas de demande de droit avant le premier ✓ de la personne
+        val appli = cle.takeIf { it.startsWith("appli:") }?.removePrefix("appli:")
+        if (appli == null && cle !in DROITS) return "inconnu"
+        if (appli != null && !paquetInterdit(c, appli)) return "deja"
+        if (appli == null && (c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(cle, false) || cle in permis)) return "deja"
+        Journal.note("droit_demande", "reglage" to cle, "raison" to raison)
+        droitRaison = raison.trim().replace('\n', ' ').take(200); droitReponse = null; droit = cle
+        setFicheVisible(c, true); Sons.aToi(c)
+        principal.post { majBoutonInfos(); actualiserHalo() }
+        return "demande"
+    }
+    private fun nomDroit(c: Context, cle: String): String {
+        if (!cle.startsWith("appli:")) return c.getString(DROITS[cle] ?: com.backpackoder.pocketgeist.R.string.pg_droit_mdp)
+        val paquet = cle.removePrefix("appli:")
+        val nom = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(paquet, 0)).toString() } catch (_: Exception) { paquet }
+        return c.getString(com.backpackoder.pocketgeist.R.string.pg_droit_appli, nom)
+    }
+    fun etatDroit(): String? { presenceIA(); return droitReponse }
+    private fun repondreDroit(c: Context, reponse: String) {
+        val cle = droit ?: return
+        if (reponse == "toujours") {
+            if (cle.startsWith("appli:")) {
+                val paquet = cle.removePrefix("appli:")
+                setListeApplis(c, if (modeApplis(c) == "seulement") listeApplis(c) + paquet else listeApplis(c) - paquet)
+            } else c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(cle, true).apply()
+        }
+        if (reponse == "seance") permis.add(cle)
+        Journal.note("droit_reponse", "reglage" to cle, "reponse" to reponse)
+        droitReponse = reponse; droit = null
+    }
+
+    // ---- Se connecter à un compte (05/11/2026) : sur une page de connexion, appuyer sur
+    // « Se connecter » est protégé par défaut ; l'IA demande à la personne de le faire elle-même ----
+    fun connexionAutorisee(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("connexion_ia", false) || "connexion_ia" in permis
+    fun setConnexionAutorisee(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("connexion_ia", v).apply()
+    private val MOTS_CONNEXION = Regex("^(se connecter|connexion|s'identifier|me connecter|valider|continuer|suivant|" +
+        "log ?in|sign ?in|login|continue|next|submit|iniciar sesi[oó]n|entrar|acceder|continuar|siguiente)$", RegexOption.IGNORE_CASE)
+
+    /** L'écran contient un champ de mot de passe (page de connexion). */
+    fun pageDeConnexion(service: AccessibilityService?): Boolean = try {
+        fun cherche(n: android.view.accessibility.AccessibilityNodeInfo?, prof: Int): Boolean {
+            if (n == null || prof > 40) return false
+            if (n.isPassword) return true
+            for (i in 0 until n.childCount) if (cherche(n.getChild(i), prof + 1)) return true
+            return false
+        }
+        cherche(service?.rootInActiveWindow, 0)
+    } catch (_: Exception) { false }
+
+    /** Texte de l'élément cliquable sous (x, y), ou null. */
+    fun texteSousPoint(service: AccessibilityService?, x: Int, y: Int): String? = try {
+        var meilleur: String? = null
+        fun parcours(n: android.view.accessibility.AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            val r = android.graphics.Rect(); n.getBoundsInScreen(r)
+            if (!r.contains(x, y)) return
+            val t = (n.text ?: n.contentDescription)?.toString()?.trim()
+            if (!t.isNullOrEmpty()) meilleur = t
+            for (i in 0 until n.childCount) parcours(n.getChild(i), prof + 1)
+        }
+        parcours(service?.rootInActiveWindow, 0); meilleur
+    } catch (_: Exception) { null }
+
+    /** Le geste demandé appuierait sur « Se connecter » (ou équivalent) d'une page de connexion. */
+    fun gesteDeConnexion(service: AccessibilityService?, action: String, p: org.json.JSONObject): String? {
+        // Entrée sur une page de connexion : c'est valider, comme le bouton
+        if (action == "keyboard/key" || action == "key")
+            return if (p.optInt("key_code", 0) == 66 && pageDeConnexion(service)) "Se connecter" else null
+        val texte = when (action) {
+            "click" -> service?.let { s -> // le vrai élément visé : un texte partiel ou un identifiant le désignent aussi
+                ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
+                    ?.let { (it.text ?: it.contentDescription)?.toString() } } ?: p.optString("text")
+            "tap" -> texteSousPoint(service, p.optInt("x", -1), p.optInt("y", -1))
+            else -> null
+        }?.trim()?.trimEnd('.', '…', ' ') ?: return null
+        if (!MOTS_CONNEXION.matches(texte) || !pageDeConnexion(service)) return null
+        return texte
+    }
+
+    /** L'appli qu'ouvrirait une intention sans nom de paquet (adresse, action), ou null. */
+    fun appliDeLIntention(c: Context, p: org.json.JSONObject): String? = try {
+        val i = android.content.Intent(p.optString("action").ifBlank { android.content.Intent.ACTION_VIEW })
+        (p.optString("data").ifBlank { p.optString("uri").ifBlank { p.optString("url") } }).takeIf { it.isNotBlank() }?.let { i.data = android.net.Uri.parse(it) }
+        c.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName
+    } catch (_: Exception) { null }
+
+    /** Le champ où l'IA écrirait est un champ de mot de passe. */
+    fun champMotDePasse(service: AccessibilityService?): Boolean = try {
+        service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
+    } catch (_: Exception) { false }
+
+    fun ecranDeReglagesProtege(service: AccessibilityService?): Boolean {
+        if (reglagesPocketgeistOuverts) return true
+        val paquet = service?.rootInActiveWindow?.packageName?.toString() ?: return false
+        return paquet in PAQUETS_REGLAGES
+    }
+
+    /** Demandes techniques (version, réglages, code du connecteur) : elles n'ouvrent pas de séance. */
+    private val TECHNIQUES = setOf("packages", "session/a_toi", "reglages/distant", "ping", "session/annonce", "session/end", "version", "reglages/websocket", "reglages/connecteur",
+        "connecteur/code", "connecteur/demander", "connecteur/resultat", "session/etat", "session/messages", "session/start", "journal", "session/autoriser", "session/droit_etat", "session/question_etat", "session/question_retirer") // session/question passe par l'accord (première demande possible)
+
+    /** Réponses aux demandes de connexion d'un connecteur auto-hébergé (identifiant → accepté ou refusé). */
+    val approbationsLocales = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    fun demandeTechnique(chemin: String) = chemin.substringBefore('?').removePrefix("/action/").removePrefix("action.").removePrefix("/") in TECHNIQUES
+
+    /** Une demande authentifiée vient d'arriver (lecture ou action) : on allume le halo. */
+    fun signalerDemande() {
+        // après « Arrêter », les demandes de l'IA (refusées) ne rallument ni le halo ni la bulle : c'est coupé
+        if (enPause() && raisonPause == "arret") return
+        derniereDemande = SystemClock.elapsedRealtime()
+        if (!seanceOuverte && !tacheEnCours && !enPause()) ouvrirSeance() // une IA commence à piloter
+        principal.post { actualiserHalo() }
+    }
+
+    /** L'IA vient d'agir (geste, saisie, ouverture d'appli) : les événements qui suivent viennent d'elle. */
+    /** L'IA s'est servie de l'écran pendant cette séance (geste, ou lecture de l'écran). Tant que non (outils sans écran :
+     *  fichiers…), je peux utiliser mon téléphone : pas de pause au toucher, pas de halo (décidé le 15/11/2026). */
+    @Volatile var ecranUtilise = false
+    @Volatile private var derniereActionEcran = 0L
+    /** L'IA tient l'écran : elle s'en est servie il y a moins de 5 s (elle enchaîne souvent geste, lecture, geste). */
+    fun ecranPris() = Regles.ecranPris(ecranUtilise, derniereActionEcran, SystemClock.elapsedRealtime())
+    fun signalerEcranLu() {
+        val etait = ecranPris(); ecranUtilise = true; derniereActionEcran = SystemClock.elapsedRealtime()
+        relire = false
+        if (!etait) principal.post { actualiserHalo() }
+    }
+    /** Un outil sans écran (fichiers…) : l'écran m'est rendu tout de suite. */
+    fun signalerSansEcran() { if (derniereActionEcran != 0L) { derniereActionEcran = 0L; principal.post { actualiserHalo(); majFiche() } } }
+    /** L'IA veut l'écran alors que je m'en sers (geste il y a moins de 4 s) : elle me redemande la main (▶). */
+    fun redemanderEcran(): String? {
+        val dernierGeste = synchronized(gestes) { gestes.lastOrNull()?.second }
+        if (!Regles.redemanderEcran(ecranPris(), seanceOuverte, enPause(), dernierGeste, SystemClock.elapsedRealtime(), maxOf(accordA, repriseA))) return null
+        pauseJusqua = Long.MAX_VALUE; raisonPause = "ecran"; repliParBouton = false
+        Journal.note("pause", "raison" to "ecran")
+        contexteService?.let { Sons.aToi(it) }
+        principal.post { actualiserHalo(); majFiche() }
+        return "PAUSE: la personne se sert de son écran : la bulle lui redemande la main ; tes outils attendent son ▶ (ne pas réessayer en boucle)"
+    }
+    fun signalerActionIA() {
+        signalerEcranLu()
+        derniereActionIA = SystemClock.elapsedRealtime()
+        signalerDemande()
+    }
+
+    fun arreterTout(raison: String) {
+        Journal.note("arret", "raison" to raison)
+        if (distant) { contexteService?.let { Distant.repondre(it, "arret") }; distant = false }
+        pauseJusqua = SystemClock.elapsedRealtime() + PAUSE_ARRET_MS
+        raisonPause = raison
+        apresArret = true
+        AgentIA.arreter()
+        surArret?.invoke()
+        fermerSeance()
+        principal.post { actualiserHalo() }
+    }
+
+    /** Reprise après une pause où la personne a pu tout changer : l'IA relit l'écran avant son prochain geste (26/11/2026). */
+    @Volatile var relire = false
+
+    fun reprendre() {
+        Journal.note("reprise", "apres" to raisonPause)
+        if (raisonPause in setOf("utilisateur", "ecran", "manuelle", "a_toi")) relire = true
+        if (distant) contexteService?.let { Distant.repondre(it, "reprendre") }
+        repriseA = SystemClock.elapsedRealtime()
+        pauseJusqua = 0; raisonPause = null; principal.post { actualiserHalo() }
+    }
+
+    /** Pause demandée par l'utilisateur (bulle) : l'IA attend jusqu'à « Reprendre », sans abandonner la tâche. */
+    /** Une pause faite sur un autre appareil (le PC) pendant une tâche dans le cloud : affichée ici aussi. */
+    @Volatile private var pauseVenueDAilleurs = false
+    fun pauseDistante(enPause: Boolean) {
+        if (enPause && !enPause()) {
+            pauseVenueDAilleurs = true; pauseJusqua = Long.MAX_VALUE; raisonPause = "manuelle"; principal.post { actualiserHalo() }
+        } else if (!enPause && pauseVenueDAilleurs && raisonPause == "manuelle") {
+            // seulement une pause venue d'ailleurs : la mienne attend que le cloud l'ait reçue
+            pauseVenueDAilleurs = false; pauseJusqua = 0L; raisonPause = null; principal.post { actualiserHalo() }
+        }
+    }
+
+    fun mettreEnPause() { if (distant) contexteService?.let { Distant.repondre(it, "pause") }; Journal.note("pause", "raison" to "manuelle"); pauseJusqua = Long.MAX_VALUE; raisonPause = "manuelle"; principal.post { actualiserHalo() } }
+
+    /** En pause jusqu'à ce que l'utilisateur appuie sur Reprendre (bouton, geste sur l'écran, ou message qu'il écrit). */
+
+
+    fun pauseReprenable() = enPause() && raisonPause in setOf("manuelle", "utilisateur", "a_toi", "ecran", "question")
+
+    private fun pilotageActif(): Boolean =
+        tacheEnCours || seanceOuverte || SystemClock.elapsedRealtime() - derniereDemande < HALO_DUREE_MS
+
+    // ---- Séance de pilotage (IA branchée par MCP ou relais) ------------------------------------------------------
+    // Une séance a un début et une fin nets : le halo reste allumé de bout en bout (même quand l'IA réfléchit entre
+    // deux gestes), notification « en cours » avec Arrêter, puis à la fin une animation de fin et « terminé ».
+    // Début : POST /session/start (ou la première demande) ; fin : POST /session/end, Arrêter, ou 3 min sans demande.
+
+    /** L'IA est toujours là (elle vérifie par exemple si la personne a appuyé sur ▶) : la séance ne s'éteint pas. */
+    fun presenceIA() { if (seanceOuverte) derniereDemande = SystemClock.elapsedRealtime() }
+    @Volatile private var derniereEstConsigne = false
+    private const val NOTIF_SEANCE = 4243
+    @Volatile var seanceOuverte = false
+        private set
+    /** Nom de l'IA qui pilote (Claude, ChatGPT…) ; null = inconnu (« une IA »). */
+    @Volatile var nomIA: String? = null
+
+    fun sujetIA(c: Context) = nomIA ?: c.getString(com.backpackoder.pocketgeist.R.string.pg_ia_sujet)
+    fun complementIA(c: Context) = nomIA ?: c.getString(com.backpackoder.pocketgeist.R.string.pg_ia_complement)
+
+    /** Nom lisible à partir de l'identité donnée par l'IA en se connectant (MCP clientInfo, fournisseur…). */
+    fun nommer(brut: String?): String? {
+        val b = brut?.lowercase() ?: return null
+        return when {
+            "claude" in b || "anthropic" in b -> "Claude"
+            "chatgpt" in b || "openai" in b -> "ChatGPT"
+            "codex" in b -> "Codex"
+            "gemini" in b -> "Gemini"
+            "mistral" in b || "le chat" in b -> "Le Chat"
+            "copilot" in b -> "Copilot"
+            else -> null
+        }
+    }
+    private var contexteService: Context? = null
+
+    fun ouvrirSeance() {
+        if (seanceOuverte) return
+        seanceOuverte = true
+        ecranUtilise = false
+        derniereDemande = SystemClock.elapsedRealtime()
+        // chaque nouvelle séance repart du texte simple ; la boîte reste ouverte seulement pour la séance où on l'a ouverte
+        contexteService?.let { setFicheDetaillee(it, false) }
+        if (!accordDonne || modeAccordRien()) contexteService?.let { setFicheVisible(it, true); principal.post { majBoutonInfos() } }
+        // la raison de la demande reste en tête de l'historique (sinon elle disparaît dès qu'on accepte : 05/11/2026)
+        val raison = raisonAccord.trimEnd('.', ' ')
+        if (raison.isNotBlank()) contexteService?.let { c -> // même si la personne a mis longtemps à répondre
+            val ligne = c.getString(com.backpackoder.pocketgeist.R.string.pg_historique_demande, raison)
+            synchronized(annonces) {
+                annonces.remove(raisonAccord); annonces.remove(raison)
+                if (annonces.firstOrNull() != ligne) { annonces.addFirst(ligne); totalAnnonces++ }
+                ligneDemande = ligne
+            }
+            raisonOuverte = raison
+        }
+        contexteService?.let { Sons.debut(it) }
+        if (!tacheEnCours) notifierSeance(false)
+        principal.post { actualiserHalo() }
+    }
+
+    /** Pourquoi la séance s'est terminée (notification de fin) : « fini », « arret » (■) ou « expire » (sans nouvelles). */
+    @Volatile private var finDeSeance = "fini"
+
+    fun fermerSeance(expiree: Boolean = false) {
+        finDeSeance = if (raisonPause == "arret") "arret" else if (expiree) "expire" else "fini"
+        if (seanceOuverte) Journal.note("fin_seance")
+        relire = false; pausePourEcrire = false // une nouvelle séance repart de zéro
+        ecranUtilise = false
+        accordDonne = false
+        sessionPilote = null
+        // une pause « je touche » ou « À toi » ne survit pas à la séance (sinon halo orange et ▶ sans fin ; audit)
+        if (raisonPause != "arret") { pauseJusqua = 0L; raisonPause = null }
+        texteAToi = ""; cibleAToi = null
+        if (questionEtat == "attente") { questionEtat = "retiree"; Journal.note("question_retiree") }
+        echanges.clear()
+        permis.clear(); droit = null // une autorisation « pour cette séance » s'arrête avec elle
+        raisonAccord = "" // la prochaine demande ne reprend pas la raison de celle-ci
+        if (!seanceOuverte) return
+        seanceOuverte = false
+        derniereDemande = 0L // pas de délai : l'animation de fin part tout de suite
+        contexteService?.let { Sons.fin(it) }
+        if (!tacheEnCours) notifierSeance(true)
+        principal.post { actualiserHalo() }
+    }
+
+    /** session/end : seulement l'IA qui pilote ferme sa séance (une autre ne la coupe pas). */
+    fun fermerSeanceDe(session: String) {
+        val pilote = sessionPilote
+        if (session.isNotBlank() && pilote != null && idExterne(session) != pilote) return
+        fermerSeance()
+    }
+
+    /** Code à 6 chiffres demandé par la page de connexion du connecteur (appli Claude), valable 2 minutes. */
+    fun notifierCodeConnecteur(c: Context, code: String) {
+        val nm = c.getSystemService(android.app.NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(android.app.NotificationChannel("pg_connecteur",
+            c.getString(com.backpackoder.pocketgeist.R.string.pg_connecteur_canal), android.app.NotificationManager.IMPORTANCE_HIGH))
+        val joli = code.substring(0, 3) + " " + code.substring(3)
+        val n = androidx.core.app.NotificationCompat.Builder(c, "pg_connecteur")
+            .setSmallIcon(com.backpackoder.pocketgeist.R.drawable.ic_pocketgeist_monochrome)
+            .setContentTitle(c.getString(com.backpackoder.pocketgeist.R.string.pg_connecteur_titre, joli))
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(c.getString(com.backpackoder.pocketgeist.R.string.pg_connecteur_texte)))
+            .setContentText(c.getString(com.backpackoder.pocketgeist.R.string.pg_connecteur_texte))
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true).setTimeoutAfter(120_000)
+            .build()
+        try { nm.notify(4244, n) } catch (_: SecurityException) { }
+    }
+
+    private fun notifierSeance(fini: Boolean) {
+        val c = contexteService ?: return
+        val nm = c.getSystemService(android.app.NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(android.app.NotificationChannel("pg_agent", c.getString(com.backpackoder.pocketgeist.R.string.pg_agent_titre),
+            android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val arret = android.app.PendingIntent.getBroadcast(c, 1, android.content.Intent(c, ArretAgentReceiver::class.java)
+            .setAction(AgentIA.ACTION_ARRETER), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = androidx.core.app.NotificationCompat.Builder(c, "pg_agent")
+            .setSmallIcon(com.backpackoder.pocketgeist.R.drawable.ic_pocketgeist_monochrome)
+            .setContentTitle(if (fini) c.getString(com.backpackoder.pocketgeist.R.string.pg_seance_finie)
+                else c.getString(if (distant) com.backpackoder.pocketgeist.R.string.pg_agent_titre_cloud else com.backpackoder.pocketgeist.R.string.pg_agent_titre_en_cours, sujetIA(c)))
+            .setContentText(when {
+                !fini -> c.getString(if (distant) com.backpackoder.pocketgeist.R.string.pg_seance_detail_cloud else com.backpackoder.pocketgeist.R.string.pg_seance_detail)
+                finDeSeance == "arret" -> c.getString(com.backpackoder.pocketgeist.R.string.pg_seance_arretee_detail, complementIA(c))
+                finDeSeance == "expire" -> c.getString(com.backpackoder.pocketgeist.R.string.pg_seance_expiree_detail, sujetIA(c))
+                else -> c.getString(com.backpackoder.pocketgeist.R.string.pg_seance_finie_detail, sujetIA(c))
+            })
+            .setOngoing(!fini).setAutoCancel(fini).setOnlyAlertOnce(!fini)
+            .apply { if (!fini) addAction(0, c.getString(com.backpackoder.pocketgeist.R.string.pg_agent_arreter), arret) else setTimeoutAfter(60_000) }
+            .build()
+        try { nm.notify(NOTIF_SEANCE, n) } catch (_: SecurityException) { }
+    }
+
+    /** Appelé pour chaque événement d'accessibilité : repère un geste de l'utilisateur pendant le pilotage. */
+    /**
+     * Fenêtres du système ouvertes sans que ce soit l'IA : volet des notifications, panneau du son, menu d'alimentation,
+     * applis récentes, accueil. Les barres du système et le bouton d'alimentation n'arrivent pas au capteur de toucher :
+     * c'est leur fenêtre qui les trahit. Une notification qui s'affiche seule (en haut de l'écran) ne compte pas.
+     */
+    @Volatile private var derniereNotification = 0L
+    fun surEvenement(service: AccessibilityService, event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) { derniereNotification = SystemClock.elapsedRealtime(); return }
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val paquet = event.packageName?.toString() ?: return
+        val accueil = try {
+            service.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        } catch (_: Exception) { null }
+        val systeme = paquet == "com.android.systemui" || paquet == "android"
+        if (systeme && SystemClock.elapsedRealtime() - derniereNotification < 2_500) return // une notification qui s'affiche
+        val classe = event.className?.toString() ?: ""
+        val type = when {
+            classe.contains("recent", ignoreCase = true) -> "recentes"
+            paquet == accueil -> "accueil"
+            paquet == "com.android.systemui" -> if (SystemClock.elapsedRealtime() - derniereToucheVolume < 3_000) "volume" else "volet"
+            else -> "systeme"
+        }
+        if (paquet == accueil || systeme) gesteUtilisateur(service, type)
+    }
+
+    /** Tout geste de l'utilisateur (toucher, bouton, écran éteint ou rallumé, accueil…) : pause si c'est le réglage. */
+    fun gesteUtilisateur(service: AccessibilityService, type: String = "toucher") {
+        if (distant) return // l'IA travaille ailleurs : je suis libre sur mon téléphone
+        val quand = SystemClock.elapsedRealtime()
+        if (quand - derniereActionIA < MARGE_GESTE_IA_MS) return // l'IA vient d'agir : c'est elle
+        if (type == "volume") derniereToucheVolume = quand
+        synchronized(gestes) { gestes.addLast(type to quand); while (gestes.size > 20) gestes.removeFirst() }
+        if (droit != null) return // la personne vient répondre dans la bulle : pas une pause
+        if (!Regles.gesteMetEnPause(distant, ecranPris())) return // l'IA travaille sans mon écran (fichiers, réflexion) : je peux me servir du téléphone
+        if (quand - repriseA < 300) return
+        principal.post {
+            if (!pilotageActif() || !pauseSiUtilisateur(service) || enPause()) return@post
+            pauseJusqua = Long.MAX_VALUE
+            raisonPause = "utilisateur"
+            repliParBouton = false
+            Journal.note("pause", "raison" to "utilisateur", "geste" to type)
+            actualiserHalo()
+        }
+    }
+
+    /** Écran éteint, rallumé ou déverrouillé (bouton d'alimentation) : l'utilisateur agit. */
+    private var recepteurEcran: android.content.BroadcastReceiver? = null
+    private fun ecouterEcran(service: AccessibilityService) {
+        if (recepteurEcran != null) return
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: android.content.Intent?) {
+                // l'extinction automatique (mise en veille) n'est pas un geste de la personne (audit du 05/11/2026)
+                if (i?.action != android.content.Intent.ACTION_SCREEN_OFF) gesteUtilisateur(service, "ecran")
+                principal.postDelayed({ suivreVerrou() }, 300)
+            }
+        }
+        val filtre = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
+        }
+        try { service.registerReceiver(r, filtre); recepteurEcran = r } catch (_: Exception) { }
+    }
+
+    // ---- Capteur de toucher -------------------------------------------------------------------------------------
+    // Une fenêtre invisible d'un pixel avec FLAG_WATCH_OUTSIDE_TOUCH : Android la prévient de chaque doigt posé sur
+    // l'écran, n'importe où (ACTION_OUTSIDE). On ignore les gestes de l'IA et les appuis sur la bulle (fantôme, boutons,
+    // texte) ; tout le reste, y compris dans l'appli Pocketgeist, = l'utilisateur reprend la main (si c'est le réglage choisi).
+    private var capteur: View? = null
+    @Volatile var toucheBulle = 0L
+    @Volatile private var repriseA = 0L
+
+    private fun creerCapteur(service: AccessibilityService) {
+        if (capteur != null) return
+        val v = View(service)
+        val params = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = 0; y = 0 }
+        v.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) toucheEcran(service)
+            false
+        }
+        try { (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(v, params); capteur = v } catch (_: Exception) { }
+    }
+
+    private fun toucheEcran(service: AccessibilityService) {
+        val quand = SystemClock.elapsedRealtime()
+        if (quand - derniereActionIA < MARGE_GESTE_IA_MS) return // un geste de l'IA
+        if (droit != null) return
+        if (quand - repriseA < 300) return // le doigt qui vient d'appuyer sur ▶
+        // un appui sur la bulle arrive juste après : on attend un instant avant de décider
+        principal.postDelayed({
+            if (SystemClock.elapsedRealtime() - toucheBulle < 350) return@postDelayed
+            gesteUtilisateur(service, "toucher") // l'utilisateur reprend la main : vraie pause, jusqu'à ce qu'il appuie sur ▶
+        }, 150)
+    }
+
+    // ---- Halo -------------------------------------------------------------------------------------------------
+
+    fun attacher(service: AccessibilityService) {
+        contexteService = service.applicationContext
+        Connecteur.demarrer(service) // connecteur de l'appli Claude, s'il est activé
+        principal.post {
+            if (halo != null) return@post
+            val vue = VueHalo(service)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            )
+            try {
+                (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(vue, params)
+                vue.visibility = View.GONE
+                halo = vue
+            } catch (_: Exception) { }
+            creerBulle(service)
+            creerCapteur(service)
+            ecouterEcran(service)
+        }
+    }
+
+    /**
+     * Bulle flottante : l'icône de Pocketgeist (le fantôme) dans un rond. Un appui fait sortir les boutons en éventail
+     * autour d'elle (vers le centre de l'écran) et la rapetisse un peu ; un nouvel appui les fait rentrer.
+     * Boutons : Arrêter, Pause/Reprendre, et Annuler ce qui a été fait (une fois la tâche finie). On la déplace en la
+     * faisant glisser (position retenue). L'IA ne peut pas l'actionner : voir masquerSiSous().
+     */
+    private const val TAILLE_FANTOME = 64
+    private const val ZONE_OUVERTE = 170
+    private const val RAYON = 52
+
+    private var menu: android.widget.FrameLayout? = null
+    private var boutonInfos: android.widget.ImageView? = null
+    private var boutonMode: android.widget.ImageView? = null
+    private var boutonSon: android.widget.ImageView? = null
+    private var boutonVoir: android.widget.ImageView? = null
+    private var boutonEchanges: android.widget.ImageView? = null // toujours là pendant une séance : écrire à l'IA
+    private var boutonAppareil: android.widget.ImageView? = null
+    /** L'IA travaille sur le navigateur distant : l'œil respire d'une lueur jaune (15/11/2026). */
+    private var lueurOeil: android.animation.ValueAnimator? = null
+    private var nuage: android.widget.TextView? = null
+    /** ☁ jaune sur le fantôme : l'IA travaille sur le navigateur distant (visible même bulle repliée). */
+    private fun majNuage() {
+        val n = nuage ?: return
+        val v = distant && Distant.occupe
+        if ((n.visibility == View.VISIBLE) != v) n.visibility = if (v) View.VISIBLE else View.GONE
+    }
+    private fun majLueurOeil() {
+        majNuage()
+        val b = boutonVoir ?: return
+        val fond = b.background as? android.graphics.drawable.GradientDrawable ?: return
+        val d = b.resources.displayMetrics.density
+        val allumer = distant && Distant.occupe && !Distant.enPause
+        if (allumer && lueurOeil == null) {
+            lueurOeil = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1_400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+                addUpdateListener { va ->
+                    val v = va.animatedValue as Float
+                    fond.setStroke(((2 + 2.5f * v) * d).toInt(), android.graphics.Color.argb((110 + 145 * v).toInt(), 255, 196, 64))
+                    b.elevation = (6 + 6 * v) * d
+                }
+                start()
+            }
+        } else if (!allumer && lueurOeil != null) {
+            lueurOeil?.cancel(); lueurOeil = null
+            fond.setStroke((2 * d).toInt(), 0xFFFFFFFF.toInt()); b.elevation = 6 * d
+        }
+    }
+    /** L'œil, ou l'œil barré quand je regarde déjà l'autre appareil : il me ramène sur le mien. */
+    fun vueChangee() {
+        principal.post {
+            val b = boutonVoir ?: return@post
+            val ouverte = com.backpackoder.pocketgeist.ui.VoirActivity.ouverte
+            b.setImageResource(if (ouverte) com.backpackoder.pocketgeist.R.drawable.ic_pg_voir_fermer else com.backpackoder.pocketgeist.R.drawable.ic_pg_voir)
+            b.contentDescription = b.context.getString(if (ouverte) com.backpackoder.pocketgeist.R.string.pg_voir_fermer else com.backpackoder.pocketgeist.R.string.pg_voir_ecran)
+        }
+    }
+    private fun majBoutonAppareil() {
+        val b = boutonAppareil ?: return
+        b.setImageResource(if (distant) com.backpackoder.pocketgeist.R.drawable.ic_pg_telephone else com.backpackoder.pocketgeist.R.drawable.ic_pg_nas)
+        b.contentDescription = b.context.getString(if (distant) com.backpackoder.pocketgeist.R.string.pg_appareil_telephone else com.backpackoder.pocketgeist.R.string.pg_appareil_nas)
+    }
+    private fun majBoutonSon() {
+        val b = boutonSon ?: return
+        val actifs = Sons.actifs(b.context)
+        b.setImageResource(if (actifs) com.backpackoder.pocketgeist.R.drawable.ic_pg_son else com.backpackoder.pocketgeist.R.drawable.ic_pg_son_coupe)
+        b.contentDescription = b.context.getString(if (actifs) com.backpackoder.pocketgeist.R.string.pg_son_couper else com.backpackoder.pocketgeist.R.string.pg_son_remettre)
+    }
+
+    /**
+     * Textes non lus : quand le texte est caché, une pastille rouge sur 💬 (au moins 1, pour donner envie de le
+     * rouvrir ; puis le nombre de nouveaux textes). Boutons repliés : la pastille est sur la bulle.
+     */
+    private fun majPastilles() {
+        val c = contexteService ?: return
+        val cache = !ficheVisible(c) || rangee // bulle rangée : le nombre de messages reste visible sur le fantôme
+        if (!cache) nonLus = 0
+        val n = if (rangee) nonLus else if (cache) maxOf(1, nonLus) else 0
+        val txt = if (n > 9) "9+" else n.toString()
+        pastilleNonLus?.let { it.text = txt; it.visibility = if (n > 0) View.VISIBLE else View.GONE }
+    }
+
+    /** Pastille dessinée dans le coin du bouton 💬. */
+    private class Pastille(private val texte: String, private val d: Float) : android.graphics.drawable.Drawable() {
+        private val fond = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE5484D.toInt() }
+        private val bord = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt(); style = android.graphics.Paint.Style.STROKE; strokeWidth = 1.2f * d
+        }
+        private val ecrit = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt(); textSize = 10 * d; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        override fun draw(cv: android.graphics.Canvas) {
+            val r = 8 * d; val cx = bounds.right - r; val cy = bounds.top + r
+            cv.drawCircle(cx, cy, r, fond); cv.drawCircle(cx, cy, r, bord)
+            cv.drawText(texte, cx, cy - (ecrit.descent() + ecrit.ascent()) / 2, ecrit)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    /** Le bouton de la fiche est violet quand la fiche est dépliée, gris quand elle est repliée. */
+    /** Quelques secondes de texte près de la bulle (nom d'un bouton, mode choisi), même si le texte est caché. */
+    private var vueEtiquette: android.widget.TextView? = null
+    private val cacherEtiquette = Runnable { vueEtiquette?.animate()?.alpha(0f)?.setDuration(250)?.withEndAction { vueEtiquette?.visibility = View.GONE }?.start() }
+    private fun etiquette(service: AccessibilityService, texte: String, ancre: View?, duree: Long = 2_500) {
+        if (texte.isBlank()) return
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val ecran = service.resources.displayMetrics; val d = ecran.density
+        val params = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
+        val v = vueEtiquette ?: android.widget.TextView(service).apply {
+            textSize = 13.5f; setTextColor(0xFFFFFFFF.toInt()); maxWidth = (ecran.widthPixels * 0.8).toInt()
+            setPadding((12 * d).toInt(), (7 * d).toInt(), (12 * d).toInt(), (7 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xF0141120.toInt()); setStroke((1 * d).toInt(), 0xCC7C5CFA.toInt()) }
+            visibility = View.GONE
+            try { wm.addView(this, params); vueEtiquette = this } catch (_: Exception) { return }
+        }
+        v.text = texte
+        v.measure(View.MeasureSpec.makeMeasureSpec(ecran.widthPixels, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(ecran.heightPixels, View.MeasureSpec.AT_MOST))
+        val taille = (TAILLE_FANTOME * d).toInt()
+        val pos = IntArray(2); ancre?.getLocationOnScreen(pos)
+        val cx = if (ancre != null) pos[0] + ancre.width / 2 else fantomeX + taille / 2
+        // au-dessus du bouton ; pour la bulle, au-dessus d'elle et de son texte
+        val hautAncre = if (ancre != null) pos[1] else minOf(fantomeY, rectFiche()?.takeIf { ficheCadre?.visibility == View.VISIBLE }?.top ?: fantomeY)
+        val bas = if (ancre != null) pos[1] + ancre.height else fantomeY + taille
+        val marge = (8 * d).toInt()
+        params.x = (cx - v.measuredWidth / 2).coerceIn(marge, (ecran.widthPixels - v.measuredWidth - marge).coerceAtLeast(marge))
+        params.y = (hautAncre - v.measuredHeight - marge).let { if (it < marge) bas + marge else it }
+        try { wm.updateViewLayout(v, params) } catch (_: Exception) { return }
+        principal.removeCallbacks(cacherEtiquette)
+        v.animate().cancel(); v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(120).start()
+        principal.postDelayed(cacherEtiquette, duree)
+    }
+
+    private fun majBoutonInfos() {
+        val b = boutonInfos ?: return
+        val d = b.resources.displayMetrics.density
+        b.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(if (ficheVisible(b.context)) 0xEE7C5CFA.toInt() else 0xEE3A3F55.toInt())
+            setStroke((2 * d).toInt(), 0xFFFFFFFF.toInt())
+        }
+    }
+    private var menuParams: WindowManager.LayoutParams? = null
+    private var boutonsEnDessous = false
+    private var pastilleNonLus: android.widget.TextView? = null
+    @Volatile private var nonLus = 0
+    private var boutonValider: android.widget.ImageView? = null
+    private var boutonToujours: android.widget.ImageView? = null
+    private var boutonArret: android.widget.ImageView? = null
+    private var boutonReplier: View? = null
+    private var boutonAgrandir: View? = null
+    private var boutonRefuser: android.widget.ImageView? = null
+    private var dernieresPlaces: List<android.graphics.Rect> = emptyList() // boutons ouverts, en pixels d'écran
+
+    // ---- Écrire à l'IA depuis la bulle -----------------------------------------------------------------------------
+    // Le message va à l'assistant de l'appli (pendant sa tâche : lu à l'étape suivante ; sinon : nouvelle demande), ou
+    // à l'IA branchée de l'extérieur (connecteur, MCP) : joint à la prochaine réponse qu'elle reçoit (message_utilisateur).
+
+
+
+    /** Temps depuis la dernière demande de l'IA au téléphone (elle ne lit les messages qu'en venant ici). */
+
+    // ---- Discussion avec l'IA -------------------------------------------------------------------------------------
+    // Une fenêtre en haut de l'écran : le fil des messages (l'IA à gauche, la personne à droite), un champ pour
+    // répondre et « Reprendre le travail ». Tant qu'elle est là (ou réduite par ✕), le pilotage est en pause.
+    // L'IA écrit par POST /discussion/message (outil telephone_parler) et lit l'état par GET /discussion/etat.
+
+
+    /** L'IA propose de reprendre le travail (outil telephone_parler, proposer_reprise=true). */
+
+
+
+
+
+
+
+
+    private fun creerBulle(service: AccessibilityService) {
+        if (bulle != null) return
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val prefs = service.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val densite = service.resources.displayMetrics.density
+        fun dp(v: Int) = (v * densite).toInt()
+        val ecran = service.resources.displayMetrics
+        val taille = dp(TAILLE_FANTOME)
+        fantomeX = prefs.getInt("bulle_x", ecran.widthPixels - taille - dp(8))
+        fantomeY = prefs.getInt("bulle_y", (ecran.heightPixels * 0.4).toInt())
+        val drapeaux = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        val gauche = android.view.Gravity.TOP or android.view.Gravity.START
+
+        // Deux fenêtres : les boutons (dessous, créée d'abord) et le fantôme (dessus). La fenêtre du fantôme garde
+        // toujours sa taille et sa place : il ne peut plus sauter quand on ouvre ou ferme les boutons.
+        val zone = dp(ZONE_OUVERTE)
+        val pMenu = WindowManager.LayoutParams(zone, zone, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            drapeaux or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT)
+            .apply { gravity = gauche }
+        val cadreMenu = android.widget.FrameLayout(service).apply { clipChildren = false; visibility = View.GONE }
+        val params = WindowManager.LayoutParams(taille, taille, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, drapeaux, PixelFormat.TRANSLUCENT)
+            .apply { gravity = gauche; x = fantomeX; y = fantomeY }
+        val cadre = android.widget.FrameLayout(service).apply { visibility = View.GONE }
+
+        // L'icône de l'appli (fond + fantôme) découpée en rond, liseré blanc
+        val icone = android.graphics.drawable.LayerDrawable(arrayOf(
+            androidx.core.content.ContextCompat.getDrawable(service, com.backpackoder.pocketgeist.R.drawable.ic_pocketgeist_background)!!,
+            androidx.core.content.ContextCompat.getDrawable(service, com.backpackoder.pocketgeist.R.drawable.ic_pocketgeist_foreground)!!))
+        val f = android.widget.ImageView(service).apply {
+            setImageDrawable(icone); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFF2A2340.toInt()) }
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true
+            foreground = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0); setStroke(dp(2), 0xCCFFFFFF.toInt())
+            }
+            contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_desc)
+        }
+        cadre.addView(f, android.widget.FrameLayout.LayoutParams(taille, taille))
+        val nl = android.widget.TextView(service).apply {
+            textSize = 10f; gravity = android.view.Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt())
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFFE5484D.toInt()); setStroke(dp(1), 0xFFFFFFFF.toInt()) }
+        }
+        cadre.addView(nl, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), android.view.Gravity.TOP or android.view.Gravity.START))
+        val nu = android.widget.TextView(service).apply {
+            text = "☁"; textSize = 13f; gravity = android.view.Gravity.CENTER; setTextColor(0xFF2A2340.toInt()); visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFFFFC440.toInt()); setStroke(dp(1), 0xFFFFFFFF.toInt()) }
+            elevation = 8 * densite; contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_nuage)
+        }
+        cadre.addView(nu, android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.BOTTOM or android.view.Gravity.END))
+        nuage = nu
+        pastilleNonLus = nl
+
+        fun rond(couleur: Int, image: Int, desc: String) = android.widget.ImageView(service).apply {
+            setImageResource(image); val m = dp(10); setPadding(m, m, m, m)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(couleur); setStroke(dp(2), 0xFFFFFFFF.toInt())
+            }
+            elevation = 6 * densite; contentDescription = desc; alpha = 0f
+        }
+        val arret = rond(0xEEE5484D.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_stop, service.getString(com.backpackoder.pocketgeist.R.string.pg_agent_arreter))
+        val pause = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_pause, service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_pause))
+        val annuler = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_annuler, service.getString(com.backpackoder.pocketgeist.R.string.pg_annuler))
+        val echangesB = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_question, service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_ecrire))
+        echangesB.setOnClickListener { ouvrirEchanges(); fermerBulle(densite, force = true) }
+        boutonEchanges = echangesB
+        // 💬 : petit bouton posé sur la bulle, toujours là : une seule touche montre ou cache le texte (la pastille rouge le recouvre)
+        val infos = android.widget.ImageView(service).apply {
+            setImageResource(com.backpackoder.pocketgeist.R.drawable.ic_pg_infos); val m = dp(5); setPadding(m, m, m, m)
+            contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_titre, complementIA(service))
+            elevation = 7 * densite
+            setOnTouchListener { b, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { toucheBulle = SystemClock.elapsedRealtime(); b.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); b.animate().scaleX(1.25f).scaleY(1.25f).setDuration(90).start() }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> b.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                }
+                false
+            }
+        }
+        cadre.addView(infos, android.widget.FrameLayout.LayoutParams(dp(26), dp(26), android.view.Gravity.TOP or android.view.Gravity.START))
+        nl.elevation = 8 * densite; nl.bringToFront()
+        infos.setOnClickListener {
+            // bulle rangée : le 💬 la fait ressortir et montre les messages
+            if (rangee) { setFicheVisible(service, true); ramener?.invoke(true); majBoutonInfos(); return@setOnClickListener }
+            setFicheVisible(service, !ficheVisible(service)); majBoutonInfos(); majPastilles(); majFiche()
+            if (bulleOuverte) ouvrirBulle(densite) // les boutons se replacent : le texte vient de changer
+        }
+        // quatrième bouton : mode pause (toucher met en pause) ou mode à deux (on touche, l'IA continue) ; violet = à deux
+        val mode = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_mode, service.getString(com.backpackoder.pocketgeist.R.string.pg_mode_bouton))
+        fun couleurMode() { (mode.background as? android.graphics.drawable.GradientDrawable)?.setColor(if (pauseSiUtilisateur(service)) 0xEE3A3F55.toInt() else 0xEE7C5CFA.toInt()) }
+        couleurMode()
+        mode.setOnClickListener {
+            val deux = pauseSiUtilisateur(service)
+            setPauseSiUtilisateur(service, !deux); couleurMode()
+            Journal.note("mode", "mode" to if (deux) "a_deux" else "pause")
+            etiquette(service, service.getString(if (deux) com.backpackoder.pocketgeist.R.string.pg_mode_deux else com.backpackoder.pocketgeist.R.string.pg_mode_pause), null)
+            repliParBouton = true; fermerBulle(densite, force = true)
+        }
+        // le son : même réglage que « Sons du pilotage »
+        val son = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_son, service.getString(com.backpackoder.pocketgeist.R.string.pg_son_couper))
+        son.setOnClickListener {
+            val actifs = !Sons.actifs(service)
+            Sons.setActifs(service, actifs); majBoutonSon()
+            etiquette(service, service.getString(if (actifs) com.backpackoder.pocketgeist.R.string.pg_son_remis else com.backpackoder.pocketgeist.R.string.pg_son_coupe), null)
+            repliParBouton = true; fermerBulle(densite, force = true)
+        }
+        boutonSon = son; majBoutonSon()
+        val voir = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_voir, service.getString(com.backpackoder.pocketgeist.R.string.pg_voir_ecran))
+        voir.setOnClickListener {
+            fermerBulle(densite, force = true)
+            if (com.backpackoder.pocketgeist.ui.VoirActivity.ouverte) com.backpackoder.pocketgeist.ui.VoirActivity.fermer() else ouvrirVue()
+            principal.postDelayed({ vueChangee() }, 400)
+        }
+        boutonVoir = voir
+        val appareil = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_nas, service.getString(com.backpackoder.pocketgeist.R.string.pg_appareil_nas))
+        appareil.setOnClickListener { choisirAutreAppareil() }
+        boutonAppareil = appareil
+        arret.setOnClickListener { arreterTout("arret"); fermerBulle(densite, force = true) }
+        pause.setOnClickListener { if (raisonPause == "question" && enPause()) { ouvrirQuestion(); fermerBulle(densite, force = true) } // question de l'IA : la discussion
+            else if (distant && raisonPause == "a_toi" && !aToiOuvert) { ouvrirVue(); fermerBulle(densite, force = true) } // mon tour : ▶ m'emmène dans l'écran, puis devient ✓ « J'ai fini »
+            else if (pauseReprenable()) { reprendre(); fermerBulle(densite, force = true) } else { mettreEnPause(); repliParBouton = true; fermerBulle(densite, force = true) } }
+        annuler.setOnClickListener { fermerBulle(densite); AgentIA.annuler(service) }
+        val valider = rond(0xEE22A06B.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_valider, service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_autoriser))
+        val refuser = rond(0xEEE5484D.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_effacer, service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_refuser))
+        val toujours = rond(0xEE22A06B.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_toujours, service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_toujours))
+        valider.setOnClickListener {
+            if (droit != null) { repondreDroit(service, "seance"); fermerBulle(densite, force = true) }
+            else if (Distant.relie(service) && webPossible && !distant) { // ✓ puis : cet appareil, ou via l'appli (le navigateur de l'IA)
+                choixAppareil = true; fermerBulle(densite, force = true)
+                principal.postDelayed({ if (demandeAccord && choixAppareil) ouvrirBulle(densite) }, 230)
+            } else accepterAccord()
+        }
+        val ici = rond(0xEE7C5CFA.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_telephone, service.getString(com.backpackoder.pocketgeist.R.string.pg_choix_ici))
+        val appli = rond(0xEE7C5CFA.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_nuage, service.getString(com.backpackoder.pocketgeist.R.string.pg_choix_appli))
+        // la demande vient de ce téléphone (ses outils) ou du navigateur de l'IA (distant)
+        ici.setOnClickListener { if (distant) choisirAutreAppareil() else accepterAccord() }
+        appli.setOnClickListener {
+            if (distant) { accepterAccord(); ouvrirVue() } // la séance est sur le navigateur de l'IA : je l'ouvre
+            else { Distant.preAccord = SystemClock.elapsedRealtime() + 180_000; choisirAutreAppareil() } // l'IA y passe : sa demande sera déjà acceptée
+        }
+        boutonIci = ici; boutonAppli = appli
+        refuser.setOnClickListener { if (droit != null) { repondreDroit(service, "non"); fermerBulle(densite, force = true) } else refuserAccord() }
+        toujours.setOnClickListener { repondreDroit(service, "toujours"); fermerBulle(densite, force = true) }
+        boutonValider = valider; boutonRefuser = refuser; boutonArret = arret; boutonToujours = toujours
+        // une seule liste pour les boutons de la bulle et ceux posés dans son cadre (26/11/2026 : un bouton ajouté à l'une
+        // et pas à l'autre faisait planter l'ouverture de la bulle)
+        val tousLesBoutons = listOf(son, mode, voir, echangesB, appareil, arret, pause, annuler, valider, toujours, refuser, ici, appli)
+        tousLesBoutons.forEach { cadreMenu.addView(it, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), gauche)) }
+        boutonsBulle.clear(); boutonsBulle.addAll(tousLesBoutons)
+        // le nom écrit sous les deux boutons du choix
+        etiquettes.clear()
+        listOf(ici, appli).forEach { bt ->
+            val e = android.widget.TextView(service).apply {
+                text = bt.contentDescription; textSize = 11f; setTextColor(0xFFFFFFFF.toInt()); gravity = android.view.Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(9).toFloat(); setColor(0xE613101E.toInt()) }
+                setPadding(dp(6), dp(1), dp(6), dp(2)); visibility = View.GONE; maxLines = 1
+            }
+            cadreMenu.addView(e, android.widget.FrameLayout.LayoutParams(dp(92), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, gauche))
+            etiquettes[bt] = e
+        }
+        boutonsBulle.forEach { it.setOnTouchListener { b, ev ->
+            // on voit (et on sent) quel bouton est touché
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { Journal.note("bouton", "nom" to b.contentDescription, "pause" to raisonPause); b.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); b.animate().scaleX(1.3f).scaleY(1.3f).setDuration(90).start() }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> b.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) toucheBulle = SystemClock.elapsedRealtime(); false } }
+        // appui long : le nom du bouton
+        boutonsBulle.forEach { it.setOnLongClickListener { b -> etiquette(service, b.contentDescription?.toString().orEmpty(), b, 1_000); true } }
+        // un appui dans le vide autour des boutons referme le menu
+        cadreMenu.setOnClickListener { fermerBulle(densite) }
+        // un appui n'importe où ailleurs sur l'écran les referme aussi (l'appui atteint quand même l'appli dessous),
+        // sauf sur le fantôme lui-même, qui a son propre geste (ouvrir / fermer)
+        cadreMenu.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && bulleOuverte) {
+                val x = ev.rawX.toInt(); val y = ev.rawY.toInt()
+                val surFantome = x in fantomeX..(fantomeX + taille) && y in fantomeY..(fantomeY + taille)
+                if (!surFantome || (x == 0 && y == 0)) principal.post { if (bulleOuverte) fermerBulle(densite) }
+            }
+            false
+        }
+
+        var departX = 0f; var departY = 0f; var origX = 0; var origY = 0; var deplacee = false
+        f.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    toucheBulle = SystemClock.elapsedRealtime()
+                    departX = ev.rawX; departY = ev.rawY; origX = fantomeX; origY = fantomeY; deplacee = false; true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - departX; val dy = ev.rawY - departY
+                    if (!deplacee && (Math.abs(dx) > dp(12) || Math.abs(dy) > dp(12))) {
+                        deplacee = true
+                        rouvrirApresGlisser = bulleOuverte
+                        if (bulleOuverte) { animation?.cancel(); bulleOuverte = false; cadreMenu.visibility = View.GONE; fantome?.scaleX = 1f; fantome?.scaleY = 1f }
+                    }
+                    if (deplacee) {
+                        fantomeX = (origX + dx).toInt().coerceIn(-taille / 2, ecran.widthPixels - taille / 2) // on peut la pousser contre le bord
+                        fantomeY = (origY + dy).toInt().coerceIn(0, ecran.heightPixels - taille)
+                        params.x = fantomeX; params.y = fantomeY
+                        try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+                        if (ficheCadre?.visibility == View.VISIBLE) placerFiche()
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (deplacee && (fantomeX < -taille / 4 || fantomeX > ecran.widthPixels - taille * 3 / 4)) { // toujours rangeable (16/11/2026)
+                        ranger(fantomeX > 0) // poussée contre le bord : elle s'y range
+                    } else if (deplacee) {
+                        fantomeX = fantomeX.coerceIn(0, ecran.widthPixels - taille)
+                        params.x = fantomeX; try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+                        prefs.edit().putInt("bulle_x", fantomeX).putInt("bulle_y", fantomeY).apply(); majFiche()
+                        deplacements++
+                        // en pause, ou s'ils étaient ouverts : les boutons reviennent, replacés autour de la bulle et du texte
+                        if (pauseReprenable() || rouvrirApresGlisser) ouvrirBulle(densite)
+                        rouvrirApresGlisser = false
+                    }
+                    else { v.performClick(); if (bulleOuverte) fermerBulle(densite) else ouvrirBulle(densite) }
+                    true
+                }
+                else -> false
+            }
+        }
+        val vr = VueRangee(service).apply { visibility = View.GONE; contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_bulle_desc) }
+        cadre.addView(vr, android.widget.FrameLayout.LayoutParams(taille, taille))
+        vueRangee = vr
+        fun glisserVers(x: Int, fin: () -> Unit = {}) {
+            val depart = params.x
+            android.animation.ValueAnimator.ofInt(depart, x).apply {
+                duration = 280; interpolator = android.view.animation.OvershootInterpolator(1.1f)
+                addUpdateListener { params.x = it.animatedValue as Int; try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { } }
+                addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { fin() } })
+                start()
+            }
+        }
+        ranger = { aDroite ->
+            rangee = true; rangeeADroite = aDroite
+            if (bulleOuverte) fermerBulle(densite, force = true)
+            vr.aDroite = aDroite; vr.invalidate()
+            f.visibility = View.GONE; vr.visibility = View.VISIBLE
+            val g = android.view.Gravity.TOP or (if (aDroite) android.view.Gravity.START else android.view.Gravity.END)
+            for (v in listOfNotNull(boutonInfos, pastilleNonLus)) (v.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { it.gravity = g; v.layoutParams = it }
+            majPastilles()
+            val visible = (taille * 0.5f).toInt()
+            glisserVers(if (aDroite) ecran.widthPixels - visible else -(taille - visible))
+            prefs.edit().putBoolean("bulle_rangee", true).putBoolean("bulle_rangee_droite", aDroite).putInt("bulle_y", fantomeY).apply()
+            Journal.note("bulle", "rangee" to if (aDroite) "droite" else "gauche")
+            majFiche()
+        }
+        ramener = { parLaPersonne ->
+            if (rangee && verrouille()) { // déverrouiller d'abord : rien de la séance ne se montre ni ne se touche sur l'écran de verrouillage
+                principal.post { android.widget.Toast.makeText(service, service.getString(com.backpackoder.pocketgeist.R.string.pg_deverrouiller), android.widget.Toast.LENGTH_SHORT).show() }
+            } else if (rangee) {
+                rangee = false
+                fantomeX = if (rangeeADroite) ecran.widthPixels - taille - dp(8) else dp(8)
+                for (v in listOfNotNull(boutonInfos, pastilleNonLus)) (v.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { it.gravity = android.view.Gravity.TOP or android.view.Gravity.START; v.layoutParams = it }
+                glisserVers(fantomeX) { vr.visibility = View.GONE; f.visibility = View.VISIBLE; majPastilles()
+                    // ramenée par la personne pour s'en servir : ses boutons s'ouvrent (26/11/2026) ; ramenée toute seule
+                    // (déverrouillage, fin de question) : non. Hors séance, la bulle est cachée : jamais de boutons seuls à
+                    // l'écran (vu le 27/11/2026 au réveil : Stop, Pause, ?, son affichés toute la nuit sans bulle ni séance)
+                    if (parLaPersonne) ouvrirBulle(densite); f.scaleX = 0.8f; f.scaleY = 0.8f; f.animate().scaleX(1f).scaleY(1f).setDuration(160).start(); majFiche() }
+                prefs.edit().putBoolean("bulle_rangee", false).putInt("bulle_x", fantomeX).apply()
+                Journal.note("bulle", "rangee" to "non")
+            }
+        }
+        var departRX = 0f; var departRY = 0f; var origRY = 0
+        vr.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { toucheBulle = SystemClock.elapsedRealtime(); departRX = ev.rawX; departRY = ev.rawY; origRY = fantomeY; true } // la bulle rangée : la ramener n'est pas un geste qui met en pause
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    // de haut en bas, il glisse le long du bord ; vers l'écran, il sort
+                    val dx = ev.rawX - departRX; val dy = ev.rawY - departRY
+                    if ((rangeeADroite && dx < -dp(18)) || (!rangeeADroite && dx > dp(18))) { ramener?.invoke(true); return@setOnTouchListener true }
+                    fantomeY = (origRY + dy).toInt().coerceIn(0, ecran.heightPixels - taille); params.y = fantomeY
+                    try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (Math.abs(ev.rawX - departRX) < dp(10) && Math.abs(ev.rawY - departRY) < dp(10)) { setFicheVisible(service, true); ramener?.invoke(true); majBoutonInfos() } // un toucher la ramène, messages ouverts
+                    else prefs.edit().putInt("bulle_y", fantomeY).apply()
+                    true
+                }
+                else -> false
+            }
+        }
+        if (prefs.getBoolean("bulle_rangee", false)) principal.post { ranger(prefs.getBoolean("bulle_rangee_droite", true)) }
+        try {
+            wm.addView(cadreMenu, pMenu); menu = cadreMenu; menuParams = pMenu
+            wm.addView(cadre, params); bulle = cadre; bulleParams = params; boutonPause = pause; boutonAnnuler = annuler; fantome = f
+            boutonInfos = infos; boutonMode = mode; majBoutonInfos()
+        } catch (_: Exception) { }
+        creerFiche(service, wm)
+        Distant.demarrer(service)
+    }
+
+    private var animation: android.animation.ValueAnimator? = null
+    private var rouvrirApresGlisser = false
+
+    /**
+     * Ouverture : la fenêtre des boutons se place autour du fantôme (le fantôme ne bouge pas : sa fenêtre est à part),
+     * puis une seule animation fait glisser les boutons hors du fantôme en arc de cercle, vers le centre de l'écran.
+     */
+    /** Centres des boutons ouverts (pixels d'écran), pour n boutons : utilisé à l'ouverture ET pour placer le texte. */
+    private fun calculerPlaces(densite: Float, n: Int): List<Pair<Float, Float>> {
+        val ecran = (bulle ?: return emptyList()).resources.displayMetrics
+        val taille = (TAILLE_FANTOME * densite).toInt()
+        val b = (44 * densite).toInt()
+        // Place des boutons (centres, en pixels d'écran) : un éventail assez large pour qu'ils ne se touchent jamais,
+        // tourné pour rester entier dans l'écran ; s'il ne rentre pas (coin), plus grand ; sinon en ligne.
+        val cx = fantomeX + taille / 2f; val cy = fantomeY + taille / 2f
+        val larg = ecran.widthPixels.toFloat(); val haut = ecran.heightPixels.toFloat()
+        val marge = 8 * densite; val demi = b / 2f
+        // jamais sur le texte, et toujours aux mêmes places : la place de la boîte est gardée, qu'il y ait du texte ou non
+        val texte = zoneTexte(densite, taille, larg, haut)
+        val ecartTexte = 6 * densite
+        fun dansEcran(c: List<Pair<Float, Float>>) = c.all { (x, y) ->
+            x - demi >= marge && x + demi <= larg - marge && y - demi >= marge && y + demi <= haut - marge &&
+                (texte == null || x + demi + ecartTexte < texte.left || x - demi - ecartTexte > texte.right ||
+                    y + demi + ecartTexte < texte.top || y - demi - ecartTexte > texte.bottom)
+        }
+        fun eventail(dir: Double, r: Float, ecart: Double) = (0 until n).map { k ->
+            val a = dir + (k - (n - 1) / 2.0) * ecart
+            Pair(cx + (Math.cos(a) * r).toFloat(), cy + (Math.sin(a) * r).toFloat())
+        }
+        val dir0 = Math.atan2((haut / 2f - cy).toDouble(), (larg / 2f - cx).toDouble())
+        var centres: List<Pair<Float, Float>>? = null
+        // rayon, puis écart minimal pour que deux boutons voisins ne se touchent pas (44 dp + 4 dp d'air)
+        for (rDp in listOf(66f, 70f, 74f, 78f, 82f, 90f, 100f)) { // au plus près de la bulle
+            val r = rDp * densite
+            val ecart = if (n <= 1) 0.0 else maxOf(2 * Math.asin(minOf(1.0, (24.0 * densite) / r)), Math.toRadians(if (n <= 3) 50.0 else 0.0))
+            for (pas in 0..36) {
+                for (sens in intArrayOf(1, -1)) {
+                    val c = eventail(dir0 + sens * Math.toRadians(5.0 * pas), r, ecart)
+                    if (dansEcran(c)) { centres = c; break }
+                }
+                if (centres != null) break
+            }
+            if (centres != null) break
+        }
+        if (centres == null) {
+            // en ligne, du fantôme vers le milieu de l'écran (verticalement, sinon horizontalement)
+            val vy = if (cy < haut / 2) 1f else -1f; val vx = if (cx < larg / 2) 1f else -1f
+            val pasDp = 50 * densite; val depart = 56 * densite
+            val ligneV = (0 until n).map { k -> Pair(cx, cy + vy * (depart + k * pasDp)) }
+            val ligneH = (0 until n).map { k -> Pair(cx + vx * (depart + k * pasDp), cy) }
+            // bulle collée à un bord : la ligne sur le côté, ramenée dans l'écran, jamais sous le texte (06/11/2026)
+            val yb = cy.coerceIn(marge + demi, haut - marge - demi); val xb = cx.coerceIn(marge + demi, larg - marge - demi)
+            val cotes = listOf(vx, -vx).map { v -> (0 until n).map { k -> Pair(cx + v * (depart + k * pasDp), yb) } } +
+                listOf(vy, -vy).map { v -> (0 until n).map { k -> Pair(xb, cy + v * (depart + k * pasDp)) } }
+            val moitie = (n + 1) / 2
+            val deuxRangs = listOf(vx, -vx).map { v -> (0 until n).map { k ->
+                Pair(cx + v * (depart + (k % moitie) * pasDp), yb + (if (vy > 0) 1 else -1) * (k / moitie) * pasDp) } }
+            centres = (listOf(ligneV, ligneH) + cotes + deuxRangs).firstOrNull { dansEcran(it) } ?: ligneV.map { (x, y) ->
+                Pair(x.coerceIn(marge + demi, larg - marge - demi), y.coerceIn(marge + demi, haut - marge - demi)) }
+        }
+        return centres!!
+    }
+
+    /** La place gardée pour le texte, même caché : les boutons ne bougent pas quand on le montre ou le cache. */
+    private fun zoneTexte(d: Float, taille: Int, larg: Float, haut: Float): android.graphics.Rect {
+        val w = minOf((260 * d).toInt(), (larg * 0.7f).toInt()); val h = (230 * d).toInt(); val bord = (12 * d).toInt()
+        val aDroite = fantomeX + taille / 2 > larg / 2; val enHaut = fantomeY + taille / 2 < haut / 2
+        val x = (if (aDroite) fantomeX + taille - w else fantomeX).coerceIn(bord, (larg.toInt() - w - bord).coerceAtLeast(bord))
+        val gap = (6 * d).toInt(); val dessous = fantomeY + taille + gap; val dessus = fantomeY - h - gap
+        val y = if ((enHaut && dessous + h <= haut) || dessus < 0) dessous else dessus
+        return android.graphics.Rect(x, y, x + w, y + h).apply {
+            rectFiche()?.takeIf { ficheCadre?.visibility == View.VISIBLE }?.let { union(it) } // un très long texte dépasse
+        }
+    }
+
+    /** Boutons qui sortent de la bulle en ce moment (accord : Autoriser et Refuser ; sinon les boutons habituels). */
+    private fun boutonsVisibles(c: Context): List<android.widget.ImageView> =
+        // mêmes places qu'en séance : seuls ■ et ▶ (et le mode pour un droit) cèdent la leur à ✕, ✓ et ✓✓
+        // séance sur un autre appareil : « voir l'écran » prend la place du mode (mes gestes ici ne comptent pas) : même nombre de boutons
+        if (droit != null) listOfNotNull(boutonSon, boutonToujours, boutonRefuser, boutonValider)
+        // demande : le choix de l'appareil prend la place du mode (le NAS si la demande vient d'ici, ce téléphone si elle vient du NAS)
+        else if (demandeAccord && choixAppareil) listOfNotNull(boutonRefuser, boutonIci, boutonAppli)
+        else if (demandeAccord) listOfNotNull(boutonSon, boutonRefuser, boutonValider) else boutonsBulle.filter {
+            it != boutonValider && it != boutonRefuser && it != boutonToujours && it != boutonAppareil && it != boutonIci && it != boutonAppli && (it != boutonAnnuler || AgentIA.enCours || annulationPossible(c)) &&
+                (it != boutonVoir || distant) && it != boutonMode
+        }
+
+    private fun ouvrirBulle(densite: Float) {
+        if (rangee) return // rangée contre le bord : les boutons attendent qu'elle revienne
+        if (bulle?.visibility != View.VISIBLE) return // pas de bulle à l'écran : pas de boutons non plus
+        val cadreMenu = menu ?: return
+        val pMenu = menuParams ?: return
+        val ecran = cadreMenu.resources.displayMetrics
+        val wm = cadreMenu.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val taille = (TAILLE_FANTOME * densite).toInt(); val zone = (ZONE_OUVERTE * densite).toInt()
+        val b = (44 * densite).toInt()
+        bulleOuverte = true
+        animation?.cancel()
+        majFiche() // le texte se cache : il ne doit jamais couvrir les boutons
+        majPastilles(); majBoutonSon(); majBoutonAppareil()
+        // demande d'accord : seulement Autoriser et Refuser ; sinon les boutons habituels
+        val visibles = boutonsVisibles(cadreMenu.context)
+        val cx = fantomeX + taille / 2f; val cy = fantomeY + taille / 2f
+        val demi = b / 2f
+        val places = calculerPlaces(densite, visibles.size)
+        boutonsEnDessous = places.map { it.second }.average() > cy
+        dernieresPlaces = places.map { (x, y) -> android.graphics.Rect((x - demi).toInt(), (y - demi).toInt(), (x + demi).toInt(), (y + demi).toInt()) }
+        // la fenêtre des boutons couvre juste le fantôme et les boutons
+        val avecNoms = visibles.any { it in etiquettes.keys } // place pour les noms écrits sous les boutons du choix
+        val pad = (4 * densite).toInt(); val marge = if (avecNoms) (26 * densite).toInt() else 0
+        val minX = (minOf(places.minOf { it.first }, cx) - demi).toInt() - pad - marge
+        val minY = (minOf(places.minOf { it.second }, cy) - demi).toInt() - pad
+        val maxX = (maxOf(places.maxOf { it.first }, cx) + demi).toInt() + pad + marge
+        val maxY = (maxOf(places.maxOf { it.second }, cy) + demi).toInt() + pad + (if (avecNoms) (22 * densite).toInt() else 0)
+        val fx = minX; val fy = minY
+        val departX = (cx - fx - demi).toInt(); val departY = (cy - fy - demi).toInt()
+        boutonsBulle.forEach { bouton ->
+            (bouton.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return@forEach).apply { leftMargin = departX; topMargin = departY }
+            bouton.translationX = 0f; bouton.translationY = 0f; bouton.alpha = 0f; bouton.scaleX = 0.5f; bouton.scaleY = 0.5f
+            bouton.visibility = if (bouton in visibles) View.VISIBLE else View.GONE
+            etiquettes[bouton]?.let { e ->
+                (e.layoutParams as android.widget.FrameLayout.LayoutParams).apply { leftMargin = departX + b / 2 - (46 * densite).toInt(); topMargin = departY + b + (2 * densite).toInt() }
+                e.translationX = 0f; e.translationY = 0f; e.alpha = 0f; e.visibility = bouton.visibility
+            }
+        }
+        pMenu.x = fx; pMenu.y = fy; pMenu.width = maxX - minX; pMenu.height = maxY - minY
+        cadreMenu.visibility = View.VISIBLE
+        try { wm.updateViewLayout(cadreMenu, pMenu) } catch (_: Exception) { }
+        val cibles = places.map { (x, y) -> Pair(x - cx, y - cy) }
+        animation = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f) // décélération « Material »
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                visibles.forEachIndexed { i, bouton ->
+                    val ti = ((t - i * 0.08f) / (1f - (visibles.size - 1) * 0.08f)).coerceIn(0f, 1f)
+                    bouton.translationX = cibles[i].first * ti; bouton.translationY = cibles[i].second * ti
+                    bouton.alpha = ti; bouton.scaleX = 0.5f + 0.5f * ti; bouton.scaleY = bouton.scaleX
+                    etiquettes[bouton]?.let { e -> e.translationX = bouton.translationX; e.translationY = bouton.translationY; e.alpha = ti }
+                }
+            }
+            start()
+        }
+    }
+
+    /** Fermeture : les boutons reviennent dans le fantôme, qui reprend sa taille ; puis la fenêtre des boutons se cache. */
+    @Volatile private var repliParBouton = false // la personne vient de replier par un bouton : pas de réouverture automatique
+    private fun fermerBulle(densite: Float, force: Boolean = false) {
+        val cadreMenu = menu ?: return
+        if (!bulleOuverte) return
+        // en pause, les boutons restent ouverts : on voit qu'il faut appuyer sur Reprendre (ou Arrêter)
+        if (!force && pauseReprenable() && bulle?.visibility == View.VISIBLE) return
+        bulleOuverte = false
+        animation?.cancel()
+        val visibles = boutonsBulle.filter { it.visibility == View.VISIBLE }
+        val depart = visibles.map { Triple(it.translationX, it.translationY, it.alpha) }
+        animation = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200
+            interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f) // accélération
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                visibles.forEachIndexed { i, bouton ->
+                    bouton.translationX = depart[i].first * (1 - t); bouton.translationY = depart[i].second * (1 - t)
+                    bouton.alpha = depart[i].third * (1 - t); bouton.scaleX = 1f - 0.5f * t; bouton.scaleY = bouton.scaleX
+                    etiquettes[bouton]?.let { e -> e.alpha = bouton.alpha; e.translationX = bouton.translationX; e.translationY = bouton.translationY }
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (!bulleOuverte) { cadreMenu.visibility = View.GONE; majFiche(); majPastilles() }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun annulationPossible(c: Context): Boolean =
+        !AgentIA.enCours && !seanceOuverte && Sessions.courante(c)?.messages?.any { it.role == Sessions.IA } == true
+
+    /** Garde la bulle quelques secondes après la fin d'une tâche, pour pouvoir annuler ce qui a été fait. */
+    // ---- Fiche « ce que fait l'IA » -------------------------------------------------------------------------------
+    // À côté du fantôme, une petite fiche (dépliée ou repliée par le bouton bulle de discussion) dit ce que l'IA fait
+    // et pourquoi : assistant de l'appli, relais ou IA branchée par MCP (POST /session/annonce, paramètre « annonce »
+    // des outils). Elle laisse passer les appuis (fenêtre non touchable).
+    private val annonces = ArrayDeque<String>()
+    /** Nombre de textes depuis le début de la séance : chaque texte garde son numéro dans la boîte (même au-delà de 30). */
+    @Volatile private var totalAnnonces = 0
+    @Volatile private var derniereAnnonce = 0L
+    private var fiche: android.widget.TextView? = null
+    private var ficheParams: WindowManager.LayoutParams? = null
+
+    /** Mode détaillé de la fiche : les dernières étapes, celle en cours en surbrillance (flèche à côté du texte). */
+    fun ficheDetaillee(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("fiche_detail", false)
+    fun setFicheDetaillee(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("fiche_detail", v).apply()
+    private var ficheListe: android.widget.LinearLayout? = null
+    private var ficheDefile: android.widget.ScrollView? = null
+    private var ficheBoite: android.widget.FrameLayout? = null
+    private var cleListe = "" // contenu affiché dans la boîte : on ne la refait (et ne la redescend) que s'il change
+    private var ligneCourante: android.widget.TextView? = null
+    private var fleche: android.widget.TextView? = null
+    private var flecheParams: WindowManager.LayoutParams? = null
+
+    private fun modeAccordRien() = contexteService?.let { modeAccord(it) == "rien" } == true
+    fun ficheVisible(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("fiche", true)
+    fun setFicheVisible(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("fiche", v).apply()
+
+    /** Raison de la demande d'accord : l'annonce envoyée avant que la personne ait autorisé l'IA. */
+    @Volatile private var raisonAccord = ""
+    @Volatile private var raisonA = 0L
+    @Volatile private var raisonOuverte = ""
+
+    /** L'annonce d'une IA qui attend son tour : pas affichée tout de suite, mais gardée pour sa demande d'accord. */
+    @Volatile private var raisonEnAttente = ""
+    @Volatile private var autreIAEnAttente = 0L // une deuxième IA a demandé le téléphone pendant une séance
+    fun garderRaison(texte: String) { raisonEnAttente = texte.trim().replace('\n', ' ').take(220) }
+
+    /** Pas d'annonce de l'IA : ce que fait l'action sert de raison à la demande d'accord. */
+    fun raisonParDefaut(texte: String) {
+        if (!accordDonne && !AgentIA.enCours && !tacheEnCours && raisonAccord.isBlank()) {
+            raisonAccord = texte.trim().take(220); raisonA = SystemClock.elapsedRealtime()
+        }
+    }
+
+    /** L'IA dit ce qu'elle fait (une phrase courte). */
+    /** Trente lignes au plus ; la demande de séance reste toujours la première. */
+    private fun limiterAnnonces() {
+        val garde = if (ligneDemande != null && annonces.firstOrNull() == ligneDemande) 1 else 0
+        while (annonces.size > 30) annonces.removeAt(garde)
+    }
+    @Volatile private var ligneDemande: String? = null
+
+    fun annoncer(texte: String) {
+        if (!seanceOuverte && !AgentIA.enCours && !tacheEnCours) { // pas « !accordDonne » : un vieil accord oublié perdait la raison
+            raisonAccord = texte.trim().replace('\n', ' ').take(220); raisonA = SystemClock.elapsedRealtime()
+            principal.post { majFiche() }
+        }
+        derniereEstConsigne = false
+        val t = texte.trim().replace('\n', ' ').take(220)
+        if (t.isEmpty()) return
+        // l'annonce du premier outil est la raison déjà en tête (« Demande : … ») : pas deux fois
+        if (accordDonne && raisonOuverte.isNotEmpty()) { val r = raisonOuverte; raisonOuverte = ""; if (t.trimEnd('.', ' ') == r) return }
+        synchronized(annonces) {
+            if (annonces.lastOrNull() == t) return
+            annonces.addLast(t); totalAnnonces++; limiterAnnonces()
+        }
+        derniereAnnonce = SystemClock.elapsedRealtime()
+        contexteService?.let { if (!ficheVisible(it) || rangee) nonLus++ }
+        principal.post { majFiche() }
+    }
+
+    /** Remplace le texte affiché sans animation (compte à rebours). */
+    fun annoncerSurPlace(texte: String) {
+        synchronized(annonces) { if (annonces.isNotEmpty() && annonces.last() != ligneDemande) annonces.removeLast() else totalAnnonces++; annonces.addLast(texte) }
+        dernierAffiche = texte; texteFiche = texte.trimEnd('.', '…', ' ')
+        ficheTextes[ficheCourant]?.text = texteFiche
+        principal.removeCallbacks(effacerFiche); ficheCadre?.alpha = 1f
+    }
+
+    /** Description automatique d'une action, seulement si l'IA n'a rien annoncé juste avant. */
+    fun annoncerAuto(texte: String) {
+        if (SystemClock.elapsedRealtime() - derniereAnnonce > 1_500) annoncer(texte)
+    }
+
+    /**
+     * La fiche : seulement l'action en cours, en texte léger (sans boîte, un peu transparent, avec une ombre pour rester
+     * lisible), juste sous le fantôme (au-dessus s'il est en bas de l'écran) : là où les boutons ne sortent jamais.
+     * Une nouvelle action fait monter et s'effacer l'ancienne, la nouvelle arrive par en dessous. Le texte s'efface
+     * après quelques secondes sans nouvelle action. Fenêtre non touchable : elle ne bloque rien.
+     */
+    private val effacerFiche = Runnable {
+        ficheCadre?.animate()?.alpha(0f)?.setDuration(700)?.start()
+        fleche?.animate()?.alpha(0f)?.setDuration(700)?.withEndAction { fleche?.visibility = View.GONE }?.start()
+    }
+    private var dernierAffiche = ""
+    private var ficheCadre: android.widget.FrameLayout? = null
+    private var ficheTextes = arrayOfNulls<android.widget.TextView>(2)
+    private var ficheCourant = 0
+
+    /** Reflet lilas qui ondule sur le texte, et « … » qui s'animent : on voit que c'est vivant. */
+    private var vie: android.animation.ValueAnimator? = null
+    private var texteFiche = ""
+    private var baseLigne: CharSequence? = null
+
+    /** Caractères invisibles mais qui gardent leur place (les points pas encore affichés). */
+    private object Invisible : android.text.style.CharacterStyle() {
+        override fun updateDrawState(tp: android.text.TextPaint) { tp.shader = null; tp.color = android.graphics.Color.TRANSPARENT }
+    }
+    /** Le texte affiché est un état (pause, accord, « à toi ») et non une action en cours : pas de points. */
+    @Volatile private var ficheEtat = false
+
+    /** Une demande : la phrase autour en petit, ce que l'IA veut faire sur sa propre ligne, en gras et plus grand. */
+    private fun enRelief(t: String): CharSequence {
+        if (!demandeAccord && droit == null) return t
+        val debut = t.indexOfFirst { it == '«' || it == '“' }; val fin = t.indexOfLast { it == '»' || it == '”' }
+        if (debut < 0 || fin <= debut) return t
+        val avant = t.substring(0, debut).trimEnd(' ', '\u00A0', ':')
+        val raison = t.substring(debut + 1, fin).trim(' ', '\u00A0')
+        val apres = t.substring(fin + 1).trimStart('.', ' ')
+        val b = android.text.SpannableStringBuilder()
+        fun ajouter(x: String, vararg styles: Any) {
+            val i = b.length; b.append(x)
+            styles.forEach { b.setSpan(it, i, b.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        }
+        ajouter(avant, android.text.style.RelativeSizeSpan(0.85f))
+        b.append("\n")
+        ajouter(raison, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.style.RelativeSizeSpan(1.1f))
+        if (apres.isNotEmpty()) { b.append("\n"); ajouter(apres, android.text.style.RelativeSizeSpan(0.85f)) }
+        return b
+    }
+
+    private fun animerFiche() {
+        if (vie != null) return
+        vie = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_800; repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                val tv = ligneCourante ?: ficheTextes[ficheCourant] ?: return@addUpdateListener
+                if (texteFiche.isEmpty() && ligneCourante == null) return@addUpdateListener
+                // les trois points seulement pendant une action ; leur place est toujours gardée (le texte ne bouge pas)
+                val n = if (ficheEtat) -1 else (t * 4).toInt().coerceAtMost(3)
+                val cle = "$texteFiche|$n"
+                // dans la boîte, la ligne en cours a ses trois points elle aussi (leur place est gardée)
+                ligneCourante?.takeIf { tv === it && it.tag != cle && n >= 0 }?.let { l0 ->
+                    l0.tag = cle
+                    val base = baseLigne ?: l0.text.also { baseLigne = it }
+                    l0.text = android.text.SpannableStringBuilder(base).append("...").apply {
+                        if (n < 3) setSpan(Invisible, base.length + n, base.length + 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+                if (tv.tag != cle && tv !== ligneCourante) {
+                    tv.tag = cle
+                    tv.text = if (n < 0) enRelief(texteFiche) else android.text.SpannableString("$texteFiche...").apply {
+                        if (n < 3) setSpan(Invisible, texteFiche.length + n, texteFiche.length + 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+                val l = tv.width.toFloat().coerceAtLeast(1f)
+                val x = (t * 2f - 0.5f) * l
+                tv.paint.shader = android.graphics.LinearGradient(x - l * 0.35f, 0f, x + l * 0.35f, 0f,
+                    // « À toi » : orange, pour voir d'un coup d'œil que c'est à la personne d'agir (05/11/2026)
+                    if (enPause() && raisonPause == "a_toi") intArrayOf(0xFFFFA62B.toInt(), 0xFFFFE3B8.toInt(), 0xFFFFA62B.toInt())
+                    else intArrayOf(0xFFB39DFF.toInt(), 0xFFFFFFFF.toInt(), 0xFFB39DFF.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+                tv.invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun creerFiche(service: AccessibilityService, wm: WindowManager) {
+        if (fiche != null) return
+        val d = service.resources.displayMetrics.density
+        val largeur = minOf((260 * d).toInt(), (service.resources.displayMetrics.widthPixels * 0.7).toInt())
+        val cadre = android.widget.FrameLayout(service).apply { clipChildren = true; visibility = View.GONE }
+        for (i in 0..1) {
+            val tv = android.widget.TextView(service).apply {
+                textSize = 13.5f; setTextColor(0xFFD8CCFF.toInt()); maxWidth = largeur // tout le texte, jamais coupé
+                setPadding((12 * d).toInt(), (6 * d).toInt(), (38 * d).toInt(), (7 * d).toInt()) // à droite : la place du bouton
+                minHeight = (36 * d).toInt()
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xB3141120.toInt()) }
+                setShadowLayer(7 * d, 0f, 1 * d, 0xF0000000.toInt())
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                alpha = 0f
+            }
+            cadre.addView(tv, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+            ficheTextes[i] = tv
+        }
+        val liste = android.widget.LinearLayout(service).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((12 * d).toInt(), (8 * d).toInt(), (38 * d).toInt(), (10 * d).toInt()) // à droite : la place du bouton
+        }
+        // la boîte (fond et bord) ne bouge pas : seul son contenu défile, ses bords restent toujours visibles
+        val defile = android.widget.ScrollView(service).apply {
+            isVerticalScrollBarEnabled = true; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength((14 * d).toInt())
+        }
+        defile.addView(liste)
+        val boite = android.widget.FrameLayout(service).apply {
+            visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14 * d; setColor(0xE6141120.toInt()); setStroke((1 * d).toInt(), 0x997C5CFA.toInt())
+            }
+            val m = (1 * d).toInt(); setPadding(m, m, m, m)
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true
+        }
+        boite.addView(defile, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        // en haut à droite : revenir au texte court
+        val replier = android.widget.ImageView(service).apply {
+            setImageResource(com.backpackoder.pocketgeist.R.drawable.ic_pg_replier)
+            val m = (4 * d).toInt(); setPadding(m, m, m, m)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xEE3A3F55.toInt()); setStroke((1 * d).toInt(), 0x997C5CFA.toInt())
+            }
+            contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_replier)
+            setOnClickListener { basculerDetail(service, false) }
+        }
+        boite.addView(replier, android.widget.FrameLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt(),
+            android.view.Gravity.TOP or android.view.Gravity.END).apply { topMargin = (5 * d).toInt(); rightMargin = (5 * d).toInt() })
+        cadre.addView(boite, android.widget.FrameLayout.LayoutParams(largeur, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        // en haut à droite du texte court : ouvrir la boîte (le bouton inverse de celui de la boîte)
+        val agrandir = android.widget.ImageView(service).apply {
+            setImageResource(com.backpackoder.pocketgeist.R.drawable.ic_pg_agrandir)
+            val m = (6 * d).toInt(); setPadding(m, m, m, m)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xEE3A3F55.toInt()); setStroke((1 * d).toInt(), 0x997C5CFA.toInt())
+            }
+            contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_detail)
+            setOnClickListener { basculerDetail(service, true) }
+        }
+        cadre.addView(agrandir, android.widget.FrameLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt(), android.view.Gravity.TOP or android.view.Gravity.START))
+        boutonAgrandir = agrandir
+        ficheTextes.forEach { tv -> tv?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> principal.post { placerAgrandir() } } }
+        ficheListe = liste; ficheDefile = defile; ficheBoite = boite; boutonReplier = replier
+        // un appui dans la boîte n'est pas un geste « ailleurs » (pas de pause)
+        val marquer = View.OnTouchListener { _, ev -> if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) toucheBulle = SystemClock.elapsedRealtime(); false }
+        defile.setOnTouchListener(marquer); replier.setOnTouchListener(marquer); boite.setOnTouchListener(marquer); agrandir.setOnTouchListener(marquer)
+        // la flèche (seule partie touchable de la fiche) : liste détaillée ou action en cours seulement
+        val f = android.widget.TextView(service).apply {
+            text = "▸"; textSize = 15f; gravity = android.view.Gravity.CENTER; setTextColor(0xFFD8CCFF.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0x99141120.toInt()); setStroke((1 * d).toInt(), 0x997C5CFA.toInt())
+            }
+            contentDescription = service.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_detail)
+            visibility = View.GONE
+            setOnClickListener {
+                setFicheDetaillee(service, !ficheDetaillee(service))
+                dernierAffiche = ""; majFiche()
+            }
+        }
+        val fp = WindowManager.LayoutParams((28 * d).toInt(), (28 * d).toInt(), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
+            .apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
+        cadre.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob -> if (r - l != or2 - ol || b - t != ob - ot) principal.post { placerFiche() } }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
+        try { wm.addView(cadre, params); ficheCadre = cadre; fiche = ficheTextes[0]; ficheParams = params } catch (_: Exception) { }
+        // un appui sur le texte court ouvre la boîte ; le bouton en haut à droite de la boîte la referme
+        cadre.setOnClickListener { if (!ficheDetaillee(service)) basculerDetail(service, true) }
+        cadre.setOnTouchListener { _, ev -> if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) toucheBulle = SystemClock.elapsedRealtime(); false }
+    }
+
+    /** Passe du texte court à la boîte (ou l'inverse), en fondu : ils ne se remplacent pas d'un coup. */
+    private fun basculerDetail(c: Context, detail: Boolean) {
+        val cadre = ficheCadre ?: return
+        cadre.animate().cancel()
+        cadre.animate().alpha(0f).setDuration(120).withEndAction {
+            setFicheDetaillee(c, detail); dernierAffiche = ""; cleListe = ""; majFiche()
+            cadre.alpha = 0f; cadre.animate().alpha(1f).setDuration(200).start()
+        }.start()
+    }
+
+    /** Où va le texte : collé à la bulle, dessous (dessus si la bulle est en bas de l'écran), aligné sur elle. */
+    private fun rectFiche(): android.graphics.Rect? {
+        val cadre = ficheCadre ?: return null
+        val c = cadre.context
+        if (!ficheVisible(c)) return null
+        val ecran = cadre.resources.displayMetrics
+        val d = ecran.density
+        val taille = (TAILLE_FANTOME * d).toInt()
+        val bord = (12 * d).toInt()
+        val w = cadre.width.takeIf { it > 0 } ?: (260 * d).toInt()
+        // la hauteur qu'aura le texte, mesurée avant de le placer : avec l'ancienne, un texte qui s'agrandit au-dessus de la
+        // bulle débordait vers le bas puis remontait (« ça rebondit », 24/11/2026)
+        val mesure = try {
+            cadre.measure(View.MeasureSpec.makeMeasureSpec((ecran.widthPixels - 2 * bord).coerceAtLeast(1), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            cadre.measuredHeight.takeIf { it > 0 }
+        } catch (_: Exception) { null }
+        val fixe = ficheParams?.height ?: 0 // la boîte a une hauteur maximale et défile à l'intérieur
+        val h = (if (mesure != null && fixe > 0) minOf(mesure, fixe) else mesure) ?: cadre.height.takeIf { it > 0 } ?: (56 * d).toInt()
+        val aDroite = fantomeX + taille / 2 > ecran.widthPixels / 2
+        val x = (if (aDroite) fantomeX + taille - w else fantomeX).coerceIn(bord, (ecran.widthPixels - w - bord).coerceAtLeast(bord))
+        val gap = (6 * d).toInt()
+        val dessous = fantomeY + taille + gap
+        val dessus = fantomeY - h - gap
+        val enHaut = fantomeY + taille / 2 < ecran.heightPixels / 2
+        val y = if ((enHaut && dessous + h <= ecran.heightPixels) || dessus < 0) dessous else dessus
+        return android.graphics.Rect(x, y, x + w, y + h)
+    }
+
+    /** Le bouton suit le coin haut droit du texte affiché : les deux textes se croisent et n'ont pas la même largeur. */
+    private fun placerAgrandir() {
+        val b = boutonAgrandir ?: return
+        val tv = ficheTextes[ficheCourant] ?: return
+        val m = 4 * b.resources.displayMetrics.density
+        b.x = tv.right - b.width - m
+        b.y = tv.top + m
+    }
+
+    /** Place la fiche sous le fantôme (ou au-dessus), alignée sur lui, sans sortir de l'écran. */
+    private fun placerFiche() {
+        val cadre = ficheCadre ?: return
+        val params = ficheParams ?: return
+        val ecran = cadre.resources.displayMetrics
+        val d = ecran.density
+        val taille = (TAILLE_FANTOME * d).toInt()
+        val enHaut = fantomeY + taille / 2 < ecran.heightPixels / 2
+        val aDroite = fantomeX + taille / 2 > ecran.widthPixels / 2
+        val bord = (12 * d).toInt()
+        val w = cadre.width.takeIf { it > 0 } ?: (260 * d).toInt() // la fenêtre a la taille du texte
+        val ancienX = params.x; val ancienY = params.y
+        params.x = (if (aDroite) fantomeX + taille - w else fantomeX).coerceIn(bord, (ecran.widthPixels - w - bord).coerceAtLeast(bord))
+        // le texte est toujours collé à la bulle (dessous, ou dessus si elle est en bas) : ce sont les boutons qui
+        // sortent ailleurs (calculerPlaces évite le texte)
+        rectFiche()?.let { r -> params.x = r.left; params.y = r.top }
+        val hauteur = if (params.height > 0) params.height else cadre.height.takeIf { it > 0 } ?: (56 * d).toInt()
+        val demiB = 22 * d
+        val places = calculerPlaces(d, boutonsVisibles(cadre.context).size)
+        dernieresPlaces = places.map { (x, y) -> android.graphics.Rect((x - demiB).toInt(), (y - demiB).toInt(), (x + demiB).toInt(), (y + demiB).toInt()) }
+        boutonsEnDessous = places.isNotEmpty() && places.map { it.second }.average() > fantomeY + taille / 2f
+        val gravite = (if (enHaut) android.view.Gravity.TOP else android.view.Gravity.BOTTOM) or
+            (if (aDroite) android.view.Gravity.END else android.view.Gravity.START)
+        ficheTextes.forEach { tv -> tv?.gravity = gravite; (tv?.layoutParams as? android.widget.FrameLayout.LayoutParams)?.gravity = gravite }
+        val wm = cadre.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        if (params.x != ancienX || params.y != ancienY || !cadre.isAttachedToWindow) try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+        val fl = fleche; val fp = flecheParams
+        if (fl != null && fp != null) {
+            val texteVisible = ficheTextes[ficheCourant]?.let { tv -> tv.width.takeIf { it > 0 }?.let { minOf(it, params.width) } } ?: params.width
+            // le texte est calé à droite quand le fantôme est à droite : la flèche se met juste à gauche de l'écriture
+            val debutTexte = if (aDroite && !ficheDetaillee(cadre.context)) params.x + params.width - texteVisible else params.x
+            fp.x = (debutTexte - fp.width - (4 * d).toInt()).let { if (it < 0) params.x + params.width + (4 * d).toInt() else it }
+            fp.y = if (enHaut) params.y + (2 * d).toInt() else params.y + hauteur - fp.height - (2 * d).toInt()
+            try { wm.updateViewLayout(fl, fp) } catch (_: Exception) { }
+        }
+    }
+
+    private fun majFiche() {
+        val cadre = ficheCadre ?: return
+        if (rangee) {
+            // rangée : pas de texte, et elle ne ressort jamais seule (on peut jouer tranquille) ; le son prévient, et la tête du
+            // fantôme s'entoure d'une lueur jaune tant qu'une demande, un « À toi » ou un droit m'attend (16/11/2026)
+            vueRangee?.attention = demandeAccord || droit != null || pauseReprenable()
+            cadre.visibility = View.GONE; return
+        }
+        vueRangee?.attention = false
+        val b = bulle
+        // toujours un texte : ce que fait l'IA, ou ce que la personne doit faire (accord, geste à faire, ▶ pour reprendre)
+        val cx = cadre.context
+        val qui = nomIA ?: cx.getString(com.backpackoder.pocketgeist.R.string.pg_ia_defini)
+        ficheEtat = droit != null || demandeAccord || pauseReprenable() || derniereEstConsigne
+        val derniere0: String? = when {
+            droit != null -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_droit, qui, nomDroit(cx, droit ?: ""), droitRaison.trimEnd('.', ' '))
+            demandeAccord && reboursFin > 0 -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_rebours, qui,
+                ((reboursFin - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0).toInt())
+            // la raison (l'annonce du premier outil) : la personne sait pourquoi l'IA demande et ce qu'elle va faire
+            // la phrase dit où la tâche va se faire : dans le cloud, au choix (la question vient après ✓), ou sur ce téléphone
+            demandeAccord && choixAppareil -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_ou)
+            demandeAccord -> {
+                val raison = raisonAccord.trimEnd('.', ' ')
+                val (avec, sans) = when {
+                    distant -> com.backpackoder.pocketgeist.R.string.pg_fiche_accord_cloud_raison to com.backpackoder.pocketgeist.R.string.pg_fiche_accord_cloud
+                    webPossible && Distant.relie(cx) -> com.backpackoder.pocketgeist.R.string.pg_fiche_accord_choix_raison to com.backpackoder.pocketgeist.R.string.pg_fiche_accord_choix
+                    else -> com.backpackoder.pocketgeist.R.string.pg_fiche_accord_raison to com.backpackoder.pocketgeist.R.string.pg_fiche_accord
+                }
+                if (raison.isNotBlank()) cx.getString(avec, qui, raison) else cx.getString(sans, qui)
+            }
+            enPause() && raisonPause == "a_toi" && distant -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_a_toi_cloud, texteAToi)
+            enPause() && raisonPause == "a_toi" -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_a_toi, texteAToi, complementIA(cx))
+            enPause() && raisonPause == "question" -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_question, qui, questionTexte)
+            enPause() && raisonPause == "ecran" -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_ecran_demande, qui)
+            seanceOuverte && SystemClock.elapsedRealtime() - autreIAEnAttente < 8_000L ->
+                cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_attente, cx.getString(com.backpackoder.pocketgeist.R.string.pg_autre_ia))
+            seanceOuverte && !enPause() && SystemClock.elapsedRealtime() - derniereDemande > 60_000L ->
+                cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_silence, qui, ((SystemClock.elapsedRealtime() - derniereDemande) / 60_000L).toInt())
+            pauseReprenable() && !(Tutoriel.enCours && derniereEstConsigne) -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_pause, qui)
+            // la dernière consigne reste affichée ; sinon la dernière action, comme dans la boîte
+            derniereEstConsigne -> synchronized(annonces) { annonces.lastOrNull() }
+            else -> synchronized(annonces) { annonces.lastOrNull() } ?: cx.getString(
+                if (seanceOuverte && !ecranPris() && !distant) com.backpackoder.pocketgeist.R.string.pg_fiche_sans_ecran else com.backpackoder.pocketgeist.R.string.pg_silence_reflechit, qui)
+        }
+        val derniere = if (derniere0 != null && distant && Distant.occupe && !demandeAccord)
+            (if (Distant.nom.isBlank()) cx.getString(com.backpackoder.pocketgeist.R.string.pg_sur_distant, derniere0) else cx.getString(com.backpackoder.pocketgeist.R.string.pg_sur_nas, Distant.nom, derniere0)) else derniere0
+        val voir = b != null && b.visibility == View.VISIBLE && ficheVisible(cadre.context) && derniere != null
+        if (!voir) { cadre.visibility = View.GONE; fleche?.visibility = View.GONE; dernierAffiche = ""; cleListe = ""; vie?.cancel(); vie = null; return }
+        fleche?.let { it.visibility = View.VISIBLE; it.alpha = 1f; it.text = if (ficheDetaillee(cadre.context)) "▾" else "▸" }
+        val params0 = ficheParams
+        boutonAgrandir?.visibility = if (ficheDetaillee(cadre.context)) View.GONE else View.VISIBLE
+        if (ficheDetaillee(cadre.context)) {
+            // toutes les dernières étapes, la plus récente en surbrillance
+            val (tous, premier) = synchronized(annonces) { annonces.toList() to (totalAnnonces - annonces.size + 1) }
+            val etat = (demandeAccord || droit != null || pauseReprenable() || tous.isEmpty()) && derniere != tous.lastOrNull()
+            val etapes = tous + (if (etat) listOf(derniere!!) else emptyList())
+            val liste = ficheListe ?: return
+            ficheTextes.forEach { it?.visibility = View.GONE }
+            val d0 = cadre.resources.displayMetrics.density
+            val cle = "$premier\u0001" + etapes.joinToString("\u0001")
+            val sc0 = ficheDefile
+            // la boîte n'est refaite que si son contenu change ; elle ne redescend que si on était déjà en bas
+            // (ou à l'ouverture) : si on remonte relire, elle reste là où on l'a mise
+            val refaire = cle != cleListe
+            val suivre = cleListe.isEmpty() || sc0 == null || sc0.scrollY + sc0.height >= liste.height - (16 * d0).toInt()
+            if (refaire) {
+            cleListe = cle
+            vie?.cancel(); vie = null
+            liste.removeAllViews()
+            etapes.forEachIndexed { i, e ->
+                val derniere0 = i == etapes.size - 1
+                liste.addView(android.widget.TextView(cadre.context).apply {
+                    // le numéro du texte (dans la séance), en plus discret ; la ligne d'état (pause, accord) n'en a pas
+                    text = if (i < tous.size) android.text.SpannableString("${premier + i}  $e").apply {
+                        val fin = "${premier + i}".length
+                        setSpan(android.text.style.ForegroundColorSpan(0xFF9D8FD0.toInt()), 0, fin, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, fin, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    } else e
+                    textSize = if (derniere0) 13.5f else 12.5f
+                    setTextColor(if (derniere0) 0xFFFFFFFF.toInt() else 0xFFE4DEFA.toInt()) // anciennes étapes bien lisibles
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", if (derniere0) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                    setShadowLayer(4 * d0, 0f, 1 * d0, 0xC0000000.toInt())
+                    if (i > 0) setPadding(0, (4 * d0).toInt(), 0, 0)
+                })
+            }
+            ligneCourante = liste.getChildAt(liste.childCount - 1) as? android.widget.TextView
+            baseLigne = null
+            ficheDefile?.let { sc ->
+                sc.post {
+                    val max = (200 * cadre.resources.displayMetrics.density).toInt()
+                    val lp = sc.layoutParams
+                    val voulu = if (liste.height > max) max else android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                    if (lp.height != voulu) { lp.height = voulu; sc.layoutParams = lp }
+                    if (suivre) sc.post { sc.scrollTo(0, liste.height) }
+                }
+            }
+            }
+            ficheBoite?.visibility = View.VISIBLE
+            animerFiche()
+            principal.removeCallbacks(effacerFiche)
+            cadre.animate().cancel(); cadre.alpha = 1f; cadre.visibility = View.VISIBLE
+            dernierAffiche = derniere!!
+            placerFiche()
+            cadre.post { placerFiche() } // hauteur réelle une fois la liste mesurée
+            return
+        }
+        ficheBoite?.visibility = View.GONE; ligneCourante = null; cleListe = ""
+        ficheTextes.forEach { it?.visibility = View.VISIBLE }
+        placerFiche()
+        if (derniere == dernierAffiche && cadre.visibility == View.VISIBLE) return
+        if (derniere == dernierAffiche) { cadre.visibility = View.VISIBLE; return }
+        if (demandeAccord && reboursFin > 0 && dernierAffiche.isNotEmpty() && ficheEtat) {
+            dernierAffiche = derniere!!; texteFiche = derniere.trimEnd('.', '…', ' ')
+            ficheTextes[ficheCourant]?.let { it.text = enRelief(texteFiche); it.tag = null }
+            return
+        }
+        dernierAffiche = derniere!!
+        principal.removeCallbacks(effacerFiche)
+        cadre.animate().cancel(); cadre.alpha = 1f; cadre.visibility = View.VISIBLE
+        val d = cadre.resources.displayMetrics.density
+        val ancien = ficheTextes[ficheCourant]
+        ficheCourant = 1 - ficheCourant
+        val nouveau = ficheTextes[ficheCourant] ?: return
+        texteFiche = derniere.trimEnd('.', '…', ' ')
+        nouveau.text = enRelief(texteFiche)
+        nouveau.post { placerAgrandir() }
+        ancien?.paint?.shader = null
+        animerFiche()
+        // l'ancienne action monte et s'efface ; la nouvelle arrive par en dessous (légère transparence : 0,88)
+        ancien?.animate()?.translationY(-18 * d)?.alpha(0f)?.setDuration(260)?.start()
+        nouveau.translationY = 18 * d; nouveau.alpha = 0f
+        nouveau.animate().translationY(0f).alpha(0.88f).setDuration(300).setStartDelay(60).start()
+    }
+
+    fun garderBulle(ms: Long) { bulleJusqua = SystemClock.elapsedRealtime() + ms; principal.post { actualiserHalo() } }
+
+    // ---- L'IA ne doit ni actionner la bulle ni être gênée par elle -----------------------------------------------
+    private val retablirBulle = Runnable { masque(false); bulle?.alpha = 1f; halo?.alpha = 1f }
+
+    private fun masque(oui: Boolean) {
+        val wm = (bulle ?: return).context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        listOf(bulle to bulleParams, menu to menuParams, ficheCadre to ficheParams).forEach { (vue, params) ->
+            if (vue == null || params == null) return@forEach
+            params.flags = if (oui) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                           else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            try { wm.updateViewLayout(vue, params) } catch (_: Exception) { }
+        }
+    }
+
+    /**
+     * Avant un geste de l'IA : si un point du geste tombe sur la bulle, elle devient « traversable » le temps du geste,
+     * sans disparaître : le geste atteint ce qu'il y a dessous, la bulle ne réagit pas. Appelé hors fil principal.
+     */
+    fun masquerSiSous(points: List<Pair<Int, Int>>) {
+        val cadre = bulle ?: return
+        if (cadre.visibility != View.VISIBLE || points.isEmpty()) return
+        val verrou = java.util.concurrent.CountDownLatch(1)
+        principal.post {
+            try {
+                val marge = (12 * cadre.resources.displayMetrics.density).toInt()
+                val touche = listOfNotNull(cadre, menu?.takeIf { it.visibility == View.VISIBLE }, ficheCadre?.takeIf { it.visibility == View.VISIBLE }).any { vue ->
+                    val pos = IntArray(2); vue.getLocationOnScreen(pos)
+                    points.any { (x, y) -> x >= pos[0] - marge && x <= pos[0] + vue.width + marge && y >= pos[1] - marge && y <= pos[1] + vue.height + marge }
+                }
+                if (touche) { masque(true); principal.removeCallbacks(retablirBulle); principal.postDelayed(retablirBulle, 1_500) }
+            } finally { verrou.countDown() }
+        }
+        verrou.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /** Captures d'écran : bulle et halo restent visibles pour l'instant (mise au point de la bulle). */
+    var cacherPendantCapture = false
+
+    fun masquerPourCapture() {
+        if (!cacherPendantCapture || (bulle == null && halo == null)) return
+        val verrou = java.util.concurrent.CountDownLatch(1)
+        principal.post {
+            masque(true); bulle?.alpha = 0f; halo?.alpha = 0f
+            principal.removeCallbacks(retablirBulle); principal.postDelayed(retablirBulle, 3_000)
+            verrou.countDown()
+        }
+        verrou.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        Thread.sleep(80) // laisse l'écran se redessiner sans elles
+    }
+
+    fun detacher(service: AccessibilityService) {
+        principal.post {
+            val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            halo?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            bulle?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            menu?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            menu = null
+            ficheCadre?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            ficheCadre = null
+            capteur?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            surbrillance?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            surbrillance = null
+            capteur = null
+            halo = null; bulle = null; fiche = null
+        }
+    }
+
+    private val verificateur = Runnable { actualiserHalo() }
+
+    private fun actualiserHalo() {
+        suivreVerrou() // verrouillé : la bulle se range avant de montrer quoi que ce soit
+        // fin automatique si l'IA ne demande plus rien… mais jamais pendant une pause (elle attend la personne)
+        val silence = SystemClock.elapsedRealtime() - derniereDemande
+        if (Regles.seanceExpiree(seanceOuverte, tacheEnCours, silence, enPause(), raisonPause)) {
+            Journal.note("expiration", "silence_s" to silence / 1000)
+            fermerSeance(expiree = true) // l'IA est partie sans dire au revoir
+        }
+        val vue = halo ?: return
+        val actif = pilotageActif()
+        // pas de halo tant que l'accord n'est pas donné : l'IA n'agit pas encore
+        if (demandeAccord && SystemClock.elapsedRealtime() - derniereDemandeAccord > 60_000) { demandeAccord = false; sessionPilote = null } // l'IA est partie
+        if (demandeAccord && reboursFin > 0 && SystemClock.elapsedRealtime() >= reboursFin) accepterAccord()
+        majLueurOeil()
+        val montrer = actif && haloActive(vue.context) && !demandeAccord && !distant
+        vue.leger = !ecranPris() && !enPause() // sans l'écran : un liseré fin, pâle et immobile ; la bulle dit que ça travaille
+        vue.montrer(montrer, enPause())
+        val garder = SystemClock.elapsedRealtime() < bulleJusqua
+        bulle?.let { b ->
+            val voir = ((actif || garder) && !(enPause() && raisonPause == "arret") || demandeAccord) && bulleActive(b.context)
+            if (!voir && bulleOuverte) fermerBulle(b.resources.displayMetrics.density, force = true) // même en pause : rien ne reste sans la bulle
+            b.visibility = if (voir) View.VISIBLE else View.GONE
+            if (!voir && !bulleOuverte && menu?.visibility == View.VISIBLE) menu?.visibility = View.GONE
+            val enPauseManuelle = pauseReprenable()
+            val d0 = b.resources.displayMetrics.density
+            if (voir && droit != null && !bulleOuverte) ouvrirBulle(d0)
+            if (voir && enPauseManuelle && !bulleOuverte && !repliParBouton) ouvrirBulle(d0)
+            if (!enPause()) repliParBouton = false
+            clignoter(voir && enPauseManuelle)
+            val fini = distant && raisonPause == "a_toi" && aToiOuvert
+            val enQuestion = enPause() && raisonPause == "question"
+            // le bouton des échanges devient jaune quand une question de l'IA m'attend
+            ((boutonEchanges?.background) as? android.graphics.drawable.GradientDrawable)?.setColor(if (questionEtat == "attente") 0xEED9A528.toInt() else 0xEE3A3F55.toInt())
+            boutonPause?.setImageResource(if (enQuestion) com.backpackoder.pocketgeist.R.drawable.ic_pg_question else if (fini) com.backpackoder.pocketgeist.R.drawable.ic_pg_valider else if (enPauseManuelle) com.backpackoder.pocketgeist.R.drawable.ic_pg_lecture else com.backpackoder.pocketgeist.R.drawable.ic_pg_pause)
+            boutonPause?.contentDescription = b.context.getString(if (enQuestion) com.backpackoder.pocketgeist.R.string.pg_bulle_repondre else if (fini) com.backpackoder.pocketgeist.R.string.pg_bulle_fini
+                else if (distant && raisonPause == "a_toi") com.backpackoder.pocketgeist.R.string.pg_bulle_aller_ecran
+                else if (enPauseManuelle) com.backpackoder.pocketgeist.R.string.pg_bulle_reprendre else com.backpackoder.pocketgeist.R.string.pg_bulle_pause)
+            if (!voir) { synchronized(annonces) { annonces.clear(); totalAnnonces = 0 }; if (!tacheEnCours) nomIA = null } // séance finie
+        }
+        majPastilles()
+        majFiche()
+        principal.removeCallbacks(verificateur)
+        if (actif || garder || demandeAccord) principal.postDelayed(verificateur, 1_000)
+    }
+
+    /** Le bouton Reprendre pulse avec un halo violet tant que l'IA attend qu'on la relance. */
+    private var pulsation: android.animation.ValueAnimator? = null
+    private fun clignoter(oui: Boolean) {
+        val bouton = boutonPause ?: return
+        val d = bouton.resources.displayMetrics.density
+        if (!oui) {
+            if (pulsation != null) (bouton.background as? android.graphics.drawable.GradientDrawable)?.apply { setColor(0xEE3A3F55.toInt()); setStroke((2 * d).toInt(), 0xFFFFFFFF.toInt()) }
+            pulsation?.cancel(); pulsation = null
+            bouton.scaleX = 1f; bouton.scaleY = 1f; bouton.elevation = 6 * d
+            return
+        }
+        if (pulsation != null) return
+        (bouton.background as? android.graphics.drawable.GradientDrawable)?.setColor(0xFFF59E3B.toInt()) // orange, comme le halo en pause
+        pulsation = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900; repeatCount = android.animation.ValueAnimator.INFINITE; repeatMode = android.animation.ValueAnimator.REVERSE
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                if (bouton.alpha < 0.9f) return@addUpdateListener // pendant l'animation d'ouverture
+                bouton.scaleX = 1f + 0.2f * t; bouton.scaleY = bouton.scaleX
+                bouton.elevation = (6 + 10 * t) * d
+                (bouton.background as? android.graphics.drawable.GradientDrawable)?.setStroke((2 * d + 2 * d * t).toInt(),
+                    android.graphics.Color.argb(255, 255 - (75 * t).toInt(), 255 - (120 * t).toInt(), 255))
+            }
+            start()
+        }
+    }
+
+    private class VueHalo(contexte: Context) : View(contexte) {
+        private val densite = resources.displayMetrics.density
+        private val pinceau = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5 * densite }
+        private val cadre = RectF()
+        private var phase = 0f
+        private var pause = false
+        var leger = false
+            set(v) { if (field != v) { field = v; if (v && animation.isRunning) animation.pause() else if (!v && !pause && animation.isPaused) animation.resume(); invalidate() } }
+        private val animation = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 2_400; repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+        }
+
+        private var fin = 0f           // 0 → 1 pendant l'animation de fin
+        private var finAnim: ValueAnimator? = null
+
+
+        fun montrer(oui: Boolean, enPause: Boolean) {
+            pause = enPause
+            // en pause, le halo s'arrête de bouger (on ne croit pas que l'IA travaille encore)
+            if (enPause && animation.isRunning) animation.pause() else if (!enPause && animation.isPaused) animation.resume()
+            if (oui) {
+                finAnim?.cancel(); finAnim = null; fin = 0f
+                if (visibility != VISIBLE) { visibility = VISIBLE; animation.start(); if (enPause) animation.pause() }
+            } else if (visibility == VISIBLE && finAnim == null) {
+                // Fin de séance : le liseré passe au vert, s'élargit et s'efface (on voit nettement que c'est fini)
+                finAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 900
+                    addUpdateListener { fin = it.animatedValue as Float; invalidate() }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(a: android.animation.Animator) {
+                            if (fin >= 1f) { animation.cancel(); visibility = GONE; fin = 0f }
+                            finAnim = null
+                        }
+                    })
+                    start()
+                }
+            }
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val e = pinceau.strokeWidth / 2
+            cadre.set(e, e, width - e, height - e)
+            if (fin > 0f) {
+                // Animation de fin : vert, plus épais, qui s'efface
+                pinceau.shader = null
+                pinceau.color = 0xFF5EE3A1.toInt()
+                pinceau.alpha = ((1f - fin) * 255).toInt().coerceIn(0, 255)
+                pinceau.strokeWidth = 5 * densite * (1f + 1.6f * fin)
+                val e2 = pinceau.strokeWidth / 2
+                cadre.set(e2, e2, width - e2, height - e2)
+                canvas.drawRoundRect(cadre, 28 * densite, 28 * densite, pinceau)
+                pinceau.alpha = 255; pinceau.strokeWidth = 5 * densite
+                return
+            }
+            if (leger && !pause) { // l'IA travaille sans l'écran : à peine visible, pas d'animation
+                pinceau.shader = null; pinceau.color = 0x5590A4C8; pinceau.strokeWidth = 2 * densite
+                val e2 = pinceau.strokeWidth / 2
+                cadre.set(e2, e2, width - e2, height - e2)
+                canvas.drawRoundRect(cadre, 28 * densite, 28 * densite, pinceau)
+                pinceau.strokeWidth = 5 * densite; return
+            }
+            val couleurs = if (pause) intArrayOf(0xFFFFB45E.toInt(), 0x66FFB45E, 0xFFFFB45E.toInt())
+                           else intArrayOf(0xFFB39DFF.toInt(), 0xFF7C5CFA.toInt(), 0x55B39DFF, 0xFFB39DFF.toInt())
+            val decalage = phase * (width + height)
+            pinceau.shader = LinearGradient(-decalage, 0f, width + height - decalage, height.toFloat(), couleurs, null, Shader.TileMode.MIRROR)
+            val rayon = 28 * densite
+            canvas.drawRoundRect(cadre, rayon, rayon, pinceau)
+        }
+    }
+}

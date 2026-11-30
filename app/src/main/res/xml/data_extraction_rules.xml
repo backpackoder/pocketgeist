@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Data extraction rules for API 31+.
+   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Exclude device_id from backup to ensure unique IDs per device/emulator -->
+        <exclude domain="sharedpref" path="pg_device.xml"/>
+        <exclude domain="sharedpref" path="pg_secrets.xml"/>
+        <exclude domain="sharedpref" path="pg_ia.xml"/>
+        <exclude domain="sharedpref" path="pg_connecteur.xml"/>
+        <exclude domain="sharedpref" path="pg_distant.xml"/>
+        <exclude domain="file" path="journal-diagnostic.jsonl"/>
+        <exclude domain="file" path="pg_conso.json"/>
+        <exclude domain="file" path="pg_sessions.json"/>
+        <exclude domain="sharedpref" path="pg_sms.xml"/>
+    </cloud-backup>
+    <device-transfer>
+        <!-- Exclude device_id from device transfer to ensure unique IDs -->
+        <exclude domain="sharedpref" path="pg_device.xml"/>
+        <exclude domain="sharedpref" path="pg_secrets.xml"/>
+        <exclude domain="sharedpref" path="pg_ia.xml"/>
+        <exclude domain="sharedpref" path="pg_connecteur.xml"/>
+        <exclude domain="sharedpref" path="pg_distant.xml"/>
+        <exclude domain="file" path="journal-diagnostic.jsonl"/>
+        <exclude domain="sharedpref" path="pg_sms.xml"/>
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,232 @@
+package com.backpackoder.pocketgeist.pocketgeist
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.backpackoder.pocketgeist.service.ActionDispatcher
+import com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService
+import org.java_websocket.client.WebSocketClient
+import org.java_websocket.handshake.ServerHandshake
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.util.concurrent.Executors
+
+/**
+ * Pocketgeist : le connecteur de l'appli Claude (désactivé par défaut, Réglages → Connecteur).
+ * Le téléphone garde une connexion sortante vers le connecteur (par défaut l'instance commune sur Cloudflare) :
+ * rien à ouvrir chez soi, pas de Tailscale. L'appli Claude se connecte au même connecteur avec le code à 6 chiffres
+ * affiché ici ; ses demandes arrivent par cette connexion et passent par le même dispatcher que l'API locale, donc
+ * avec toutes les protections (pause, réglages protégés, halo, bulle).
+ * Identifiant et secret de l'appareil : réglages privés `pg_connecteur`, exclus des sauvegardes.
+ */
+object Connecteur {
+    const val ADRESSE_COMMUNE = "https://pocketgeist-connector.backpackoder.workers.dev"
+    private const val ANCIENNE_ADRESSE = "https://pocketgeist-connecteur.backpackoder.workers.dev" // avant le 03/11/2026
+    private const val PREFS = "pg_connecteur"
+
+    @Volatile var connecte = false
+        private set
+    var surEtat: (() -> Unit)? = null
+
+    private var client: WebSocketClient? = null
+    private var appli: Context? = null
+    private val principal = Handler(Looper.getMainLooper())
+    private val travail = Executors.newSingleThreadExecutor()
+    private var attente = 5_000L
+
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun actif(c: Context) = prefs(c).getBoolean("actif", false)
+    fun adresse(c: Context): String {
+        val a = prefs(c).getString("adresse", ADRESSE_COMMUNE)!!.trimEnd('/')
+        if (a == ANCIENNE_ADRESSE) { // l'instance commune a changé de nom : nouvelle adresse, nouvelle inscription
+            prefs(c).edit().putString("adresse", ADRESSE_COMMUNE).remove("id").remove("secret").apply()
+            return ADRESSE_COMMUNE
+        }
+        return a
+    }
+
+    fun regler(c: Context, actif: Boolean, adresse: String) {
+        val ancienne = adresse(c)
+        val nouvelle = adresse.trim().trimEnd('/').ifBlank { ADRESSE_COMMUNE }
+        prefs(c).edit().putBoolean("actif", actif).putString("adresse", nouvelle).apply {
+            if (nouvelle != ancienne) remove("id").remove("secret") // autre connecteur : nouvelle inscription
+        }.apply()
+        arreter()
+        if (actif) demarrer(c)
+    }
+
+    /** Lancé avec le service d'accessibilité ; ne fait rien si le connecteur est désactivé. */
+    fun demarrer(c: Context) {
+        appli = c.applicationContext
+        if (!actif(c)) return
+        travail.execute { connecter() }
+    }
+
+    fun arreter() {
+        principal.removeCallbacksAndMessages(null)
+        try { client?.close() } catch (_: Exception) { }
+        client = null
+        connecte = false
+        principal.post { surEtat?.invoke() }
+    }
+
+    private fun appel(c: Context, chemin: String, avecAuth: Boolean, corps: JSONObject = JSONObject()): JSONObject {
+        val cn = URL(adresse(c) + chemin).openConnection() as HttpURLConnection
+        try {
+            cn.requestMethod = "POST"; cn.connectTimeout = 15_000; cn.readTimeout = 20_000; cn.doOutput = true
+            if (avecAuth) cn.setRequestProperty("Authorization", "Bearer ${prefs(c).getString("id", "")}:${prefs(c).getString("secret", "")}")
+            cn.outputStream.use { it.write(corps.toString().toByteArray()) }
+            val code = cn.responseCode
+            val texte = (if (code in 200..299) cn.inputStream else cn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return JSONObject(texte)
+        } finally { cn.disconnect() }
+    }
+
+    // une seule inscription à la fois : à la première utilisation, la liaison et la demande de code s'inscrivaient en même
+    // temps, avec deux identifiants différents ; l'appli Claude se reliait à celui qui n'était jamais en ligne (27/11/2026)
+    @Synchronized
+    private fun inscrire(c: Context) {
+        if (prefs(c).getString("id", "").isNullOrBlank()) {
+            val r = appel(c, "/appareil/inscription", false, JSONObject().put("genre", "telephone").put("nom", nomAppareil()))
+            prefs(c).edit().putString("id", r.getString("appareil_id")).putString("secret", r.getString("secret")).putBoolean("nomme", true).apply()
+        }
+        // le nom de l'appareil, pour que l'IA le reconnaisse parmi plusieurs (inscriptions d'avant la 1.23)
+        if (!prefs(c).getBoolean("nomme", false)) try {
+            appel(c, "/appareil/nom", true, JSONObject().put("nom", nomAppareil())); prefs(c).edit().putBoolean("nomme", true).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun nomAppareil(): String {
+        val marque = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        val modele = android.os.Build.MODEL.orEmpty()
+        return (if (modele.startsWith(marque, ignoreCase = true)) modele else "$marque $modele").trim().take(40)
+    }
+
+    private fun connecter() {
+        val c = appli ?: return
+        if (!actif(c) || client != null) return
+        try {
+            inscrire(c)
+            val ws = URI(adresse(c).replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/appareil/ws")
+            val entetes = mapOf("Authorization" to "Bearer ${prefs(c).getString("id", "")}:${prefs(c).getString("secret", "")}")
+            val cl = object : WebSocketClient(ws, entetes) {
+                override fun onOpen(h: ServerHandshake?) {
+                    connecte = true; attente = 5_000L
+                    principal.post { surEtat?.invoke() }
+                    garderEnVie(this)
+                }
+                override fun onMessage(message: String?) {
+                    if (message == null || message == "pong") return
+                    travail.execute { executer(this, message) }
+                }
+                override fun onClose(code: Int, raison: String?, distant: Boolean) {
+                    if (client !== this) return // pas un ancien (audit)
+                    // fiche effacée sur le connecteur (410 à la connexion, 4401 en cours) : nouvelle inscription
+                    if (code == 4401 || raison.orEmpty().contains(" 410")) prefs(c).edit().remove("id").remove("secret").remove("nomme").apply()
+                    perdu()
+                }
+                override fun onError(ex: Exception?) { }
+            }
+            if (ws.scheme == "wss") cl.setSocketFactory(javax.net.ssl.SSLSocketFactory.getDefault())
+            client = cl
+            cl.connect()
+        } catch (_: Exception) {
+            client = null
+            perdu()
+        }
+    }
+
+    private fun perdu() {
+        val c = appli
+        client = null
+        connecte = false
+        principal.post { surEtat?.invoke() }
+        if (c != null && actif(c)) {
+            principal.postDelayed({ travail.execute { connecter() } }, attente)
+            attente = (attente * 2).coerceAtMost(120_000L)
+        }
+    }
+
+    private fun garderEnVie(cl: WebSocketClient) {
+        principal.postDelayed({
+            if (client === cl && cl.isOpen) { try { cl.send("ping") } catch (_: Exception) { }; garderEnVie(cl) }
+        }, 45_000L)
+    }
+
+    /** Un ordre du connecteur : {"id", "method", "params"} → même dispatcher que l'API locale → {"id", "result"}. */
+    private fun executer(cl: WebSocketClient, message: String) {
+        val d = try { JSONObject(message) } catch (_: Exception) { return }
+        val id = d.opt("id")
+        // le navigateur cloud de la personne : ce téléphone relaie (fil à part : une attente là-bas ne bloque pas le téléphone)
+        when (d.optString("method")) {
+            "distant/etat" -> {
+                val c = appli
+                val r = JSONObject().put("relie", c != null && Distant.relie(c)).put("nom", Distant.nom)
+                try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
+                return
+            }
+            "distant/appel" -> {
+                val c = appli ?: return
+                val p = d.optJSONObject("params") ?: JSONObject()
+                Thread({
+                    val r = Distant.appelIA(c, p.optString("action"), p.optJSONObject("donnees") ?: JSONObject())
+                    try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
+                }, "pg-distant-relais").apply { isDaemon = true; start() }
+                return
+            }
+        }
+        val service = PocketgeistAccessibilityService.getInstance()
+        val reponse = if (service == null) {
+            JSONObject().put("id", id).put("result", JSONObject().put("status", "error").put("error", "Accessibilité de Pocketgeist désactivée"))
+        } else {
+            val r = try {
+                service.getActionDispatcher().dispatch(d.optString("method"), d.optJSONObject("params") ?: JSONObject(),
+                    ActionDispatcher.Origin.WEBSOCKET_REVERSE).toJson()
+            } catch (e: Exception) { JSONObject().put("status", "error").put("error", e.message ?: "erreur").toString() }
+            JSONObject().put("id", id).put("result", try { JSONObject(r) } catch (_: Exception) { r })
+        }
+        try { cl.send(reponse.toString()) } catch (_: Exception) { }
+    }
+
+    /** Code à 6 chiffres (2 minutes) à taper dans la page de connexion de l'appli Claude. */
+    fun demanderCode(c: Context): String {
+        inscrire(c)
+        return appel(c, "/appareil/code", true).getString("code")
+    }
+
+    /** Valide la demande de connexion ouverte dans la page du connecteur (bouton « Ouvrir Pocketgeist pour autoriser »). */
+    /** Le nom de l'IA qui demande, tel que le connecteur le connaît. */
+    fun nomDemande(c: Context, demande: String): String? {
+        inscrire(c)
+        return appel(c, "/appareil/demande", true, JSONObject().put("demande", demande)).optString("nom").ifBlank { null }
+    }
+
+    fun approuver(c: Context, demande: String) {
+        inscrire(c)
+        val cn = URL(adresse(c) + "/appareil/approuver").openConnection() as HttpURLConnection
+        try {
+            cn.requestMethod = "POST"; cn.connectTimeout = 15_000; cn.readTimeout = 20_000; cn.doOutput = true
+            cn.setRequestProperty("Content-Type", "application/json")
+            cn.setRequestProperty("Authorization", "Bearer ${prefs(c).getString("id", "")}:${prefs(c).getString("secret", "")}")
+            cn.outputStream.use { it.write(JSONObject().put("demande", demande).toString().toByteArray()) }
+            val code = cn.responseCode
+            if (code == 410) throw IllegalStateException("demande expirée : rouvre la page de connexion")
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        } finally { cn.disconnect() }
+    }
+
+    /** Nombre de comptes Claude reliés à ce téléphone (exception si le connecteur ne sait pas répondre). */
+    fun comptes(c: Context): Int { inscrire(c); return appel(c, "/appareil/comptes", true).getInt("comptes") }
+
+    /** Déconnecte tous les comptes Claude reliés à ce téléphone et efface sa fiche sur le connecteur ; le téléphone
+     *  oublie son identifiant (nouvelle inscription, sans aucune connexion, si le connecteur reste allumé). */
+    fun revoquer(c: Context) {
+        appel(c, "/appareil/revoquer", true)
+        prefs(c).edit().remove("id").remove("secret").remove("nomme").apply()
+        arreter()
+        if (actif(c)) demarrer(c)
+    }
+}
