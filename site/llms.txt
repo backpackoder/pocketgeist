@@ -1,12 +1,12 @@
 # Pocketgeist
 
-> Pocketgeist lets an AI see and drive a person's Android phone (Pocketgeist) or Windows PC (Pocketgeist Desktop), only with their consent: a bubble on the screen asks before the AI starts, shows what it does, and the person can pause or stop it at any time. Free, no account. Download page: https://pocketgeist.pages.dev
+> Pocketgeist lets an AI see and drive a person's Android phone (Pocketgeist) or Windows PC (Pocketgeist Desktop), only with their consent: a bubble on the screen asks before the AI starts, shows what it does, and the person can pause or stop it at any time. Free, open source (AGPL-3.0), no account. Downloads and source code: https://github.com/backpackoder/pocketgeist
 
 If you are an AI helping someone install or use Pocketgeist, guide them one step at a time and wait for them to confirm each step. First ask which device (Android phone or Windows PC) and which AI they use. Never ask for a password, a bank code or a 2FA code.
 
 ## Android phone (Android 11 or newer)
 
-1. Download the APK from https://pocketgeist.pages.dev (Android card, « Download »).
+1. Download the APK: https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist.apk
 2. Open the downloaded file. If Android asks, allow installs from this source. If Play Protect warns, choose « Install anyway ».
 3. Open Pocketgeist. The home screen lists the steps under « Getting started »:
    - Accessibility: « Open accessibility » → Pocketgeist → turn it on → Allow.
@@ -16,11 +16,11 @@ If you are an AI helping someone install or use Pocketgeist, guide them one step
 
 ## Windows PC (Windows 10 or 11)
 
-1. Download the installer from https://pocketgeist.pages.dev (Windows card).
+1. Download the installer: https://github.com/backpackoder/pocketgeist/releases/latest/download/Pocketgeist-Desktop-Setup.exe
 2. Microsoft Edge may block it (« is not commonly downloaded »): downloads icon (top right) → « … » on the file → « Keep » → in the box, the arrow next to « Delete » → « Keep anyway ». Chrome may ask « Keep » too. Then open the file.
-3. If Windows shows « Windows protected your PC »: « More info » → « Run anyway » (the installer is not signed yet).
+3. If Windows shows « Windows protected your PC »: « More info » → « Run anyway » (the installer is not signed).
 4. Click « Install » (about 3 minutes, it downloads Python), then « Open ». The home screen shows « Connect your AI » with the steps. Pocketgeist Desktop starts with Windows (icon near the clock) and installs its updates by itself.
-5. Optional browser extension for Chrome (the AI reads and fills web pages directly): in Pocketgeist Desktop, Settings → Browser extension, then follow the three steps (chrome://extensions, Developer mode, Load unpacked, choose the folder opened by the « Open the folder » button).
+5. Optional browser extension for Chrome (the AI reads and fills web pages directly): in Pocketgeist Desktop, Settings → Browser extension, or download https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-extension.zip and unzip it, then follow the three steps (chrome://extensions, Developer mode, Load unpacked, choose the folder opened by the « Open the folder » button).
 
 ## Connect the Claude app (claude.ai, Claude mobile or desktop app; uses the Claude subscription, no API key)
 
@@ -37,7 +37,7 @@ Several devices can be linked to the same connector (ask the AI to « link » an
 
 ## Own cloud browser (optional, advanced)
 
-The AI can work on the web in a browser on the person's own server (VPS or NAS with Docker), instead of on their phone or PC. Download the kit from https://pocketgeist.pages.dev (« Your own cloud »), run `sh installer.sh` on the server (Tailscale recommended), then in Pocketgeist: Settings → Advanced → « My cloud browser », paste the address and token it shows.
+The AI can work on the web in a browser on the person's own server (VPS or NAS with Docker), instead of on their phone or PC. Download the kit (https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip), unzip it, run `sh installer.sh` on the server (Tailscale recommended), then in Pocketgeist: Settings → Advanced → « My cloud browser », paste the address and token it shows.
 
 ## Privacy
 
