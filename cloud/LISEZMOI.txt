@@ -12,7 +12,7 @@ Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres (le téléphone 
 1. Le plus simple : Tailscale (gratuit), sur ce serveur et sur ton téléphone ou ton PC.
    https://tailscale.com/download
 2. Sur le serveur, dans ce dossier :   sudo sh installer.sh
-3. Dans Pocketgeist : Réglages → Mon navigateur cloud, colle l'adresse et le jeton affichés.
+3. Dans Pocketgeist (téléphone ou PC) : onglet Mon cloud → Relier mon cloud, tape l'adresse et le code affichés.
 4. Dans l'appli Claude, demande une tâche sur le web : la bulle de Pocketgeist propose de la faire dans ton cloud.
 5. La page Mon cloud : ouvre l'adresse « Page Mon cloud » affichée (port 8045) et entre le jeton, ou le code
    d'appairage à 6 chiffres affiché (valable 10 minutes, une fois). Un autre code :

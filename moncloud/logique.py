@@ -423,7 +423,11 @@ SUITES_PERMISES = ("/", "/?vue=navigateur", "/?vue=telephone")
 
 
 def suite_permise(suite):
+    import re
     s = str(suite or "/")
+    # la page, avec au plus la vue et le thème choisis dans l'appli
+    if re.fullmatch(r"/(\?(vue=(navigateur|telephone))?(&?theme=(clair|sombre|nuit|systeme))?)?", s):
+        return s
     return s if s in SUITES_PERMISES or (s.startswith("/ecran") and "//" not in s and "\\" not in s and ".." not in s) else "/"
 
 
