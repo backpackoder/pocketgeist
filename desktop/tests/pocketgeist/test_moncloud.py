@@ -184,14 +184,14 @@ class TestFenetreMonCloud(Base):
         req = self.appels[0]
         self.assertEqual(req.full_url, "http://100.64.0.1:8045/api/lien-connexion")
         self.assertEqual(req.get_header("Authorization"), "Bearer " + "j" * 64)
-        self.assertEqual(json.loads(req.data), {"suite": "/?vue=navigateur"})
+        self.assertEqual(json.loads(req.data), {"suite": "/?vue=navigateur&theme=systeme"})
 
     def test_lien_absent_ou_douteux(self):
         """Un serveur sans ce lien (404) ou un lien vers ailleurs : la page de Mon cloud elle-même."""
         for r in (erreur_http(404, {"erreur": "introuvable"}), Reponse(200, {"lien": "//ailleurs.fr/x"}),
                   Reponse(200, {"lien": "https://ailleurs.fr/connexion?c=1"}), urllib.error.URLError("x")):
             self.serveur(r)
-            self.assertEqual(moncloud.lien_connexion(), "http://100.64.0.1:8045/?vue=navigateur")
+            self.assertEqual(moncloud.lien_connexion(), "http://100.64.0.1:8045/?vue=navigateur&theme=systeme")
 
     def test_redirection_jamais_suivie(self):
         """Une redirection emporterait le jeton vers une autre adresse."""
