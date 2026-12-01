@@ -80,7 +80,9 @@ export default {
       }
       if (p === "/appareil/code" && req.method === "POST") {
         const [id, secret] = authAppareil(req, url);
-        const r = await rpc(registre(env), "/code", { id, secret });
+        const d = await req.json().catch(() => ({}));
+        // confirmer : l'appli confirmera la liaison elle-même après le code (versions du 01/12/2026 et suivantes)
+        const r = await rpc(registre(env), "/code", { id, secret, confirmer: !!(d && d.confirmer) });
         return r.ok ? json({ code: r.code, expire_s: DUREE_CODE }) : json({ erreur: "refusé" }, 401);
       }
       if (p === "/appareil/comptes" && req.method === "POST") {
@@ -94,6 +96,12 @@ export default {
         const d = await req.json().catch(() => ({}));
         const r = await rpc(registre(env), "/approuver", { id, secret, d: String(d.demande || "") });
         return r.ok ? json({ ok: true, nom: r.nom }) : json({ erreur: r.raison || "refusé" }, r.raison ? 410 : 401);
+      }
+      if (p === "/appareil/refuser" && req.method === "POST") { // la personne a refusé la liaison sur son appareil
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const r = await rpc(registre(env), "/refuser", { id, secret, d: String(d.demande || "") });
+        return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
       }
       if (p === "/appareil/demande" && req.method === "POST") { // le nom de l'IA qui demande : pas celui du lien, qu'on peut truquer
         const [id, secret] = authAppareil(req, url);
@@ -126,7 +134,7 @@ export default {
       if (p === "/authorize/etat") {
         // la page attend que le téléphone autorise ; une fois autorisé, elle repart vers l'appli de l'IA
         const r = await rpc(registre(env), "/demande_etat", { d: url.searchParams.get("d") || "" });
-        if (!r.ok) return json({ fin: true });
+        if (!r.ok) return json({ fin: true, refusee: !!r.refusee });
         if (!r.pret) return json({ pret: false });
         const retour = new URL(r.redirect_uri);
         retour.searchParams.set("code", r.code_oauth);
@@ -177,13 +185,19 @@ function authAppareil(req, url) {
 const TEXTES = {
   fr: { lang: "fr", intro: (n) => `${n} demande à piloter tes appareils avec Pocketgeist.`, ouvrir: "Ouvrir Pocketgeist pour autoriser",
         attente: "En attente de ta réponse dans Pocketgeist…", pc: "Avec un code : dans Pocketgeist (sur ton téléphone ou ton PC) : Réglages → Connecteur → « Afficher un code », puis tape-le ici (valable 2 minutes).",
-        bouton: "Autoriser avec le code", code_tel: "Voir mon code dans Pocketgeist", ou_code: "Ou avec un code : ouvre Pocketgeist, copie le code, reviens ici et colle-le.", faux: "Code faux ou expiré.", trop: "Trop d'essais : demande un nouveau code dans Pocketgeist.", ton_ia: "Ton IA" },
+        bouton: "Autoriser avec le code", code_tel: "Voir mon code dans Pocketgeist", ou_code: "Ou avec un code : ouvre Pocketgeist, copie le code, reviens ici et colle-le.", faux: "Code faux ou expiré.", trop: "Trop d'essais : demande un nouveau code dans Pocketgeist.", ton_ia: "Ton IA",
+        confirmer: (n) => `Code bon. Pour relier ${n}, confirme maintenant dans Pocketgeist, sur l'appareil qui a affiché le code.`,
+        refuse: "Refusé sur l'appareil : rien n'est relié.", expire: "Pas de réponse de l'appareil : recommence depuis l'appli de ton IA." },
   es: { lang: "es", intro: (n) => `${n} pide controlar tus dispositivos con Pocketgeist.`, ouvrir: "Abrir Pocketgeist para permitir",
         attente: "Esperando tu respuesta en Pocketgeist…", pc: "Con un código: en Pocketgeist (en tu teléfono o tu PC): Ajustes → Conector → « Mostrar un código », y escríbelo aquí (válido 2 minutos).",
-        bouton: "Permitir con el código", code_tel: "Ver mi código en Pocketgeist", ou_code: "O con un código: abre Pocketgeist, copia el código, vuelve aquí y pégalo.", faux: "Código incorrecto o caducado.", trop: "Demasiados intentos: pide un código nuevo en Pocketgeist.", ton_ia: "Tu IA" },
+        bouton: "Permitir con el código", code_tel: "Ver mi código en Pocketgeist", ou_code: "O con un código: abre Pocketgeist, copia el código, vuelve aquí y pégalo.", faux: "Código incorrecto o caducado.", trop: "Demasiados intentos: pide un código nuevo en Pocketgeist.", ton_ia: "Tu IA",
+        confirmer: (n) => `Código correcto. Para vincular ${n}, confírmalo ahora en Pocketgeist, en el dispositivo que mostró el código.`,
+        refuse: "Rechazado en el dispositivo: no se ha vinculado nada.", expire: "Sin respuesta del dispositivo: vuelve a empezar desde la app de tu IA." },
   en: { lang: "en", intro: (n) => `${n} asks to control your devices with Pocketgeist.`, ouvrir: "Open Pocketgeist to allow",
         attente: "Waiting for your answer in Pocketgeist…", pc: "With a code: in Pocketgeist (on your phone or PC): Settings → Connector → « Show a code », then type it here (valid 2 minutes).",
-        bouton: "Allow with the code", code_tel: "See my code in Pocketgeist", ou_code: "Or with a code: open Pocketgeist, copy the code, come back here and paste it.", faux: "Wrong or expired code.", trop: "Too many attempts: get a new code in Pocketgeist.", ton_ia: "Your AI" },
+        bouton: "Allow with the code", code_tel: "See my code in Pocketgeist", ou_code: "Or with a code: open Pocketgeist, copy the code, come back here and paste it.", faux: "Wrong or expired code.", trop: "Too many attempts: get a new code in Pocketgeist.", ton_ia: "Your AI",
+        confirmer: (n) => `Code accepted. To link ${n}, confirm now in Pocketgeist, on the device that showed the code.`,
+        refuse: "Declined on the device: nothing is linked.", expire: "No answer from the device: start again from your AI's app." },
 };
 function langue(req) {
   const l = (req.headers.get("accept-language") || "").toLowerCase();
@@ -206,6 +220,14 @@ ${demande ? `<a class="o" href="pocketgeist://approuver?d=${echap(demande)}&amp;
 <input name="code_tel" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="••••••" autofocus>
 <button type="submit">${t.bouton}</button></form></div></body></html>`;
 
+const ATTENTE = (t, nom, demande) => `<!doctype html><html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocketgeist</title><link rel="icon" href="/icon.png"><style>body{background:#14111f;color:#f2eeff;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:40px 16px}
+.c{max-width:420px;background:#1e1a2e;border:1px solid #3a3360;border-radius:20px;padding:28px}h1{font-size:22px;margin:0 0 12px}p{color:#c9c2e6;line-height:1.5}.p{font-size:14px;color:#a79fc9}.e{color:#ff8a8a}</style></head>
+<body><div class="c"><h1><img src="/icon.svg" width="34" height="34" style="vertical-align:middle;border-radius:9px;margin-right:8px">Pocketgeist</h1>
+<p>${echap(t.confirmer(nom))}</p><p class="p" id="att">${t.attente}</p>
+<script>const i=setInterval(async()=>{try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret){clearInterval(i);location.href=r.url}
+if(r.fin){clearInterval(i);const a=document.getElementById("att");a.className="e";a.textContent=r.refusee?${JSON.stringify(t.refuse)}:${JSON.stringify(t.expire)}}}catch(e){}},2000)</script></div></body></html>`;
+
 async function autoriser(req, env, url) {
   const params = req.method === "POST" ? Object.fromEntries(new URLSearchParams(await req.text())) : Object.fromEntries(url.searchParams);
   const { code_tel, ...p } = params;
@@ -221,8 +243,13 @@ async function autoriser(req, env, url) {
     return html(PAGE(t, cache, "", nom, dem.d, /android|windows/i.test(req.headers.get("user-agent") || "")));
   }
   const r = await rpc(registre(env), "/echanger_code", { code: String(code_tel || "").replace(/\s/g, ""), client_id: p.client_id,
-    redirect_uri: p.redirect_uri, challenge: p.code_challenge, ip: req.headers.get("cf-connecting-ip") || "" });
+    redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom, ip: req.headers.get("cf-connecting-ip") || "" });
   if (!r.ok) return html(PAGE(t, cache, r.trop ? t.trop : t.faux, nom, "", /android|windows/i.test(req.headers.get("user-agent") || "")), r.trop ? 403 : 200);
+  if (r.attente) {
+    // l'appareil demande la confirmation à la personne ; la page attend sa réponse, puis repart vers l'appli de l'IA
+    await rpc(appareil(env, r.app), "/appel", { methode: "liaison/confirmer", params: { demande: r.attente, nom }, delai: 8 }).catch(() => {});
+    return html(ATTENTE(t, nom, r.attente));
+  }
   const retour = new URL(p.redirect_uri);
   retour.searchParams.set("code", r.code_oauth);
   if (p.state) retour.searchParams.set("state", p.state);
@@ -326,7 +353,7 @@ export class Registre {
       case "/code": {
         if (!(await okApp())) return json({ ok: false });
         const code = code6();
-        await this.s.put("code:" + code, { app: d.id, expire: maintenant + DUREE_CODE });
+        await this.s.put("code:" + code, { app: d.id, confirmer: !!d.confirmer, expire: maintenant + DUREE_CODE });
         return json({ ok: true, code });
       }
       case "/revoquer": {
@@ -369,9 +396,16 @@ export class Registre {
       case "/demande_etat": {
         const g = await this.s.get("demande:" + (d.d || ""));
         if (!g || g.expire < maintenant) return json({ ok: false });
+        if (g.refusee) { await this.s.delete("demande:" + d.d); return json({ ok: false, refusee: true }); }
         if (!g.code_oauth) return json({ ok: true, pret: false });
         await this.s.delete("demande:" + d.d);
         return json({ ok: true, pret: true, code_oauth: g.code_oauth, redirect_uri: g.redirect_uri, state: g.state });
+      }
+      case "/refuser": {
+        if (!(await okApp())) return json({ ok: false });
+        const g = await this.s.get("demande:" + (d.d || ""));
+        if (g && (!g.app || g.app === d.id) && !g.code_oauth) { g.refusee = true; await this.s.put("demande:" + d.d, g); }
+        return json({ ok: true });
       }
       case "/demande_lire": {
         if (!(await okApp())) return json({ ok: false });
@@ -381,7 +415,9 @@ export class Registre {
       case "/approuver": {
         if (!(await okApp())) return json({ ok: false });
         const g = await this.s.get("demande:" + (d.d || ""));
-        if (!g || g.expire < maintenant || g.code_oauth) return json({ ok: false, raison: "expiree" });
+        if (!g || g.expire < maintenant || g.code_oauth || g.refusee) return json({ ok: false, raison: "expiree" });
+        // après un code : seul l'appareil qui l'a montré peut confirmer (01/12/2026)
+        if (g.app && g.app !== d.id) return json({ ok: false, raison: "expiree" });
         const code_oauth = aleatoire(32);
         await this.s.put("auth:" + code_oauth, { app: d.id, client_id: g.client_id, redirect_uri: g.redirect_uri, challenge: g.challenge, expire: maintenant + DUREE_AUTORISATION });
         g.code_oauth = code_oauth;
@@ -396,6 +432,14 @@ export class Registre {
         if (!c || c.expire < maintenant) { await this.echec(d.ip); return json({ ok: false }); }
         await this.s.delete("code:" + d.code);
         this.essais.delete(d.client_id);
+        if (c.confirmer) {
+          // le code seul ne suffit plus : l'appareil qui l'a montré demande « Autoriser ? » à la personne (01/12/2026).
+          // Deviner un code ne relie donc rien : il faudrait aussi que la personne accepte sur son appareil.
+          const id = aleatoire(16);
+          await this.s.put("demande:" + id, { client_id: d.client_id, redirect_uri: d.redirect_uri, challenge: d.challenge, state: d.state || "",
+            nom: d.nom || "", app: c.app, expire: maintenant + DUREE_DEMANDE });
+          return json({ ok: true, attente: id, app: c.app });
+        }
         const code_oauth = aleatoire(32);
         await this.s.put("auth:" + code_oauth, { app: c.app, client_id: d.client_id, redirect_uri: d.redirect_uri, challenge: d.challenge, expire: maintenant + DUREE_AUTORISATION });
         return json({ ok: true, code_oauth });
@@ -727,11 +771,11 @@ const OUTILS = {
       }
       return "PAUSE: pas encore de réponse. Rappelle l'action « question » avec la même question pour attendre encore (elle n'est pas reposée).";
     }],
-  telephone_autoriser: ["La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES ou APPLI_PROTEGEE) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, ou appli:<paquet> pour une appli interdite ; raison = une phrase : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. N'insiste jamais après un non.",
+  telephone_autoriser: ["La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES ou APPLI_PROTEGEE) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, envoi_ia (envoyer, payer, supprimer, publier : réponse « PROTEGE: ENVOI »), fichiers_lire (PC : lire un fichier), ou appli:<paquet> pour une appli interdite ; raison = une phrase : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. N'insiste jamais après un non.",
     { reglage: { type: "string" }, raison: { type: "string" } }, ["reglage"], async (s, a) => {
       const r = await geste(s, "session/autoriser", { reglage: String(a.reglage || ""), raison: String(a.raison || "").slice(0, 200) });
       if (String(r).includes("deja")) return "Déjà autorisé.";
-      if (String(r).includes("inconnu")) return "Réglage inconnu : mdp_ia, connexion_ia, reglages_ia ou install_ia.";
+      if (String(r).includes("inconnu")) return "Réglage inconnu : mdp_ia, connexion_ia, reglages_ia, install_ia, envoi_ia ou fichiers_lire.";
       for (let i = 0; i < 40; i++) {
         await attendre(3000);
         const e = await geste(s, "session/droit_etat", {}).catch(() => null);

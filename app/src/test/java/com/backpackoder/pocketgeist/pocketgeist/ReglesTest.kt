@@ -54,4 +54,14 @@ class ReglesTest {
         // un vrai geste ensuite (10 900 ms) : la main m'est redemandée
         assertTrue(Regles.redemanderEcran(false, true, false, 10_900L, 11_000L, 10_050L))
     }
+
+    @Test
+    fun boutonsSensibles() {
+        for (x in listOf("Envoyer", "Send", "Enviar", "Payer", "Pay now", "Comprar", "Commander", "Supprimer", "Delete forever",
+                "Publier.", "Post", "Transférer", "Confirmer le paiement", "Vider la corbeille"))
+            org.junit.Assert.assertTrue(x, Regles.libelleSensible(x))
+        for (x in listOf("", "Lire la suite", "Envoyer un message à Paul", "Order history", "Paramètres", "Rechercher"))
+            org.junit.Assert.assertFalse(x, Regles.libelleSensible(x))
+        org.junit.Assert.assertFalse(Regles.libelleSensible(null))
+    }
 }

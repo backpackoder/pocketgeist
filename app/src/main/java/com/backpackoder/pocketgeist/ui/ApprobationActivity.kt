@@ -8,7 +8,8 @@ import com.backpackoder.pocketgeist.pocketgeist.Connecteur
 
 /**
  * Pocketgeist : « Autoriser Claude à piloter ce téléphone ? ». S'ouvre depuis le bouton de la page de connexion du
- * connecteur (lien pocketgeist://approuver?d=<demande>&n=<nom de l'IA>) : plus de code à taper. Oui = le connecteur
+ * connecteur (lien pocketgeist://approuver?d=<demande>&n=<nom de l'IA>) : plus de code à taper. Aussi après un code tapé
+ * sur cette page (01/12/2026) : le connecteur l'ouvre par la liaison, le code seul ne relie rien. Oui = le connecteur
  * est activé s'il ne l'était pas, et la demande est validée ; la page repart toute seule vers l'appli de l'IA.
  */
 class ApprobationActivity : AppCompatActivity() {
@@ -40,6 +41,7 @@ class ApprobationActivity : AppCompatActivity() {
             annuler = getString(R.string.pg_approuver_non),
             surAbandon = {
                 if (local) com.backpackoder.pocketgeist.pocketgeist.Pilotage.approbationsLocales[demande] = false
+                else Thread { Connecteur.refuser(applicationContext, demande) }.start()
                 finish()
             })
     }

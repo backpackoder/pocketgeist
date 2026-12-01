@@ -77,6 +77,8 @@ DEFAUTS = {
     "reglages_ia": False,         # l'IA peut agir dans les réglages de Windows
     "install_ia": False,          # l'IA peut agir dans un programme d'installation
     "connexion_ia": False,        # l'IA peut cliquer « Se connecter » sur une page de connexion
+    "envoi_ia": False,            # l'IA peut cliquer Envoyer, Payer, Supprimer, Publier (01/12/2026)
+    "fichiers_lire": False,       # l'IA peut lire le contenu des fichiers par Commande sans ▶ (01/12/2026)
     "console_ia": False,          # l'IA peut ouvrir la console d'un navigateur et y lancer du code
     "applis_mode": "sauf",        # "sauf" (toutes sauf la liste) ou "seulement" (seulement la liste)
     "applis_liste": [],           # noms de programmes (ex. "keepass.exe")
@@ -162,7 +164,9 @@ DROITS = {"mdp_ia": ("taper des mots de passe", "type passwords", "escribir cont
           "connexion_ia": ("se connecter à tes comptes", "sign in to your accounts", "iniciar sesión en tus cuentas"),
           "reglages_ia": ("agir dans les réglages de Windows", "act in Windows settings", "actuar en los ajustes de Windows"),
           "install_ia": ("agir dans les installations", "act in installers", "actuar en las instalaciones"),
-          "console_ia": ("lancer du code dans une page web", "run code in a web page", "ejecutar código en una página web")}
+          "console_ia": ("lancer du code dans une page web", "run code in a web page", "ejecutar código en una página web"),
+          "envoi_ia": ("envoyer, payer, supprimer ou publier", "send, pay, delete or publish", "enviar, pagar, borrar o publicar"),
+          "fichiers_lire": ("lire le contenu de tes fichiers", "read the content of your files", "leer el contenido de tus archivos")}
 
 
 def nom_droit(cle: str) -> tuple:

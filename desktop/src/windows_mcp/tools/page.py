@@ -130,7 +130,8 @@ def register(mcp, *, get_desktop, get_analytics):
                                          jusqu_a=jusqu_a, secondes=secondes, attendre=attendre, code=code).items()
                   if v not in (None, False, "")}
         params["permis"] = {"mdp": _pg.autorise("mdp_ia"), "connexion": _pg.autorise("connexion_ia"),
-                            "script": _pg.autorise("console_ia"), "mots_connexion": protections.MOTS_CONNEXION.pattern}
+                            "script": _pg.autorise("console_ia"), "mots_connexion": protections.MOTS_CONNEXION.pattern,
+                            "envoi": _pg.autorise("envoi_ia"), "mots_envoi": protections.MOTS_SENSIBLES.pattern}
         # les numéros n valent pour l'onglet de la dernière lecture, même si la personne a changé d'onglet depuis
         if n and not onglet and action in ("cliquer", "ecrire", "defiler") and extension.dernier_onglet:
             params["onglet"] = extension.dernier_onglet

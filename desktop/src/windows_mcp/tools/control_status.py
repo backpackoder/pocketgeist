@@ -104,7 +104,8 @@ def register(mcp, *, get_desktop, get_analytics):
         description=(
             "Pocketgeist Desktop: the best way to do the task is switched off by the user (a *_PROTEGEE or MOT_DE_PASSE "
             "answer)? Propose to switch it on instead of staying stuck. reglage = mdp_ia, connexion_ia, reglages_ia, "
-            "install_ia, console_ia, or appli:<program.exe> for a forbidden app; raison = in the user's language, one sentence: what you want to do and why. The "
+            "install_ia, console_ia, envoi_ia (Send, Pay, Delete, Publish buttons: ENVOI_PROTEGE), fichiers_lire (read file "
+            "contents without ▶), or appli:<program.exe> for a forbidden app; raison = in the user's language, one sentence: what you want to do and why. The "
             "bubble asks them: ✓ for this session, ✓✓ always, ✕ no. Only they can answer. Then try again, or do it "
             "another way if they refuse. Ask only when it really helps; never insist after a no."
         ),
@@ -131,7 +132,8 @@ def register(mcp, *, get_desktop, get_analytics):
             "output. Often the fastest and most reliable way (files, folders, settings readout, programs, network…): "
             "prefer it to clicking when it solves the problem. The command is shown to the user under the bubble. "
             "Plain read commands (Get-*, Test-*, dir…, one simple pipeline) run at once; anything else waits for the user's "
-            "▶ first, so keep reads simple. Pocketgeist's own files and local server are refused. delai = timeout in seconds (default 60, at most 230). Never use it to read passwords or secrets."
+            "▶ first, so keep reads simple. Reading a file's content (Get-Content, type, Select-String…) also waits for ▶ "
+            "unless the user allowed it (Autoriser, reglage=fichiers_lire). Pocketgeist's own files and local server are refused. delai = timeout in seconds (default 60, at most 230). Never use it to read passwords or secrets."
         ),
         annotations=ToolAnnotations(
             title="Commande",
@@ -144,6 +146,7 @@ def register(mcp, *, get_desktop, get_analytics):
     def commande_tool(commande: str, delai: int = 60) -> str:
         from windows_mcp.pocketgeist import Refus, seance, texte
         from windows_mcp.pocketgeist import actions
+        from windows_mcp.pocketgeist import autorise as _pg_autorise
 
         c = (commande or "").strip()
         if not c:
@@ -152,7 +155,7 @@ def register(mcp, *, get_desktop, get_analytics):
             return ("REGLAGES_PROTEGES: Commande ne touche pas à Pocketgeist lui-même (réglages, jeton, programme, serveur "
                     "local). Pour un réglage, utilise l'outil Autoriser, ou demande à la personne.")
         seance.annoncer(texte(f"Commande : {c[:150]}", f"Command: {c[:150]}", f"Comando: {c[:150]}"))
-        if not actions.lecture(c):
+        if not actions.lecture(c) or (actions.lit_fichier(c) and not _pg_autorise("fichiers_lire")):
             # la commande s'affiche en entier dans la fenêtre Pocketgeist (lisible, défilante) ; ▶ n'est accepté qu'une fois vue
             import threading as _th
 

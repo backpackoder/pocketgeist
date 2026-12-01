@@ -5,6 +5,19 @@ package com.backpackoder.pocketgeist.pocketgeist
  * Les temps sont en millisecondes (horloge du téléphone).
  */
 object Regles {
+    val MOTS_SENSIBLES = Regex("^(envoyer|envoi|send|enviar|répondre et envoyer|payer|pay|pagar|paiement|payment|pago|" +
+        "payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order|place order|" +
+        "passer (la )?commande|confirmer (la )?commande|confirmer (le )?paiement|valider (le )?paiement|confirm (order|payment|purchase)|" +
+        "confirmar (pedido|pago|compra)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|" +
+        "send money|enviar dinero|supprimer|delete|eliminar|borrar|effacer|supprimer définitivement|delete forever|delete permanently|" +
+        "eliminar (definitivamente|para siempre)|vider la corbeille|empty trash|vaciar papelera|publier|publish|post|publicar|tweet|" +
+        "poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)$", RegexOption.IGNORE_CASE)
+
+    /** Le libellé (texte ou description d'une icône) est un bouton d'envoi, de paiement, de suppression ou de publication
+     *  (01/12/2026 : ces boutons demandent l'accord de la personne, droit envoi_ia). Mêmes mots sur le PC et dans le cloud. */
+    fun libelleSensible(texte: String?): Boolean = texte != null && MOTS_SENSIBLES.matches(texte.trim().trimEnd('.', '…', '!', ' ').trim())
+
+
     /** L'IA tient l'écran pendant 5 s après sa dernière action à l'écran (elle enchaîne souvent geste, lecture, geste). */
     const val ECRAN_TENU_MS = 5_000L
     /** Je me sers de mon écran si j'ai fait un geste il y a moins de 4 s : l'IA me redemande la main. */

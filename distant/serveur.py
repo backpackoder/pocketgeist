@@ -2,7 +2,7 @@
 """Pocketgeist Distant : entre l'IA et le navigateur de travail. L'IA ne parle jamais à Brave directement : elle passe
 ici, où s'appliquent les mêmes réglages que sur le téléphone (mots de passe, connexion, sites interdits), et où chaque
 action est écrite au journal (nom de l'action et réussite, jamais le contenu des pages ni le texte tapé)."""
-import base64, hashlib, hmac, json, os, queue, threading, time
+import base64, hashlib, hmac, json, os, queue, re, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -15,7 +15,7 @@ JETON = os.environ["JETON"]
 DOSSIER = os.environ.get("DOSSIER", "/donnees")
 REGLAGES = os.path.join(DOSSIER, "reglages.json")
 JOURNAL = os.path.join(DOSSIER, "journal.jsonl")
-DEFAUTS = {"mdp_ia": False, "connexion_ia": False, "sites_interdits": []}
+DEFAUTS = {"mdp_ia": False, "connexion_ia": False, "envoi_ia": False, "sites_interdits": []}
 VOIR = os.environ.get("VOIR", "")
 NOM = os.environ.get("NOM", "")  # le nom que la personne donne à cet appareil (« NAS », « VPS »…), affiché par ses applis
 SUFFIXE_NOM = f" ({NOM})" if NOM else ""
@@ -370,6 +370,30 @@ def element_principal(p, n):
     return e.first
 
 
+# Envoyer, payer, supprimer, publier (01/12/2026) : une page peut contenir des consignes cachées qui détournent l'IA ;
+# ces boutons-là sont réservés à la personne (À toi), sauf réglage envoi_ia. Mêmes mots que sur le téléphone et le PC.
+MOTS_SENSIBLES = re.compile(r"^(envoyer|envoi|send|enviar|répondre et envoyer|payer|pay|pagar|paiement|payment|pago|"
+    r"payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order|place order|"
+    r"passer (la )?commande|confirmer (la )?commande|confirmer (le )?paiement|valider (le )?paiement|confirm (order|payment|purchase)|"
+    r"confirmar (pedido|pago|compra)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|"
+    r"send money|enviar dinero|supprimer|delete|eliminar|borrar|effacer|supprimer définitivement|delete forever|delete permanently|"
+    r"eliminar (definitivamente|para siempre)|vider la corbeille|empty trash|vaciar papelera|publier|publish|post|publicar|tweet|"
+    r"poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)$", re.I)
+
+
+def libelle_sensible(texte):
+    return bool(texte) and bool(MOTS_SENSIBLES.match(str(texte).strip().rstrip(".…! ").strip()))
+
+
+def sensible(e):
+    """Le libellé du bouton (texte, aria-label, valeur, titre) envoie, paie, supprime ou publie."""
+    try:
+        t = e.evaluate("x => [x.innerText, x.getAttribute('aria-label'), x.value, x.title].filter(Boolean).map(s => String(s).trim())")
+    except Exception:
+        return False
+    return any(libelle_sensible(x) for x in t)
+
+
 def connexion(e):
     """Un bouton qui valide un formulaire avec un mot de passe : se connecter à un compte."""
     return e.evaluate("""x => { const f = x.closest('form') || document;
@@ -420,6 +444,9 @@ def faire(action, d):
         e = element(p, par_texte(p, d))
         if connexion(e) and not r["connexion_ia"]:
             raise Refus("CONNEXION_PROTEGEE: se connecter à un compte est réservé à la personne (À toi).")
+        if sensible(e) and not r["envoi_ia"]:
+            raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
+                        "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
         e.click(timeout=10000)
         p.wait_for_load_state("domcontentloaded", timeout=15000)
         return lire(p)
