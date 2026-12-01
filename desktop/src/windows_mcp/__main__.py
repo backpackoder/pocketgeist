@@ -101,7 +101,8 @@ If a tool result says (⚠ or ⏸) that the user clicked, typed or made you wait
 bug; if it keeps happening, ask them not to touch the PC while you act. When you are done, call EndSession.
 REFUSED = the user declined (ask in the conversation, do not retry by yourself);
 STOPPED = the user pressed Stop (ask before trying again); BUSY = another AI is in control; APPLI_PROTEGEE,
-REGLAGES_PROTEGES, INSTALLATION_PROTEGEE, MOT_DE_PASSE, CONNEXION_PROTEGEE, CONSOLE_PROTEGEE = protected by the user's settings: use Autoriser to propose switching it on when it is really the best way, otherwise AToi.
+REGLAGES_PROTEGES, INSTALLATION_PROTEGEE, MOT_DE_PASSE, CONNEXION_PROTEGEE, CONSOLE_PROTEGEE, ENVOI_PROTEGE = protected by the user's settings: use Autoriser to propose switching it on when it is really the best way, otherwise AToi.
+A terminal (cmd, PowerShell, Terminal) or the Run window can be read but never typed into: use the Commande tool.
 """)
 
 
@@ -498,12 +499,26 @@ def _build_mcp() -> FastMCP:
 
     _pg_fenetre.routes(_mcp)
 
-    # Pocketgeist Desktop : diagnostic (état de la séance et des fenêtres de la bulle), 127.0.0.1 seulement
+    # Pocketgeist Desktop : diagnostic (état de la séance et des fenêtres de la bulle), 127.0.0.1 seulement. Avec le
+    # jeton du MCP (Authorization: Bearer …, mcp-jetons.json) : tout ; sans : /pocketgeist/diag rend seulement l'état
+    # nécessaire à l'extension et au déploiement (séance active, fenêtre ouverte, connecteur relié, version), et
+    # /pocketgeist/journal est refusé (401). Relecture du 01/12/2026 : n'importe quel programme ou page lisait l'activité.
+    def _pg_jeton_ok(request) -> bool:
+        import secrets as _secrets
+
+        from windows_mcp.pocketgeist import jetons as _jetons
+
+        donne = request.headers.get("Authorization", "").removeprefix("Bearer ").strip().encode("utf-8", "replace")
+        return bool(donne) and any(_secrets.compare_digest(donne, j.encode("utf-8")) for j in _jetons.tous().values())
+
     @_mcp.custom_route("/pocketgeist/journal", methods=["GET"])
     async def _pg_journal(request):
         from starlette.responses import JSONResponse
 
         from windows_mcp.pocketgeist import journal as _j
+
+        if not _pg_jeton_ok(request):
+            return JSONResponse({"erreur": "jeton"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
 
         try:
             depuis = int(request.query_params.get("depuis") or 0)
@@ -516,9 +531,14 @@ def _build_mcp() -> FastMCP:
         from starlette.responses import JSONResponse
 
         from windows_mcp import pocketgeist as _p
-        from windows_mcp.pocketgeist import calque, panneau, tutoriel
+        from windows_mcp.pocketgeist import calque, connecteur as _con, fenetre as _fen, panneau, tutoriel
 
         s = _p.seance
+        if not _pg_jeton_ok(request):  # sans jeton : rien de ce que fait l'IA, seulement des oui / non
+            f = _fen.etat_fenetre()
+            return JSONResponse({"active": s.active(), "version": _fen.version(),
+                                 "fenetre": {"ouverte": bool(f.get("ouverte")), "reduite": bool(f.get("reduite"))},
+                                 "connecteur": {"connecte": bool(_con.etat.get("connecte"))}, "complet": False})
         return JSONResponse({
             "active": s.active(), "demande": s.demande, "pause": s.pause, "pilote": s.pilote,
             "annonces": s.annonces[-5:], "tutoriel": tutoriel.en_cours,

@@ -2,6 +2,7 @@ package com.backpackoder.pocketgeist.pocketgeist
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,8 +61,77 @@ class ReglesTest {
         for (x in listOf("Envoyer", "Send", "Enviar", "Payer", "Pay now", "Comprar", "Commander", "Supprimer", "Delete forever",
                 "Publier.", "Post", "Transférer", "Confirmer le paiement", "Vider la corbeille"))
             org.junit.Assert.assertTrue(x, Regles.libelleSensible(x))
-        for (x in listOf("", "Lire la suite", "Envoyer un message à Paul", "Order history", "Paramètres", "Rechercher"))
+        for (x in listOf("", "Lire la suite", "Order history", "Paramètres", "Rechercher"))
             org.junit.Assert.assertFalse(x, Regles.libelleSensible(x))
         org.junit.Assert.assertFalse(Regles.libelleSensible(null))
+    }
+
+    /** 01/12/2026 : un libellé qui COMMENCE par un verbe sensible compte (montant, complément), comme sur le PC. */
+    @Test
+    fun boutonsSensiblesSuivisDAutresMots() {
+        for (x in listOf("Payer 12,00 €", "Payer 12,00\u202f€", "Pay $12.00", "Send message", "Envoyer le message", "Supprimer le compte",
+                "Delete account", "Place your order", "Order now", "Confirmer et payer", "Confirmer le virement", "Valider la commande",
+                "Envoyer un message à Paul", "Acheter pour 9,99 €", "  Publier   maintenant ! ", "S\u2019abonner", "Confirm and pay"))
+            assertTrue(x, Regles.libelleSensible(x))
+        for (x in listOf("Envoi gratuit", "Order history", "Sending options", "Posts récents", "PayPal", "Supprimés récemment",
+                "Paramètres", "Rechercher", "Lire la suite", "Confirmer", "Valider", "Envoyés", "Commandes"))
+            assertFalse(x, Regles.libelleSensible(x))
+    }
+
+    @Test
+    fun confirmerSeulementSurUnEcranDePaiement() {
+        assertTrue(Regles.confirmationSensible("Confirmer"))
+        assertTrue(Regles.confirmationSensible("Valider."))
+        assertTrue(Regles.confirmationSensible("Confirm"))
+        assertFalse(Regles.confirmationSensible("Continuer"))
+        assertFalse(Regles.confirmationSensible("Confirmation reçue"))
+        for (t in listOf("Total : 12,00 €", "Montant 12,00\u00a0€", "Pay $5", "Votre virement", "Payment details", "Total 30 EUR", "IBAN FR76"))
+            assertTrue(t, Regles.ecranDePaiement(t))
+        for (t in listOf("Voulez-vous enregistrer la note ?", "Paramètres de l'appli", "Valider l'adresse e-mail", "Version 3.2"))
+            assertFalse(t, Regles.ecranDePaiement(t))
+    }
+
+    @Test
+    fun iconeSansLibelleReconnueParSonIdentifiant() {
+        for (x in listOf("com.whatsapp:id/send", "btn_send", "btnPay", "com.app:id/delete_button", "checkoutButton", "ic_trash"))
+            assertTrue(x, Regles.idSensible(x))
+        for (x in listOf(null, "", "com.app:id/post_container", "order_history", "search_button", "sender_name", "payload", "menu"))
+            assertFalse(x.toString(), Regles.idSensible(x))
+    }
+
+    @Test
+    fun laToucheEntreeEnvoieOuPas() {
+        // Envoyer : toujours ; recherche ou adresse : jamais
+        assertTrue(Regles.entreeEnvoie(Regles.IME_ENVOYER, true, false, false, true))
+        assertFalse(Regles.entreeEnvoie(Regles.IME_CHERCHER, false, false, true, false))
+        assertFalse(Regles.entreeEnvoie(Regles.IME_INCONNUE, false, true, true, false))
+        // un bouton Envoyer à l'écran : Entrée l'actionnerait sans doute, même dans un champ de plusieurs lignes
+        assertTrue(Regles.entreeEnvoie(Regles.IME_INCONNUE, true, false, true, false))
+        // une note de plusieurs lignes, sans bouton d'envoi : retour à la ligne permis
+        assertFalse(Regles.entreeEnvoie(Regles.IME_TERMINE, true, false, false, false))
+        // une ligne : Aller, Terminé : valide ; Suivant : non ; inconnu : oui dans une appli, non dans un navigateur
+        assertTrue(Regles.entreeEnvoie(Regles.IME_ALLER, false, false, false, true))
+        assertTrue(Regles.entreeEnvoie(Regles.IME_TERMINE, false, false, false, false))
+        assertFalse(Regles.entreeEnvoie(Regles.IME_SUIVANT, false, false, false, false))
+        assertTrue(Regles.entreeEnvoie(Regles.IME_INCONNUE, false, false, false, false))
+        assertFalse(Regles.entreeEnvoie(Regles.IME_INCONNUE, false, false, false, true))
+        assertTrue(Regles.champDeRecherche(null, "com.android.chrome:id/url_bar"))
+        assertTrue(Regles.champDeRecherche("Rechercher dans les mails"))
+        assertFalse(Regles.champDeRecherche("Message", "com.whatsapp:id/entry", null))
+    }
+
+    /** L'IA ne peut pas garder la bulle intouchable en gesticulant dessus : 1,5 s au plus, puis 3 s touchable. */
+    @Test
+    fun laBulleResteTouchable() {
+        val t = 100_000L
+        assertEquals(t + 1_500L, Regles.traverserBulle(t, 0L, 0L))
+        // déjà traversable : pas prolongé
+        assertEquals(t + 1_500L, Regles.traverserBulle(t + 1_000L, t + 1_500L, 0L))
+        // juste après : refusé pendant 3 s
+        assertNull(Regles.traverserBulle(t + 1_600L, t + 1_500L, 0L))
+        assertNull(Regles.traverserBulle(t + 4_400L, t + 1_500L, 0L))
+        assertEquals(t + 4_600L + 1_500L, Regles.traverserBulle(t + 4_600L, t + 1_500L, 0L))
+        // la personne vient de toucher la bulle : jamais traversable
+        assertNull(Regles.traverserBulle(t + 10_000L, t + 1_500L, t + 9_000L))
     }
 }

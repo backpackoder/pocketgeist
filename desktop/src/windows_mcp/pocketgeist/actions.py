@@ -80,46 +80,123 @@ def dangereuse(commande: str) -> bool:
 
 # Pocketgeist lui-même : réglages, jeton de la page, programme, serveur local. Une IA ne se donne pas de droits toute seule.
 _POCKETGEIST = _re.compile(
-    r"\.windows-mcp|pocketgeist-reglages|local[\\/]pocketgeist|localappdata[^;|\n]*pocketgeist|"
-    r"(127\.0\.0\.1|localhost|\[::1\]):8000", _re.IGNORECASE)
+    r"\.windows-mcp|pocketgeist-reglages|local[\\/]pocketgeist|localappdata[^;|\n]*pocketgeist|mcp-jetons|fenetre-jeton|"
+    r"pocketgeist-pc\.exe|windows-mcp\.exe|(127\.0\.0\.1|localhost|\[::1\]):8000", _re.IGNORECASE)
 
 # Ce qui ne fait que lire part tout seul ; tout le reste attend ▶ (décidé le 06/11/2026 : on liste le permis, plus l'interdit).
 _VERBES_LECTURE = {"get", "test", "select", "sort", "where", "measure", "format", "compare", "group", "convertto",
                    "convertfrom", "resolve", "join", "split"}
 _NOMS_LECTURE = {"dir", "ls", "cat", "type", "echo", "gci", "gc", "gps", "gi", "gp", "gcm", "sls", "select", "sort", "where",
-                 "where.exe", "measure", "ft", "fl", "whoami", "hostname", "ipconfig", "systeminfo", "tasklist", "ping",
-                 "nslookup", "findstr", "pwd", "out-string", "write-output", "start-sleep"}
+                 "where.exe", "measure", "ft", "fl", "whoami", "hostname", "ipconfig", "systeminfo", "tasklist",
+                 "findstr", "pwd", "out-string", "write-output", "start-sleep"}
 _PAS_LECTURE = {"get-clipboard", "get-credential"}
+# Test-* et Resolve-* : seulement ceux qui restent sur le PC (Test-WSMan, Test-Connection, Resolve-DnsName… sortent sur
+# le réseau : relecture du 01/12/2026)
+_SEULS_PERMIS = {"test": {"test-path", "test-json"}, "resolve": {"resolve-path"}}
+
+# ce que PowerShell lirait ailleurs que dans des fichiers : variables d'environnement, registre, certificats, WSMan…
+_LECTEURS_PS = _re.compile(r"(?<![\w$])(env|variable|cert|hklm|hkcu|hkcr|hku|hkcc|wsman|function|alias|registry)\s*:", _re.I)
+# caractères de contrôle et séparateurs de ligne Unicode : PowerShell peut y voir une fin d'instruction
+_CONTROLE = _re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
+
+# fichiers et dossiers de Pocketgeist, pour voir à travers « .. » et les jokers (* ?) : « ~\.win* » les atteint aussi
+_DOSSIERS_POCKETGEIST = ((("~",), ".windows-mcp"), (("~", "appdata", "local"), "pocketgeist"))
+
+
+def _profil() -> str:
+    import os
+
+    return os.path.expanduser("~").lower().replace("/", "\\").rstrip("\\")
+
+
+def _developper(c: str) -> str:
+    """Remplace ~, $HOME, %USERPROFILE%, $env:LOCALAPPDATA… par le vrai chemin ; « / » devient « \\ »."""
+    profil = _profil()
+    c = (c or "").lower().replace("/", "\\")
+    for v, chemin in (("$env:userprofile", profil), ("%userprofile%", profil), ("$home", profil),
+                      ("$env:localappdata", profil + "\\appdata\\local"), ("%localappdata%", profil + "\\appdata\\local"),
+                      ("$env:appdata", profil + "\\appdata\\roaming"), ("%appdata%", profil + "\\appdata\\roaming")):
+        c = c.replace(v, chemin)
+    return _re.sub(r"(?<![\w\\])~(?=\\|$|[\s'\";|,])", lambda m: profil, c)
+
+
+def _joker(segment: str) -> bool:
+    return any(ch in segment for ch in "*?[")
+
+
+def _atteint_pocketgeist(chemin: str) -> bool:
+    """Un chemin (développé, en minuscules) qui, une fois « .. » résolu et les jokers dépliés, peut tomber dans un
+    dossier ou un fichier de Pocketgeist. Un joker seul en dernier (« ~\\* ») liste les noms : permis."""
+    import fnmatch
+    import ntpath
+
+    profil = _profil()
+    if not (_re.match(r"[a-z?*]:\\", chemin) or chemin.startswith("\\")):
+        chemin = profil + "\\" + chemin  # chemin relatif : les commandes partent du dossier de la personne
+    segments = [x for x in ntpath.normpath(chemin).split("\\") if x]
+    base = [x for x in profil.split("\\") if x]
+    for i, seg in enumerate(segments):
+        dernier = i == len(segments) - 1
+        if _joker(seg) and dernier and seg.strip("*.") == "":
+            continue
+        for parent, nom in _DOSSIERS_POCKETGEIST:
+            attendu = base + list(parent[1:])
+            if len(segments[:i]) == len(attendu) and all(fnmatch.fnmatchcase(attendu[k], segments[k]) or segments[k] == attendu[k]
+                                                         for k in range(i)) and fnmatch.fnmatchcase(nom, seg):
+                return True
+    return bool(_POCKETGEIST.search(ntpath.normpath(chemin)))
 
 
 def touche_pocketgeist(commande: str) -> bool:
-    return bool(_POCKETGEIST.search(commande or ""))
+    if _POCKETGEIST.search(commande or ""):
+        return True
+    c = _developper(commande)
+    if _POCKETGEIST.search(c):
+        return True
+    # chaque mot qui ressemble à un chemin (avec \\, « .. » ou un joker) : vu à travers « .. » et les jokers
+    for mot in _re.findall(r"[^\s'\";|,()<>=]+", c):
+        if ("\\" in mot or ".." in mot or _joker(mot)) and _atteint_pocketgeist(mot.strip("`")):
+            return True
+    return False
 
 
 def _lecture_mot(mot: str) -> bool:
-    return mot not in _PAS_LECTURE and (mot in _NOMS_LECTURE or mot.split("-", 1)[0] in _VERBES_LECTURE and "-" in mot)
+    if mot in _PAS_LECTURE:
+        return False
+    if mot in _NOMS_LECTURE:
+        return True
+    verbe = mot.split("-", 1)[0]
+    if "-" not in mot or verbe not in _VERBES_LECTURE:
+        return False
+    return mot in _SEULS_PERMIS[verbe] if verbe in _SEULS_PERMIS else True
 
 
 # lectures sans ▶ : seulement dans ces dossiers de la personne ; jamais le réseau (audit du 14/11/2026 : Get-Content
 # lisait partout, et un nom d'hôte, une adresse ou un partage réseau partait sans ▶)
 _DOSSIERS_PERMIS = ("documents", "desktop", "bureau", "downloads", "téléchargements", "pictures", "images", "music",
                     "musique", "videos", "vidéos", "onedrive")
-_RESEAU = _re.compile(r"\\\\|://|-computername|-cimsession|-session\b|\b(test-connection|test-netconnection|resolve-dnsname|"
+_RESEAU = _re.compile(r"\\\\|://|-computername|-cn\b|-cimsession|-session\b|\b(test-connection|test-netconnection|resolve-dnsname|"
+                      r"test-wsman|[a-z]+-wsman\w*|[a-z]+-\w*pssession|invoke-command|send-mailmessage|start-bitstransfer|"
+                      r"test-computersecurechannel|get-ad\w+|"
                       r"nslookup|ping|tracert|pathping|net\s+(view|use|share)|curl|wget|invoke-webrequest|invoke-restmethod|"
-                      r"iwr|irm)\b|\b[a-z0-9-]+\.(com|net|org|fr|io|dev|local|lan|ts\.net|internal)\b|\b\d{1,3}(\.\d{1,3}){3}\b")
+                      r"iwr|irm|ssh|scp|sftp|ftp|tftp|telnet)\b|\b[a-z0-9-]+\.(com|net|org|fr|io|dev|local|lan|ts\.net|internal)\b|\b\d{1,3}(\.\d{1,3}){3}\b")
 
 
 def _chemins_permis(c: str) -> bool:
-    """Chaque chemin cité est dans un dossier permis de la personne (sinon : ▶)."""
-    import os
-
-    profil = os.path.expanduser("~").lower().replace("/", "\\")
-    c = c.replace("$env:userprofile", profil).replace("$home", profil)
-    if "$env:" in c or "$(" in c:
+    """Chaque chemin cité est dans un dossier permis de la personne (sinon : ▶). « / » vaut « \\ » ; « .. » et un
+    joker dans le lecteur ou le premier dossier ne passent jamais (relecture du 01/12/2026 : « ~\\Documents\\..\\AppData »,
+    « C:/Users/autre »)."""
+    profil = _profil()
+    if "$env:" in c or "%" in c or "$(" in c:
         return False
-    chemins = _re.findall(r"[a-z]:\\[^\s'\";|,]*", c) + [profil + m[1:] for m in _re.findall(r"~[\\/][^\s'\";|,]*", c)]
+    c = _developper(c)
+    if ".." in c:
+        return False
+    if _re.search(r"(?<![\w\\])[?*\[][a-z?*\[]*:", c):
+        return False  # « ?:\\… », « *:\\… » : un lecteur deviné
+    chemins = set(_re.findall(r"[a-z]:\\[^\s'\";|,]*", c) + _re.findall(_re.escape(profil) + r"[^\s'\";|,]*", c))
     for ch in chemins:
-        ch = ch.replace("/", "\\").rstrip("\\")
+        ch = ch.rstrip("\\")
         if not ch.startswith(profil + "\\"):
             return False
         premier = ch[len(profil) + 1:].split("\\", 1)[0]
@@ -131,7 +208,8 @@ def _chemins_permis(c: str) -> bool:
 # lire le CONTENU d'un fichier (01/12/2026) : l'IA pourrait le recopier ailleurs sur une consigne cachée ; sans le droit
 # fichiers_lire, la commande attend le ▶ de la personne, qui la voit en entier
 _LIT_FICHIER = _re.compile(r"(?<![\w-])(get-content|gc|cat|type|more|select-string|sls|import-csv|import-clixml|"
-                           r"get-filehash|format-hex|fhx|findstr|certutil)(?![\w-])|\[(system\.)?io\.file\]|readall(text|bytes|lines)|"
+                           r"get-filehash|format-hex|fhx|findstr|certutil|select-xml|import-powershelldatafile|"
+                           r"get-clipboard|gcb)(?![\w-])|\[(system\.)?io\.file\]|readall(text|bytes|lines)|"
                            r"\$\{[a-z]:\\", _re.I)
 
 
@@ -142,6 +220,8 @@ def lit_fichier(commande: str) -> bool:
 def lecture(commande: str) -> bool:
     """Vrai seulement si on est sûr que la commande ne fait que lire. Dans le doute, faux : la personne décide (▶)."""
     c = (commande or "").lower()
+    if _CONTROLE.search(c) or _LECTEURS_PS.search(c) or touche_pocketgeist(c):
+        return False
     if _RESEAU.search(c) or not _chemins_permis(c):
         return False
     # parenthèses, « :: », accent grave, bloc qui ne commence pas par une variable : du code peut s'y cacher
@@ -151,6 +231,63 @@ def lecture(commande: str) -> bool:
         return False
     morceaux = [m.split() for m in _re.split(r"[;|&\n]+", c) if m.strip()]
     return bool(morceaux) and all(_lecture_mot(m[0]) for m in morceaux)
+
+
+# ---- App(mode="launch_executable") : un programme avec ses arguments, comme une commande (relecture du 01/12/2026) ----
+# interpréteurs et hôtes de scripts : avec des arguments, ils lancent n'importe quel code
+HOTES_DE_SCRIPT = {"powershell", "pwsh", "powershell_ise", "cmd", "wscript", "cscript", "mshta", "rundll32", "regsvr32",
+                   "msiexec", "wmic", "bash", "wsl", "wslhost", "sh", "python", "pythonw", "py", "pyw", "node", "perl",
+                   "ruby", "php", "java", "javaw", "wt", "windowsterminal", "conhost", "schtasks", "at", "forfiles",
+                   "certutil", "bitsadmin", "msbuild", "installutil", "regasm", "regsvcs", "cmstp", "hh", "control",
+                   "reg", "regedit", "sc", "netsh", "explorer", "runas"}
+PROGRAMMES_POCKETGEIST = {"pocketgeist-pc", "windows-mcp"}
+
+
+def _base(executable: str) -> str:
+    nom = str(executable or "").strip().strip('"').replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    return nom[:-4] if nom.endswith((".exe", ".com", ".bat", ".cmd")) else nom
+
+
+def hote_de_script(executable: str) -> bool:
+    nom = str(executable or "").strip().lower()
+    return _base(nom) in HOTES_DE_SCRIPT or nom.endswith((".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".hta",
+                                                            ".py", ".msi", ".lnk", ".scr", ".cpl"))
+
+
+def ligne_de_lancement(executable: str, args: list[str], cwd: str | None) -> str:
+    """Ce que la personne voit avant ▶ : le programme (chemin complet) et chaque argument, comme Windows les reçoit."""
+    import subprocess
+
+    ligne = subprocess.list2cmdline([str(executable), *[str(a) for a in args]])
+    return ligne + (f"\n(dossier : {cwd})" if cwd else "")
+
+
+def autoriser_lancement(executable: str, args, cwd: str | None, resoudre=None) -> tuple[str | None, str]:
+    """Avant App(mode="launch_executable") : refus net s'il touche à Pocketgeist ; sinon le programme et ses
+    arguments s'affichent en entier et attendent ▶, comme une commande qui ne fait pas que lire. Rend (message, chemin) :
+    message None = autorisé (chemin = le programme résolu, celui qui sera lancé), sinon le texte pour l'IA (PAUSE…)."""
+    import json
+
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            raise _pg.Refus("ARGS: args doit être une liste de textes, ex. [\"--version\"].") from None
+    args = list(args or [])
+    if not all(isinstance(a, str) for a in args):
+        raise _pg.Refus("ARGS: args doit être une liste de textes.")
+    chemin = str(executable or "").strip()
+    if resoudre:
+        try:
+            chemin = str(resoudre(chemin))
+        except ValueError as exc:
+            raise _pg.Refus(f"INTROUVABLE: {exc}") from None
+    ligne = ligne_de_lancement(chemin, args, cwd)
+    if touche_pocketgeist(ligne + " " + str(executable)) or _base(chemin) in PROGRAMMES_POCKETGEIST or \
+            _base(str(executable)) in PROGRAMMES_POCKETGEIST:
+        raise _pg.Refus("REGLAGES_PROTEGES: ce lancement touche à Pocketgeist lui-même (réglages, jetons, programme, serveur "
+                        "local) : refusé. Pour un réglage, utilise l'outil Autoriser, ou demande à la personne (AToi).")
+    return _pg.seance.autoriser_commande(ligne, programme=True), chemin
 
 
 def executer_commande(commande: str, delai: int = 60) -> str:
@@ -163,8 +300,11 @@ def executer_commande(commande: str, delai: int = 60) -> str:
 
     limite = time.monotonic() + max(5, min(int(delai), 230))
     with tempfile.TemporaryFile() as sortie, tempfile.TemporaryFile() as erreurs:
+        import os
+
+        # toujours depuis le dossier de la personne : un chemin relatif ne part pas du dossier du programme Pocketgeist
         p = subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", commande],
-                             stdin=subprocess.DEVNULL, stdout=sortie, stderr=erreurs, creationflags=0x08000000)
+                             cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL, stdout=sortie, stderr=erreurs, creationflags=0x08000000)
 
         def tuer() -> None:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=0x08000000)

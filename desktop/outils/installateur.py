@@ -62,6 +62,11 @@ def lancer(cmd: list[str], **kw) -> str:
     return r.stdout
 
 
+def ps(valeur) -> str:
+    """Un texte à mettre entre apostrophes dans PowerShell : chaque apostrophe doublée (profil « C:\\Users\\D'Arc »)."""
+    return str(valeur).replace("'", "''")
+
+
 def powershell(script: str) -> str:
     return lancer(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
 
@@ -71,7 +76,7 @@ def arreter_ancien() -> None:
     jamais un autre logiciel qui porterait le même nom d'exécutable."""
     subprocess.run(["schtasks", "/end", "/tn", NOM], capture_output=True, creationflags=SANS_FENETRE)
     try:
-        powershell(f"Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{BASE}', 'OrdinalIgnoreCase') }} | "
+        powershell(f"Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{ps(BASE)}', 'OrdinalIgnoreCase') }} | "
                    "Stop-Process -Force -ErrorAction SilentlyContinue")
     except Exception:
         pass
@@ -150,11 +155,11 @@ def installer(etape) -> None:
     etape(t("Configuration…", "Configuring…", "Configurando…"), 80)
     arguments = f'--headless "{serveur}" serve --transport streamable-http --host 127.0.0.1 --port 8000'
     powershell(
-        f"$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '{arguments}';"
+        f"$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '{ps(arguments)}';"
         f"$d = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
         "$r = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 "
         "-RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries;"
-        f"Register-ScheduledTask -TaskName '{NOM}' -Action $a -Trigger $d -Settings $r -Force | Out-Null")
+        f"Register-ScheduledTask -TaskName '{ps(NOM)}' -Action $a -Trigger $d -Settings $r -Force | Out-Null")
     etape(t("Configuration…", "Configuring…", "Configurando…"), 88)
     icone = REGLAGES / "pocketgeist-pc.ico"
     lancer([str(lanceur), "--icone", str(icone)])
@@ -165,10 +170,10 @@ def installer(etape) -> None:
     menu = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
     powershell(
         "$w = New-Object -ComObject WScript.Shell;"
-        f"$l = $w.CreateShortcut('{menu / (NOM + '.lnk')}');"
-        f"$l.TargetPath = '{lanceur}'; $l.WorkingDirectory = '{Path.home()}';"
-        f"$l.Description = '{t('Une IA voit et pilote ce PC, avec ton accord', 'An AI sees and controls this PC, with your consent', 'Una IA ve y controla este PC, con tu permiso')}';"
-        f"$l.IconLocation = '{icone},0'; $l.Save()")
+        f"$l = $w.CreateShortcut('{ps(menu / (NOM + '.lnk'))}');"
+        f"$l.TargetPath = '{ps(lanceur)}'; $l.WorkingDirectory = '{ps(Path.home())}';"
+        f"$l.Description = '{ps(t('Une IA voit et pilote ce PC, avec ton accord', 'An AI sees and controls this PC, with your consent', 'Una IA ve y controla este PC, con tu permiso'))}';"
+        f"$l.IconLocation = '{ps(icone)},0'; $l.Save()")
     # liens pocketgeist:// (page de connexion de l'appli Claude : « Ouvrir Pocketgeist pour autoriser »)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\pocketgeist") as k:
         winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:Pocketgeist")

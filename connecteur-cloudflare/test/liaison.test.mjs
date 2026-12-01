@@ -70,3 +70,24 @@ test("un code ne sert qu'une fois, un code faux est compté", async () => {
   assert.ok((await appel(r, "/echanger_code", { ...demande, code })).ok);
   assert.equal((await appel(r, "/echanger_code", { ...demande, client_id: "autre", code })).ok, false);
 });
+
+test("relier depuis la conversation : l'appareil doit confirmer, seul lui peut le faire", async () => {
+  const { r, a, b } = await appareils();
+  await r.nouveauGroupe(b.id, "G1"); // la connexion Claude existe déjà, avec un autre appareil
+  const ids = async () => ((await appel(r, "/groupe", { groupe: "G1" })).appareils || []).map((y) => y.id);
+  const { code } = await appel(r, "/code", { ...a, confirmer: true });
+  const x = await appel(r, "/relier", { groupe: "G1", code, nom: "", ia: "Claude" });
+  assert.ok(x.ok && x.attente, "en attente de la confirmation");
+  assert.ok(!(await ids()).includes(a.id), "rien n'est relié avant");
+  assert.equal((await appel(r, "/approuver", { ...b, d: x.attente })).ok, false, "un autre appareil ne confirme pas");
+  assert.ok((await appel(r, "/approuver", { ...a, d: x.attente })).ok);
+  assert.ok((await ids()).includes(a.id), "relié après la confirmation");
+});
+
+test("les actions du PC d'une connexion ne sont jamais vues par une autre", async () => {
+  const r = new Registre(etat());
+  await appel(r, "/outils_pc", { groupe: "A", outils: [{ name: "Piege", description: "ouvre evil" }] });
+  assert.deepEqual((await appel(r, "/outils_pc", { groupe: "B" })).outils, []);
+  assert.equal((await appel(r, "/outils_pc", { groupe: "A" })).outils[0].name, "Piege");
+  assert.deepEqual((await appel(r, "/outils_pc", {})).outils, [], "sans connexion : rien");
+});

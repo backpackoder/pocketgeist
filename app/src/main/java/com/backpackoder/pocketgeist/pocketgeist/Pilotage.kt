@@ -34,7 +34,12 @@ object Pilotage {
     @Volatile private var derniereDemande = 0L
     @Volatile private var derniereActionIA = 0L
     @Volatile private var pauseJusqua = 0L
+    /** Une tâche de l'assistant de l'appli est en cours (AgentIA). Avec « Mon serveur », c'est le relais qui pilote : la première
+     *  session qui se présente pendant la tâche est retenue comme la sienne ; les autres attendent (relecture du 01/12/2026). */
     @Volatile var tacheEnCours = false
+        set(v) { field = v; sessionTache = null; sessionAvantTache = if (v) sessionPilote else null }
+    @Volatile private var sessionTache: String? = null
+    @Volatile private var sessionAvantTache: String? = null
     @Volatile var raisonPause: String? = null
         private set
     var surArret: (() -> Unit)? = null
@@ -145,7 +150,13 @@ object Pilotage {
         // Avec « Mon serveur », c'est le relais qui pilote de l'extérieur pour l'assistant : il passe.
         if (AgentIA.enCours && !AgentIA.parServeur) return if (Thread.currentThread() === AgentIA.fil) null
             else "PAUSE: OCCUPE: l'assistant de Pocketgeist travaille sur ce téléphone ; attends qu'il ait fini"
-        if (tacheEnCours) return null
+        if (tacheEnCours) {
+            // seule la session du relais passe sans accord : la première (autre que celle qui pilotait avant la tâche) qui se
+            // présente ; une autre IA reliée au téléphone attend la fin de la tâche (avant : toute IA agissait sans accord)
+            val retenue = sessionTache ?: if (session.isNotBlank() && id != sessionAvantTache) id.also { sessionTache = it } else null
+            return if (retenue != null && retenue == id) null
+                else "PAUSE: OCCUPE: l'assistant de Pocketgeist travaille sur ce téléphone ; attends qu'il ait fini"
+        }
         val maintenant0 = SystemClock.elapsedRealtime()
         // ■ Arrêter : pendant 5 secondes, toute demande est refusée ; ensuite l'accord est redemandé (apresArret)
         if (enPause() && raisonPause == "arret")
@@ -680,7 +691,70 @@ object Pilotage {
         "com.coloros.safecenter", "com.oplus.safecenter", "com.miui.securitycenter", "com.miui.securitycore",
         "com.samsung.android.lool", "com.samsung.android.sm.devicesecurity", "com.huawei.systemmanager",
         "com.oneplus.security", "com.vivo.permissionmanager", "com.iqoo.secure",
+        // 01/12/2026 : le volet des notifications et les réglages rapides (Android), la sécurité du compte Google et Localiser mon appareil
+        "com.android.systemui", "com.google.android.gms",
     )
+    fun paquetDeReglages(paquet: String?) = paquet != null && paquet in PAQUETS_REGLAGES
+    /** Actions globales du système protégées comme les réglages : volet des notifications (4), réglages rapides (5), menu
+     *  marche/arrêt (6), bouton du casque (10 : décroche un appel), bouton et raccourci d'accessibilité (11 à 14). */
+    val GLOBALES_SYSTEME = setOf(4, 5, 6, 10, 11, 12, 13, 14)
+
+    /** Un écran de Pocketgeist est devant (réglages, code, accord, question, accueil…) : l'IA n'y fait jamais rien, quels que
+     *  soient les droits accordés ; elle peut seulement en sortir (retour, accueil, ouvrir une autre appli). */
+    fun ecranPocketgeistDevant(s0: AccessibilityService): Boolean = reglagesPocketgeistOuverts ||
+        try { s0.rootInActiveWindow?.packageName?.toString() == s0.packageName } catch (_: Exception) { false }
+
+    /** Le volet des notifications ou les réglages rapides sont ouverts (Interface système au premier plan). */
+    fun voletSysteme(s0: AccessibilityService?): Boolean =
+        try { s0?.rootInActiveWindow?.packageName?.toString() == "com.android.systemui" } catch (_: Exception) { false }
+
+    /** Lire l'écran (capture, arbre) : refusé si le téléphone est verrouillé, sur un écran de Pocketgeist, dans le volet du
+     *  système sans « réglages », ou dans une appli interdite. Une seule règle pour le serveur local et toutes les liaisons. */
+    fun refusLecture(s0: AccessibilityService?): String? {
+        refusVerrou()?.let { return it }
+        val s = s0 ?: return null
+        if (ecranDePocketgeist(s))
+            return "APPLI_PROTEGEE: c'est l'appli Pocketgeist : tu ne lis pas ses écrans. Pour un réglage, utilise telephone_autoriser ; sinon quitte-la (retour, accueil)."
+        if (voletSysteme(s) && !reglagesAutorises(s))
+            return "REGLAGES: le volet des notifications ou les réglages rapides sont ouverts ; l'utilisateur n'a pas autorisé l'IA à les voir ni à les modifier. " +
+                "Ferme-le (retour), propose de l'activer (telephone_autoriser ou action autoriser, reglage=reglages_ia), ou demande-lui de lire la notification (a_toi)."
+        if (appliInterdite(s)) return "APPLI_PROTEGEE: l'utilisateur ne veut pas que tu voies cette appli ; tu peux seulement en sortir (retour, accueil)."
+        return null
+    }
+
+    /** L'intention ouvrirait un écran de Pocketgeist (lien pocketgeist:, paquet de Pocketgeist, ou une de ses activités). */
+    fun intentionVersPocketgeist(c: Context, p: org.json.JSONObject): Boolean {
+        if (p.optString("package") == c.packageName || p.optString("packageName") == c.packageName) return true
+        val adresses = listOf(p.optString("data"), p.optString("uri"), p.optString("url")).filter { it.isNotBlank() }
+        if (adresses.any { a -> (try { android.net.Uri.parse(a.trim()).scheme } catch (_: Exception) { null })?.equals("pocketgeist", ignoreCase = true) == true ||
+                a.contains("pocketgeist:", ignoreCase = true) }) return true
+        return try {
+            val i = android.content.Intent(p.optString("action").ifBlank { android.content.Intent.ACTION_VIEW })
+            adresses.firstOrNull()?.let { i.data = android.net.Uri.parse(it) }
+            p.optString("package").takeIf { it.isNotBlank() }?.let { i.setPackage(it) }
+            c.packageManager.queryIntentActivities(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY).any { it.activityInfo?.packageName == c.packageName }
+        } catch (_: Exception) { false }
+    }
+
+    /** Les applis que l'action toucherait : la fenêtre active, celle sous chaque point du geste (écran partagé), celle de
+     *  l'élément visé par un clic ou une saisie, celle du champ qui reçoit les touches ; « Interface système » pour une
+     *  action globale du système (volet, réglages rapides, marche/arrêt…). */
+    fun paquetsVises(s0: AccessibilityService, action: String, p: org.json.JSONObject, points: List<Pair<Int, Int>>): Set<String> {
+        val r = LinkedHashSet<String>()
+        try { s0.rootInActiveWindow?.packageName?.toString()?.let { r += it } } catch (_: Exception) { }
+        for ((x, y) in points) ActionsDirectes.paquetSousPoint(s0, x, y)?.let { r += it }
+        val texte = p.optString("text").ifBlank { null }; val id = p.optString("id").ifBlank { null }
+        try {
+            when (action) {
+                "click", "set_text" -> (if (texte == null && id == null) (if (action == "set_text") ActionsDirectes.champActif(s0) else null)
+                    else ActionsDirectes.trouver(s0, texte, id))?.packageName?.toString()?.let { r += it }
+                "keyboard/input", "input", "keyboard/key", "key", "keyboard/clear", "clear" ->
+                    ActionsDirectes.champActif(s0)?.packageName?.toString()?.let { r += it }
+                "global" -> if (p.optInt("action", 0) in GLOBALES_SYSTEME) r += "com.android.systemui"
+            }
+        } catch (_: Exception) { }
+        return r
+    }
     @Volatile var reglagesPocketgeistOuverts = false
 
     /** Vrai si l'écran au premier plan est un écran de réglages que l'IA ne doit pas modifier sans autorisation. */
@@ -693,6 +767,7 @@ object Pilotage {
         "com.miui.packageinstaller", "com.oplus.appdetail", "com.coloros.packageinstaller")
 
     /** Écran d'installation ou de désinstallation d'une appli (installateur d'Android, Play Protect) au premier plan. */
+    fun paquetDInstallation(paquet: String?) = paquet != null && paquet in PAQUETS_INSTALLATION
     fun ecranInstallation(service: AccessibilityService?): Boolean {
         val paquet = service?.rootInActiveWindow?.packageName?.toString() ?: return false
         return paquet in PAQUETS_INSTALLATION
@@ -838,16 +913,137 @@ object Pilotage {
     /** Le libellé (texte ou description d'une icône) est un bouton d'envoi, de paiement, de suppression ou de publication. */
     fun libelleSensible(texte: String?): Boolean = Regles.libelleSensible(texte)
 
-    /** Le geste demandé appuierait sur un bouton d'envoi, de paiement, de suppression ou de publication : son libellé. */
+    /** Le geste demandé appuierait sur un bouton d'envoi, de paiement, de suppression ou de publication : son libellé.
+     *  On regarde l'élément qui recevra vraiment l'appui (le parent cliquable), son texte, ses enfants et son identifiant,
+     *  pas seulement le texte sous le doigt (« 12,00 € » dans le bouton « Payer » ; relecture du 01/12/2026). */
     fun gesteSensible(service: AccessibilityService?, action: String, p: org.json.JSONObject): String? {
-        val texte = when (action) {
-            "click" -> service?.let { s ->
-                ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
-                    ?.let { (it.text ?: it.contentDescription)?.toString() } } ?: p.optString("text")
-            "tap" -> texteSousPoint(service, p.optInt("x", -1), p.optInt("y", -1))
-            else -> null
-        }?.trim() ?: return null
-        return texte.takeIf { libelleSensible(it) }
+        val s = service ?: return null
+        return try {
+            when (action) {
+                "click" -> {
+                    val n = ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
+                    if (n != null) libelleSensibleDe(s, n) else p.optString("text").trim().takeIf { libelleSensible(it) }
+                }
+                "tap" -> {
+                    val x = p.optInt("x", -1); val y = p.optInt("y", -1)
+                    ActionsDirectes.noeudSousPoint(s, x, y)?.let { libelleSensibleDe(s, it) }
+                        ?: texteSousPoint(s, x, y)?.trim()?.takeIf { libelleSensible(it) }
+                }
+                else -> null
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** Un glissement qui commence et finit sur le même bouton sensible l'actionne aussi (le doigt se lève dessus). */
+    fun traitsSensibles(service: AccessibilityService?, traits: List<List<Pair<Int, Int>>>): String? {
+        val s = service ?: return null
+        return try {
+            for (t in traits) {
+                val (x0, y0) = t.firstOrNull() ?: continue
+                val n = ActionsDirectes.noeudSousPoint(s, x0, y0) ?: continue
+                val libelle = libelleSensibleDe(s, n) ?: continue
+                val cible = cibleCliquable(n)
+                val b = android.graphics.Rect(); cible.getBoundsInScreen(b)
+                if (t.all { (x, y) -> b.contains(x, y) }) return libelle
+            }
+            null
+        } catch (_: Exception) { null }
+    }
+
+    /** L'élément qui reçoit vraiment l'appui : lui-même ou son premier parent cliquable. */
+    private fun cibleCliquable(n: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo =
+        generateSequence(n) { it.parent }.take(15).firstOrNull { it.isClickable || it.isLongClickable } ?: n
+
+    private fun libellesPropres(n: android.view.accessibility.AccessibilityNodeInfo): List<String> =
+        listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Le libellé sensible de l'élément appuyé (ou de son parent cliquable, ou de ses enfants), ou null. */
+    private fun libelleSensibleDe(s: AccessibilityService, n: android.view.accessibility.AccessibilityNodeInfo): String? {
+        val cible = cibleCliquable(n)
+        val libelles = ArrayList<String>()
+        libelles += libellesPropres(cible); libelles += libellesPropres(n)
+        // les textes des enfants : toujours pour un bouton ; pour un autre élément cliquable, seulement s'il en a peu
+        // (une ligne de liste de mails a expéditeur, objet, aperçu, date : son objet « Payer la facture » ne compte pas)
+        val enfants = ArrayList<String>()
+        fun parcourir(x: android.view.accessibility.AccessibilityNodeInfo?, prof: Int) {
+            if (x == null || prof > 4 || enfants.size >= 12) return
+            if (prof > 0) enfants += libellesPropres(x)
+            for (i in 0 until x.childCount) parcourir(x.getChild(i), prof + 1)
+        }
+        parcourir(cible, 0)
+        val bouton = cible.className?.toString()?.contains("Button", ignoreCase = true) == true
+        if (bouton || enfants.size <= 3) { libelles += enfants; if (enfants.size > 1) libelles += enfants.joinToString(" ") }
+        libelles.firstOrNull { libelleSensible(it) }?.let { return it }
+        // « Confirmer », « Valider » : seulement sur un écran de paiement ou de virement
+        libelles.firstOrNull { Regles.confirmationSensible(it) }?.let { l ->
+            val racine = try { n.window?.root } catch (_: Exception) { null } ?: s.rootInActiveWindow
+            if (Regles.ecranDePaiement(texteDe(racine))) return l
+        }
+        // une icône sans aucun libellé : son identifiant (send_button, btnPay…)
+        if (libelles.isEmpty()) listOf(n, cible).firstOrNull { Regles.idSensible(it.viewIdResourceName) }?.let { x ->
+            return x.viewIdResourceName?.substringAfter('/') ?: "?"
+        }
+        return null
+    }
+
+    /** Tout le texte visible d'une fenêtre (pour reconnaître un écran de paiement). */
+    private fun texteDe(racine: android.view.accessibility.AccessibilityNodeInfo?): String {
+        val sb = StringBuilder(); var n = 0
+        fun parcourir(x: android.view.accessibility.AccessibilityNodeInfo?, prof: Int) {
+            if (x == null || prof > 40 || n++ > 1500 || sb.length > 20_000) return
+            if (x.isVisibleToUser) libellesPropres(x).forEach { sb.append(it).append('\n') }
+            for (i in 0 until x.childCount) parcourir(x.getChild(i), prof + 1)
+        }
+        try { parcourir(racine, 0) } catch (_: Exception) { }
+        return sb.toString()
+    }
+
+    /** Un bouton d'envoi, de paiement… visible dans la fenêtre (Entrée dans un champ l'actionnerait sans doute) : son libellé. */
+    private fun boutonSensibleVisible(racine: android.view.accessibility.AccessibilityNodeInfo?): String? {
+        var n = 0
+        fun parcourir(x: android.view.accessibility.AccessibilityNodeInfo?, prof: Int): String? {
+            if (x == null || prof > 40 || n++ > 1500) return null
+            if (x.isVisibleToUser && !x.isEditable && (x.isClickable || x.parent?.isClickable == true)) {
+                val l = libellesPropres(x)
+                l.firstOrNull { libelleSensible(it) }?.let { return it }
+                if (l.isEmpty() && x.isClickable && Regles.idSensible(x.viewIdResourceName)) return x.viewIdResourceName?.substringAfter('/')
+            }
+            for (i in 0 until x.childCount) parcourir(x.getChild(i), prof + 1)?.let { return it }
+            return null
+        }
+        return try { parcourir(racine, 0) } catch (_: Exception) { null }
+    }
+
+    private val NAVIGATEURS = setOf("com.android.chrome", "org.chromium.chrome", "com.chrome.beta", "org.mozilla.firefox", "org.mozilla.firefox_beta",
+        "org.mozilla.focus", "com.brave.browser", "com.microsoft.emmx", "com.opera.browser", "com.opera.mini.native", "com.sec.android.app.sbrowser",
+        "com.duckduckgo.mobile.android", "com.vivaldi.browser", "com.mi.globalbrowser", "com.android.browser", "com.heytap.browser",
+        "com.coloros.browser", "com.kiwibrowser.browser", "com.ecosia.android")
+
+    /** Touches qui valident ou actionnent l'élément qui a le focus (KeyEvent.isConfirmKey) : OK du pavé (23), Entrée (66),
+     *  Espace (62), Entrée du pavé numérique (160), bouton A d'une manette (96). */
+    val TOUCHES_VALIDER = setOf(23, 62, 66, 96, 160)
+
+    /** La touche (Entrée, OK du pavé, Espace…) enverrait, paierait, supprimerait ou publierait : le libellé à donner à l'IA,
+     *  ou null. Sur un bouton : son libellé. Dans un champ de texte : Regles.entreeEnvoie (action du clavier, bouton
+     *  d'envoi à l'écran, champ de recherche, plusieurs lignes, navigateur). Espace dans un champ ne fait qu'écrire. */
+    fun toucheSensible(service: AccessibilityService?, touche: Int): String? {
+        val s = service ?: return null
+        return try {
+            val focus = ActionsDirectes.champActif(s) ?: ActionsDirectes.focusAccessibilite(s) ?: return null
+            if (!focus.isEditable) return libelleSensibleDe(s, focus)
+            if (touche == 62) return null
+            val ime = com.backpackoder.pocketgeist.input.PocketgeistKeyboardIME.getInstance()?.actionDuChamp() ?: Regles.IME_INCONNUE
+            val type = focus.inputType
+            val multi = focus.isMultiLine || (type and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+            val adresse = (type and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_TEXT &&
+                (type and android.text.InputType.TYPE_MASK_VARIATION) == android.text.InputType.TYPE_TEXT_VARIATION_URI
+            val recherche = adresse || Regles.champDeRecherche(focus.viewIdResourceName, focus.hintText?.toString(),
+                focus.contentDescription?.toString(), focus.className?.toString())
+            val racine = try { focus.window?.root } catch (_: Exception) { null } ?: s.rootInActiveWindow
+            val bouton = boutonSensibleVisible(racine)
+            val navigateur = focus.packageName?.toString() in NAVIGATEURS
+            if (Regles.entreeEnvoie(ime, multi, recherche, bouton != null, navigateur)) bouton ?: "Entrée" else null
+        } catch (_: Exception) { null }
     }
 
     /** L'appli qu'ouvrirait une intention sans nom de paquet (adresse, action), ou null. */
@@ -870,7 +1066,8 @@ object Pilotage {
 
     /** Demandes techniques (version, réglages, code du connecteur) : elles n'ouvrent pas de séance. */
     private val TECHNIQUES = setOf("packages", "session/a_toi", "reglages/distant", "ping", "session/annonce", "session/end", "version", "reglages/websocket", "reglages/connecteur",
-        "connecteur/code", "connecteur/demander", "connecteur/resultat", "session/etat", "session/messages", "session/start", "journal", "session/autoriser", "session/droit_etat", "session/question_etat", "session/question_retirer") // session/question passe par l'accord (première demande possible)
+        "connecteur/code", "connecteur/resultat", "session/etat", "session/messages", "session/start", "journal", "session/autoriser", "session/droit_etat", "session/question_etat", "session/question_retirer") // session/question passe par l'accord (première demande possible)
+    // connecteur/demander n'en fait plus partie (01/12/2026) : la fiche « Autoriser ? » ne s'ouvre qu'après l'accord de la séance
 
     /** Réponses aux demandes de connexion d'un connecteur auto-hébergé (identifiant → accepté ou refusé). */
     val approbationsLocales = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -2366,14 +2563,21 @@ object Pilotage {
         }
     }
 
+    /** Fin du passage à travers la bulle en cours (0 : aucun) ; voir Regles.traverserBulle. */
+    @Volatile private var traversableJusqua = 0L
+
     /**
      * Avant un geste de l'IA : si un point du geste tombe sur la bulle, elle devient « traversable » le temps du geste,
-     * sans disparaître : le geste atteint ce qu'il y a dessous, la bulle ne réagit pas. Appelé hors fil principal.
+     * sans disparaître : le geste atteint ce qu'il y a dessous, la bulle ne réagit pas. Au plus 1,5 s, jamais prolongé,
+     * puis au moins 3 s touchable, et jamais juste après que la personne l'a touchée : une IA qui gesticule sans cesse
+     * près de la bulle ne peut plus la rendre intouchable (■ et ⏸ marchent toujours ; relecture du 01/12/2026).
+     * Faux : le geste tomberait sur la bulle alors qu'elle doit rester touchable ; il est refusé. Appelé hors fil principal.
      */
-    fun masquerSiSous(points: List<Pair<Int, Int>>) {
-        val cadre = bulle ?: return
-        if (cadre.visibility != View.VISIBLE || points.isEmpty()) return
+    fun masquerSiSous(points: List<Pair<Int, Int>>): Boolean {
+        val cadre = bulle ?: return true
+        if (cadre.visibility != View.VISIBLE || points.isEmpty()) return true
         val verrou = java.util.concurrent.CountDownLatch(1)
+        var permis = true
         principal.post {
             try {
                 val marge = (12 * cadre.resources.displayMetrics.density).toInt()
@@ -2381,10 +2585,19 @@ object Pilotage {
                     val pos = IntArray(2); vue.getLocationOnScreen(pos)
                     points.any { (x, y) -> x >= pos[0] - marge && x <= pos[0] + vue.width + marge && y >= pos[1] - marge && y <= pos[1] + vue.height + marge }
                 }
-                if (touche) { masque(true); principal.removeCallbacks(retablirBulle); principal.postDelayed(retablirBulle, 1_500) }
+                if (touche) {
+                    val maintenant = SystemClock.elapsedRealtime()
+                    val fin = Regles.traverserBulle(maintenant, traversableJusqua, toucheBulle)
+                    if (fin == null) permis = false
+                    else if (fin != traversableJusqua) {
+                        traversableJusqua = fin
+                        masque(true); principal.removeCallbacks(retablirBulle); principal.postDelayed(retablirBulle, fin - maintenant)
+                    }
+                }
             } finally { verrou.countDown() }
         }
         verrou.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return permis
     }
 
     /** Captures d'écran : bulle et halo restent visibles pour l'instant (mise au point de la bulle). */

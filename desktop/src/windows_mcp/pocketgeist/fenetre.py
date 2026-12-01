@@ -2,9 +2,12 @@
 
 C'est une page web (page.py) servie par Pocketgeist lui-même (http://127.0.0.1:8000/pocketgeist/app), affichée dans
 notre propre fenêtre (lanceur.py --fenetre) par le moteur web de Windows, WebView2, présent sur Windows 10 et 11.
-Sécurité : les échanges de la page (/pocketgeist/api/…) exigent un jeton secret, tiré au hasard à chaque démarrage et
-donné seulement à la fenêtre que Pocketgeist ouvre lui-même (dans l'adresse, après #) : un site web ouvert dans le
-navigateur ne peut ni lire ni changer les réglages (en-tête obligatoire, donc refus du navigateur avant même d'arriver).
+Sécurité : les échanges de la page (/pocketgeist/api/…) exigent un jeton secret, tiré au hasard au premier démarrage
+puis gardé en clair dans %USERPROFILE%\\.windows-mcp\\fenetre-jeton (le même d'un démarrage à l'autre : une fenêtre
+restée ouverte se reconnecte), et donné seulement à la fenêtre que Pocketgeist ouvre lui-même (dans l'adresse, après #) :
+un site web ouvert dans le navigateur ne peut ni lire ni changer les réglages (en-tête obligatoire, donc refus du
+navigateur avant même d'arriver). Un programme qui tourne sous le compte de la personne peut, lui, lire ce fichier :
+c'est la limite de cette protection (comme pour mcp-jetons.json).
 """
 
 from __future__ import annotations
@@ -304,7 +307,8 @@ def etat() -> dict:
         "reglages": {k: v for k, v in _pg.R.items() if k in REGLAGES_PERMIS},
         "assistant": assistant.etat(),
         "ecran": _ecran(),
-        "commande": {"texte": s.commande_a_autoriser, "attend": s.pause == "a_toi" and bool(s.commande_a_autoriser)},
+        "commande": {"texte": s.commande_a_autoriser, "id": s.commande_id,
+                     "attend": s.pause == "a_toi" and bool(s.commande_a_autoriser)},
         "question": {"texte": s.question_texte, "choix": s.question_choix, "num": s.question_num,
                      "attend": s.question_etat == "attente", "echanges": [list(x) for x in s.echanges],
                      "en_seance": s.active() or s.demande_en_cours(), "en_pause": s.pause is not None},
@@ -401,8 +405,9 @@ def lien(url: str) -> None:
     if u.netloc == "approuver" and q.get("d"):
         d = q["d"][0]
         if d.replace("-", "").replace("_", "").isalnum() and 8 <= len(d) <= 64:
-            nom = (q.get("n", [""])[0] or "Claude")[:40].replace("|", " ")
-            ouvrir(f"approuver|{d}|{nom}")
+            # le nom dans le lien vient de n'importe quelle page web : jamais affiché (« une IA ») ; seul le connecteur
+            # donne un vrai nom (liaison/confirmer, connecteur.py)
+            ouvrir(f"approuver|{d}|")
             return
     if u.netloc == "code":
         ouvrir("code")
@@ -452,8 +457,8 @@ def action(d: dict) -> dict:
     quoi = d.get("quoi")
     if quoi == "pause":
         s.basculer_pause()
-    elif quoi == "executer":  # « ▶ Exécuter » de la page de la commande
-        if s.pause == "a_toi" and s.commande_a_autoriser:
+    elif quoi == "executer":  # « ▶ Exécuter » de la page de la commande : seulement pour la commande affichée
+        if s.pause == "a_toi" and s.commande_a_autoriser and str(d.get("id") or "") == s.commande_id:
             s.reprendre()
     elif quoi == "ecrire_ia":  # la page des échanges : un message à l'IA, sans question de sa part
         if not s.ecrire_a_l_ia(str(d.get("texte") or "")):
@@ -492,8 +497,8 @@ def nouvelles(d: dict) -> dict:
     """La page dit où elle en est : page affichée, cadres de quelques éléments (écran, pixels)."""
     global page, _vue_a, _cibles
     avant, page = page, str(d.get("page") or "")
-    if page == "commande" and _pg.seance.commande_a_autoriser and not _pg.seance.commande_vue_a:
-        _pg.seance.commande_vue_a = time.monotonic()  # la fenêtre montre la commande : ▶ possible dans 1,5 s
+    if page == "commande":  # la fenêtre dit quelle commande elle montre (empreinte) : ▶ possible 1,5 s après, pour elle
+        _pg.seance.commande_montree(str(d.get("commande") or ""))
     if page == "ecran" and avant != "ecran":
         _taille_fenetre(True)
     elif avant == "ecran" and page not in ("ecran", ""):
@@ -516,7 +521,9 @@ def routes(mcp) -> None:
     from windows_mcp.pocketgeist.page import PAGE
 
     def autorise(request) -> bool:
-        return secrets.compare_digest(request.headers.get("x-pocketgeist-jeton", ""), JETON)
+        # en octets : un en-tête non ASCII faisait une erreur 500 (compare_digest refuse les str non ASCII)
+        return secrets.compare_digest(request.headers.get("x-pocketgeist-jeton", "").encode("utf-8", "replace"),
+                                      JETON.encode("utf-8"))
 
     @mcp.custom_route("/pocketgeist/app", methods=["GET"])
     async def _page(request):

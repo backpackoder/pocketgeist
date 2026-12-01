@@ -136,7 +136,12 @@ class CodeActivity : AppCompatActivity() {
     private fun copierCode() {
         if (code.isEmpty()) return
         val pp = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        pp.setPrimaryClip(android.content.ClipData.newPlainText("Pocketgeist", code))
+        val clip = android.content.ClipData.newPlainText("Pocketgeist", code)
+        clip.description.extras = android.os.PersistableBundle().apply { // code d'appairage : pas d'aperçu à l'écran
+            if (android.os.Build.VERSION.SDK_INT >= 33) putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        pp.setPrimaryClip(clip)
         Toast.makeText(this, R.string.pg_code_copie, Toast.LENGTH_LONG).show()
         copier.text = getString(R.string.pg_code_copie_court)
         principal.postDelayed({ if (!isFinishing && code.isNotEmpty()) copier.text = getString(R.string.pg_code_copier) }, 2500)

@@ -10,14 +10,14 @@ docker compose version >/dev/null 2>&1 || { echo "Il faut « docker compose » (
 
 # adresse d'écoute : celle de Tailscale si ce serveur y est relié (le plus simple et le plus sûr), sinon cette machine
 # seulement (à toi de mettre un proxy HTTPS devant : voir LISEZMOI.txt)
+umask 077  # .env et sa copie temporaire contiennent le jeton : lisibles par toi seul
 ECOUTE="127.0.0.1"
+if command -v tailscale >/dev/null 2>&1 && tailscale ip -4 >/dev/null 2>&1; then ECOUTE="$(tailscale ip -4 | head -1)"; fi
 # une installation existante garde son adresse (relancer le script ne change rien de ce qui marche)
 [ -f .env ] && grep -q '^ECOUTE=' .env && ECOUTE="$(sed -n 's/^ECOUTE=//p' .env)"
-if command -v tailscale >/dev/null 2>&1 && tailscale ip -4 >/dev/null 2>&1; then ECOUTE="$(tailscale ip -4 | head -1)"; fi
 [ -n "$POCKETGEIST_ECOUTE" ] && ECOUTE="$POCKETGEIST_ECOUTE"
 
 if [ ! -f .env ]; then
-  umask 077
   JETON="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   printf 'JETON=%s\n' "$JETON" > .env
 fi
@@ -31,7 +31,8 @@ printf 'ECOUTE=%s\nVOIR=%s\nNOM=%s\n' "$ECOUTE" "$VOIR" "${POCKETGEIST_NOM:-Clou
 mv .env.tmp .env; chmod 600 .env
 mkdir -p donnees
 # le navigateur et le programme Pocketgeist tournent avec l'utilisateur 1000 : ils doivent pouvoir écrire leurs dossiers
-[ "$(id -u)" = 0 ] && chown -R 1000:1000 donnees
+if [ "$(id -u)" = 0 ]; then chown -R 1000:1000 donnees
+elif [ "$(id -u)" != 1000 ]; then echo "Lance ce script avec sudo (le dossier donnees doit appartenir à l'utilisateur 1000)."; exit 1; fi
 docker compose up -d --build
 # le dossier des téléchargements (volume partagé) appartient au navigateur : il y écrit, Pocketgeist les y prend
 docker compose exec -T navigateur chown 1000:1000 /config/Downloads >/dev/null 2>&1 || true
@@ -41,5 +42,6 @@ echo "Navigateur cloud de Pocketgeist démarré."
 echo "Dans Pocketgeist (téléphone ou PC) : Réglages → Mon navigateur cloud"
 echo "  Adresse : $ADRESSE"
 echo "  Jeton   : $JETON"
+case "$ECOUTE" in 100.*) echo "Attention : l'écran du navigateur (port 3000) n'a pas de mot de passe : tous les appareils de ton réseau Tailscale peuvent le voir. N'utilise pas un réseau Tailscale partagé avec d'autres personnes (ou limite l'accès dans ses règles d'accès)." ;; esac
 [ "$ECOUTE" = "127.0.0.1" ] && echo "Attention : ce serveur n'est joignable que par lui-même. Relie-le à Tailscale puis relance ce script, ou mets un proxy HTTPS devant (LISEZMOI.txt)."
 exit 0

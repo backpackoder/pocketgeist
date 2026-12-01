@@ -227,7 +227,7 @@ object Connecteur {
             cn.setRequestProperty("Authorization", "Bearer ${prefs(c).getString("id", "")}:${prefs(c).getString("secret", "")}")
             cn.outputStream.use { it.write(JSONObject().put("demande", demande).toString().toByteArray()) }
             val code = cn.responseCode
-            if (code == 410) throw IllegalStateException("demande expirée : rouvre la page de connexion")
+            if (code == 410) throw IllegalStateException(c.getString(com.backpackoder.pocketgeist.R.string.pg_connecteur_demande_expiree))
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
         } finally { cn.disconnect() }
     }

@@ -59,31 +59,53 @@ object ActionsDirectes {
     fun cliquerA(service: AccessibilityService, x: Int, y: Int): String {
         val ecran = service.resources.displayMetrics
         val surfaceEcran = ecran.widthPixels.toLong() * ecran.heightPixels
+        val noeud = noeudSousPoint(service, x, y) ?: return "introuvable"
+        var cible: AccessibilityNodeInfo? = noeud
+        while (cible != null && !cible.isClickable) cible = cible.parent
+        cible ?: return "non cliquable"
+        val b = android.graphics.Rect(); cible.getBoundsInScreen(b)
+        if (b.width().toLong() * b.height() > surfaceEcran / 2) return "trop grand" // tout un écran : un vrai appui
+        return if (cible.performAction(AccessibilityNodeInfo.ACTION_CLICK)) "ok" else "échec"
+    }
+
+    /** L'élément visible le plus profond sous (x, y), dans la fenêtre du dessus qui contient ce point (celui que cliquerA actionne). */
+    fun noeudSousPoint(service: AccessibilityService, x: Int, y: Int): AccessibilityNodeInfo? {
         for (racine in racines(service)) {
             val r = android.graphics.Rect(); racine.getBoundsInScreen(r)
             if (!r.contains(x, y)) continue
             var noeud: AccessibilityNodeInfo? = racine
-            while (true) { // l'élément visible le plus profond sous le point
+            while (true) {
                 val n = noeud ?: break
                 val enfant = (n.childCount - 1 downTo 0).asSequence().mapNotNull { n.getChild(it) }.firstOrNull { e ->
                     val b = android.graphics.Rect(); e.getBoundsInScreen(b); e.isVisibleToUser && b.contains(x, y)
                 } ?: break
                 noeud = enfant
             }
-            var cible = noeud
-            while (cible != null && !cible.isClickable) cible = cible.parent
-            cible ?: return "non cliquable"
-            val b = android.graphics.Rect(); cible.getBoundsInScreen(b)
-            if (b.width().toLong() * b.height() > surfaceEcran / 2) return "trop grand" // tout un écran : un vrai appui
-            return if (cible.performAction(AccessibilityNodeInfo.ACTION_CLICK)) "ok" else "échec"
+            return noeud
         }
-        return "introuvable"
+        return null
     }
 
+    /** Le champ qui a le focus de saisie (celui où arrivent les touches et le texte tapé), dans n'importe quelle fenêtre. */
+    fun champActif(service: AccessibilityService): AccessibilityNodeInfo? = try {
+        racines(service).firstNotNullOfOrNull { it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+    } catch (_: Exception) { null }
+
+    /** L'élément qui a le focus de l'accessibilité (celui qu'actionne la touche OK du pavé directionnel). */
+    fun focusAccessibilite(service: AccessibilityService): AccessibilityNodeInfo? = try {
+        racines(service).firstNotNullOfOrNull { it.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) }
+    } catch (_: Exception) { null }
+
+    /** L'appli dont la fenêtre (d'appli) est sous (x, y) : en écran partagé, ce n'est pas forcément la fenêtre active. */
+    fun paquetSousPoint(service: AccessibilityService, x: Int, y: Int): String? = try {
+        service.windows?.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            ?.sortedByDescending { it.layer }
+            ?.firstOrNull { f -> val r = android.graphics.Rect(); f.getBoundsInScreen(r); r.contains(x, y) }
+            ?.root?.packageName?.toString()
+    } catch (_: Exception) { null }
+
     fun ecrire(service: AccessibilityService, valeur: String, texte: String?, id: String?): String {
-        val champ = if (texte.isNullOrBlank() && id.isNullOrBlank()) {
-            racines(service).firstNotNullOfOrNull { it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
-        } else trouver(service, texte, id)
+        val champ = if (texte.isNullOrBlank() && id.isNullOrBlank()) champActif(service) else trouver(service, texte, id)
         champ ?: return "aucun champ"
         if (!champ.isEditable) return "pas un champ"
         champ.performAction(AccessibilityNodeInfo.ACTION_FOCUS)

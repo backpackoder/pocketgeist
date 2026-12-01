@@ -151,6 +151,7 @@ def apercu_telephone(d):
 
 def fin_seance():
     """La séance se termine : les onglets ouverts pendant la séance se ferment (ceux d'avant et ceux que l'IA a gardés restent)."""
+    S["fin_a"] = time.time()
     travaux.put(("vue/ranger_onglets", {}, queue.Queue(), time.time() + 60))
 
 
@@ -303,8 +304,28 @@ def page():
     return p
 
 
+def hote_interne(hote):
+    """L'adresse vise ce serveur lui-même (outils de débogage du navigateur, écran, serveur de Pocketgeist) ou les
+    métadonnées du nuage : jamais pour l'IA (01/12/2026, relecture de sécurité). Le réseau local reste permis."""
+    import ipaddress
+    import socket
+    if not hote or hote in ("localhost", "localhost.localdomain", "ip6-localhost", "metadata.google.internal") or hote.endswith(".localhost"):
+        return bool(hote)
+    try:
+        ips = {i[4][0] for i in socket.getaddrinfo(hote, None)}
+    except OSError:
+        return False
+    for ip in ips:
+        a = ipaddress.ip_address(ip.split("%")[0])
+        if a.is_loopback or a.is_unspecified or a.is_link_local or (a.version == 6 and a.ipv4_mapped and (a.ipv4_mapped.is_loopback or a.ipv4_mapped.is_link_local)):
+            return True
+    return False
+
+
 def site_permis(adresse):
     hote = (urlparse(adresse).hostname or "").lower()
+    if hote_interne(hote):
+        raise Refus("SITE_PROTEGE: cette adresse vise le serveur du navigateur lui-même (ou ses métadonnées) : jamais pour l'IA.")
     for s in reglages()["sites_interdits"]:
         s = s.lower().strip()
         if s and (hote == s or hote.endswith("." + s)):
@@ -371,14 +392,15 @@ def element_principal(p, n):
 
 
 # Envoyer, payer, supprimer, publier (01/12/2026) : une page peut contenir des consignes cachées qui détournent l'IA ;
-# ces boutons-là sont réservés à la personne (À toi), sauf réglage envoi_ia. Mêmes mots que sur le téléphone et le PC.
-MOTS_SENSIBLES = re.compile(r"^(envoyer|envoi|send|enviar|répondre et envoyer|payer|pay|pagar|paiement|payment|pago|"
-    r"payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order|place order|"
+# ces boutons-là sont réservés à la personne (À toi), sauf réglage envoi_ia. Mêmes mots que sur le téléphone et le PC ;
+# le libellé peut continuer après le verbe (« Payer 12,00 € », « Envoyer le message »).
+MOTS_SENSIBLES = re.compile(r"^(envoyer|send|enviar|répondre et envoyer|confirmer et payer|payer|pay|pagar|paiement|payment|pago|"
+    r"payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order now|place order|place your order|"
     r"passer (la )?commande|confirmer (la )?commande|confirmer (le )?paiement|valider (le )?paiement|confirm (order|payment|purchase)|"
     r"confirmar (pedido|pago|compra)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|"
     r"send money|enviar dinero|supprimer|delete|eliminar|borrar|effacer|supprimer définitivement|delete forever|delete permanently|"
     r"eliminar (definitivamente|para siempre)|vider la corbeille|empty trash|vaciar papelera|publier|publish|post|publicar|tweet|"
-    r"poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)$", re.I)
+    r"poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)( .*)?$", re.I)  # « Payer 12,00 € » aussi
 
 
 def libelle_sensible(texte):
@@ -435,6 +457,8 @@ def faire(action, d):
     site_permis(p.url)
     r = reglages()
     if action == "ouvrir":
+        if urlparse(str(d["adresse"])).scheme not in ("http", "https"):  # ni file:// (fichiers du serveur), ni chrome://
+            raise Refus("SITE_PROTEGE: seules les adresses http:// et https:// s'ouvrent.")
         site_permis(d["adresse"])
         p.goto(d["adresse"], wait_until="domcontentloaded", timeout=30000)
         return lire(p)
@@ -525,7 +549,8 @@ def faire(action, d):
                 x = max(nouveaux, key=lambda y: os.path.getmtime(os.path.join(TELECHARGEMENTS, y)))
                 p.wait_for_timeout(500)
                 return {"fichier": x, "taille": os.path.getsize(os.path.join(TELECHARGEMENTS, x)),
-                        "suite": "Récupère-le avec ~/workspace/bin/brave-recuperer « nom » [dossier] (il est ensuite effacé du navigateur)."}
+                        "suite": "Il est dans les téléchargements du navigateur cloud (action telechargements) ; récupère-le avec l'action fichier (nom), "
+                                 "puis efface-le avec effacer_telechargement (nom, sha256) une fois la copie vérifiée."}
         raise Refus("Aucun fichier téléchargé en 90 s : la page en a peut-être ouvert un dans un onglet (onglets), ou il faut cliquer ailleurs.")
     if action == "telechargements":
         if not os.path.isdir(TELECHARGEMENTS):
@@ -559,7 +584,7 @@ AIDE = {
     },
     "conseils": ["cliquer, ecrire, retour, defiler, touche renvoient déjà la page relue : pas besoin de lire après.",
                  "Pour attendre que la personne finisse quelque chose (connexion), attendre plutôt que relire en boucle.",
-                 "Un fichier à télécharger : telecharger, puis ~/workspace/bin/brave-recuperer nom dossier (vérifié, puis effacé ici).",
+                 "Un fichier à télécharger : telecharger, puis fichier (nom) pour le récupérer et effacer_telechargement (nom, sha256) une fois vérifié.",
                  "Voir une page à la taille d'un téléphone : apercu_telephone (navigateur caché, capture et texte), jamais une page "
                  "« aperçu téléphone » ouverte dans ce navigateur (l'écran que la personne regarde doit rester un écran d'ordinateur)."],
 }
@@ -630,7 +655,11 @@ class Requete(BaseHTTPRequestHandler):
                     annoncer(texte_ia)
                 S["derniere"] = time.time()
                 return self.repondre(200, {"ok": True})
-            if action == "apercu_telephone":  # navigateur caché : ni séance, ni accord, rien sur l'écran partagé
+            if action == "apercu_telephone":  # navigateur caché, rien sur l'écran partagé ; mais avec l'accord (01/12/2026)
+                garde(d.get("annonce"), d.get("ia"))
+                if urlparse(str(d.get("adresse") or "")).scheme not in ("http", "https"):
+                    raise Refus("SITE_PROTEGE: seules les adresses http:// et https:// s'ouvrent.")
+                site_permis(str(d.get("adresse") or ""))
                 sortie = queue.Queue()
                 travaux.put((action, d, sortie, time.time() + 80))
                 ok, res = sortie.get(timeout=90)
@@ -638,7 +667,10 @@ class Requete(BaseHTTPRequestHandler):
                     raise res if isinstance(res, Refus) else Refus("Aperçu impossible : " + str(res)[:200])
                 noter(action, True)
                 return self.repondre(200, res)
-            if action in ("fichier", "effacer_telechargement"):  # un fichier téléchargé : récupéré par la VM, puis effacé d'ici
+            if action in ("fichier", "effacer_telechargement"):  # un fichier téléchargé : récupéré, puis effacé d'ici
+                # seulement pendant une séance acceptée, ou dans les 15 minutes après (01/12/2026)
+                if S["etat"] != "accepte" and time.time() - S.get("fin_a", 0) > 900:
+                    raise Refus("SEANCE: les téléchargements se récupèrent pendant une séance acceptée (ou juste après) : commence par une action.")
                 nom = os.path.basename(str(d.get("nom") or ""))
                 chemin = os.path.join(TELECHARGEMENTS, nom)
                 if not nom or not os.path.isfile(chemin):

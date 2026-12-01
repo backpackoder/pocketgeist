@@ -459,4 +459,14 @@
     <string name="pg_cloud_oublier">Retirer ce cloud</string>
     <string name="pg_cloud_adresse_invalide">L\'adresse doit commencer par https:// (ou être une adresse Tailscale).</string>
     <string name="pg_cloud_jeton_invalide">Le jeton est trop court : copie-le en entier.</string>
+    <!-- Relecture de sécurité du 01/12/2026 -->
+    <string name="pg_approuver_attention">N\'appuie sur Autoriser que si tu viens toi-même de connecter Pocketgeist dans ton appli d\'IA. Sinon, appuie sur Refuser.</string>
+    <string name="pg_maj_err_abime">APK abîmé (empreinte différente)</string>
+    <string name="pg_maj_err_trop_gros">APK plus gros qu\'annoncé</string>
+    <string name="pg_maj_err_illisible">APK illisible</string>
+    <string name="pg_maj_err_autre_appli">APK d\'une autre appli</string>
+    <string name="pg_maj_err_signature">APK signé par quelqu\'un d\'autre</string>
+    <string name="pg_maj_err_sans_signature">APK sans signature lisible : pas installé</string>
+    <string name="pg_maj_err_http">Téléchargement impossible (HTTP %1$d)</string>
+    <string name="pg_connecteur_demande_expiree">Demande expirée : rouvre la page de connexion</string>
 </resources>

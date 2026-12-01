@@ -24,8 +24,9 @@ class ApprobationActivity : AppCompatActivity() {
         if (demande == null) { finish(); return }
         // local=1 : demande d'un connecteur auto-hébergé, qui lit la réponse lui-même (rien à envoyer)
         val local = lien.getQueryParameter("local") == "1"
-        // le nom affiché vient du connecteur, pas du lien : un lien piégé ne peut pas se faire passer pour Claude (audit)
-        if (local) { demander(demande, true, lien.getQueryParameter("n")?.trim()?.take(40)?.ifBlank { null } ?: getString(R.string.pg_ia_sujet)); return }
+        // le nom affiché vient du connecteur, pas du lien : un lien piégé ne peut pas se faire passer pour Claude (audit).
+        // En local, rien ne vérifie le nom du lien : on affiche « Une IA », jamais le nom qu'il donne (01/12/2026)
+        if (local) { demander(demande, true, getString(R.string.pg_ia_sujet)); return }
         Thread {
             val vrai = try { Connecteur.nomDemande(this, demande) } catch (_: Exception) { null }
             runOnUiThread { demander(demande, false, vrai?.trim()?.take(40)?.ifBlank { null } ?: getString(R.string.pg_ia_sujet)) }
@@ -34,7 +35,7 @@ class ApprobationActivity : AppCompatActivity() {
 
     private fun demander(demande: String, local: Boolean, nom: String) {
         // refuser, retour ou toucher à côté : refusé (rien n'est relié sans un « Autoriser » explicite)
-        com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_approuver_titre, nom), getString(R.string.pg_approuver_detail, nom),
+        com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_approuver_titre, nom), getString(R.string.pg_approuver_detail, nom) + "\n\n" + getString(R.string.pg_approuver_attention),
             actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("✓", getString(R.string.pg_approuver_oui)) {
                 if (local) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.approbationsLocales[demande] = true; finish() } else approuver(demande, nom)
             }),

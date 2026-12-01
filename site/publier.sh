@@ -77,6 +77,9 @@ PY
 )"
 echo "release : $ETIQUETTE"
 [ "$ESSAI" = 1 ] && { echo "essai : rien de publié ($TRAVAIL)"; exit 0; }
+# ce qui est publié vient exactement du commit publié : aucun changement local non enregistré (licence AGPL : le code
+# source correspond aux fichiers ; 01/12/2026)
+[ -z "$(git -C "$ICI/.." status --porcelain)" ] || { echo "ARRÊT : changements pas enregistrés dans le dépôt (git commit d'abord)"; exit 1; }
 GH="$(command -v gh || echo "$HOME/.local/bin/gh")"
 # la release est accrochée au commit d'où viennent ces fichiers (celui de cette copie, déjà envoyé sur GitHub), jamais à
 # « main » de GitHub, qui peut contenir des changements pas encore vérifiés
@@ -88,18 +91,23 @@ Download and install: https://github.com/$DEPOT#download"
 if "$GH" release view "$ETIQUETTE" -R "$DEPOT" >/dev/null 2>&1; then
   "$GH" release upload "$ETIQUETTE" -R "$DEPOT" --clobber "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-cloud.zip "$FICHIERS"/versions.json
 else
-  "$GH" release create "$ETIQUETTE" -R "$DEPOT" --target "$CIBLE" --latest --title "Pocketgeist $ETIQUETTE" --notes "$NOTES" \
+  # en brouillon d'abord : la release ne devient visible (et « la dernière ») qu'une fois ses fichiers vérifiés
+  "$GH" release create "$ETIQUETTE" -R "$DEPOT" --target "$CIBLE" --draft --title "Pocketgeist $ETIQUETTE" --notes "$NOTES" \
     "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-cloud.zip "$FICHIERS"/versions.json
 fi
-# vérifier que les fichiers publiés sont bien ceux de versions.json avant de l'annoncer aux appareils
-python3 - "$TRAVAIL/versions.json" <<'PY'
-import hashlib, json, subprocess, sys
+# vérifier que les fichiers publiés sont bien ceux de versions.json avant de les montrer et de l'annoncer aux appareils
+VERIF="$(mktemp -d)"
+"$GH" release download "$ETIQUETTE" -R "$DEPOT" -D "$VERIF" -p pocketgeist.apk -p Pocketgeist-Desktop-Setup.exe
+python3 - "$TRAVAIL/versions.json" "$VERIF" <<'PY'
+import hashlib, json, os, sys
 v = json.load(open(sys.argv[1]))
-for cle in ("android", "pc"):
-    d = subprocess.run(["curl", "-sfL", v[cle]["adresse"]], capture_output=True, check=True).stdout
+for cle, nom in (("android", "pocketgeist.apk"), ("pc", "Pocketgeist-Desktop-Setup.exe")):
+    d = open(os.path.join(sys.argv[2], nom), "rb").read()
     if len(d) != v[cle]["taille"] or hashlib.sha256(d).hexdigest() != v[cle]["sha256"]: sys.exit(f"{cle} : fichier publié différent")
     print(cle, "vérifié", len(d), "octets")
 PY
+rm -rf "$VERIF"
+"$GH" release edit "$ETIQUETTE" -R "$DEPOT" --draft=false --latest >/dev/null
 cp "$TRAVAIL/versions.json" "$SITE/versions.json"
 # signature de la liste (Ed25519, clé de publication gardée seulement ici) : sans elle, Pocketgeist Desktop n'installe rien
 CLE="$HOME/.config/pocketgeist/maj-signature.pem"
@@ -108,4 +116,4 @@ openssl pkey -in "$CLE" -pubout -out /tmp/pg-maj-pub.pem
 openssl pkeyutl -verify -pubin -inkey /tmp/pg-maj-pub.pem -rawin -in "$SITE/versions.json" -sigfile <(base64 -d "$SITE/versions.json.sig") >/dev/null || { echo "signature ratée"; exit 1; }
 export CLOUDFLARE_API_TOKEN="$(tr -d ' \n' < ~/.config/cloudflare/token)"
 cd "$ICI/../connecteur-cloudflare"  # wrangler y est déjà installé
-npx wrangler@3 pages deploy "$SITE" --project-name pocketgeist --branch main --commit-dirty=true
+npx --yes wrangler@3.114.17 pages deploy "$SITE" --project-name pocketgeist --branch main --commit-dirty=true  # version figée

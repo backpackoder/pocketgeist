@@ -233,6 +233,12 @@ class Refus(Exception):
     """L'outil ne doit pas s'exécuter ; le message est renvoyé à l'IA."""
 
 
+COMMANDE_MAX = 8000  # au-delà, une commande ne s'affiche plus en entier : refusée (l'IA la coupe en plusieurs)
+# invisibles ou trompeurs à l'affichage (retour chariot seul, contrôle, sens d'écriture, largeur nulle) : ce qui s'affiche
+# doit être exactement ce qui part (relecture du 01/12/2026)
+_ILLISIBLES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x85\u200b-\u200f\u202a-\u202e\u2028\u2029\u2060-\u2069\ufeff]")
+
+
 ARRET = "STOPPED: l'utilisateur a arrêté le pilotage / the user stopped the control. Ne réessaie pas sans lui demander."
 
 
@@ -292,6 +298,9 @@ class Seance:
         self.derniere_action_ecran = 0.0  # dernière action de l'IA à l'écran (0 : elle ne le tient pas)
         self.commande_a_autoriser = ""  # une commande qui attend ▶ : affichée en entier dans la fenêtre Pocketgeist
         self.commande_vue_a = 0.0       # quand la fenêtre l'a montrée (▶ refusé avant : retour du 09/11/2026, ▶ pressé sans l'avoir lue)
+        self.commande_vue_id = ""       # l'empreinte de la commande que la fenêtre a montrée (▶ vaut pour celle-là seulement)
+        self._commande_verrou = threading.Lock()  # une seule commande attend ▶ à la fois (01/12/2026)
+        self.lancement_autorise: tuple | None = None  # App(launch_executable) autorisé par ▶ : (programme, args, dossier)
         self.web_possible = False       # l'IA a dit que la tâche peut aussi se faire sur le web : alors seulement, le choix de l'appareil
         self.autre_appareil = ""        # dans la demande, j'ai choisi un autre appareil : message pour l'IA
 
@@ -618,9 +627,71 @@ class Seance:
         except Exception:
             pass
 
+    @property
+    def commande_id(self) -> str:
+        """Empreinte de la commande qui attend ▶ ("" sans commande) : la fenêtre dit laquelle elle montre."""
+        import hashlib
+
+        c = self.commande_a_autoriser
+        return hashlib.sha256(c.encode("utf-8", "surrogatepass")).hexdigest()[:16] if c else ""
+
+    def commande_montree(self, ident: str) -> None:
+        """La fenêtre affiche la commande d'empreinte « ident » : ▶ possible 1,5 s plus tard, pour celle-là seulement."""
+        if self.commande_a_autoriser and ident and ident == self.commande_id and self.commande_vue_id != ident:
+            self.commande_vue_id, self.commande_vue_a = ident, time.monotonic()
+
     def commande_lisible(self) -> bool:
-        """Une commande attend ▶ : elle doit être affichée dans la fenêtre depuis au moins 1,5 s."""
-        return not self.commande_a_autoriser or (self.commande_vue_a and time.monotonic() - self.commande_vue_a >= 1.5)
+        """Une commande attend ▶ : CETTE commande doit être affichée dans la fenêtre depuis au moins 1,5 s."""
+        return not self.commande_a_autoriser or (
+            self.commande_vue_id == self.commande_id and bool(self.commande_vue_a)
+            and time.monotonic() - self.commande_vue_a >= 1.5)
+
+    def autoriser_commande(self, c: str, programme: bool = False) -> str | None:
+        """Montre « c » en entier dans la fenêtre Pocketgeist et attend ▶. None : la personne a autorisé exactement
+        « c » ; sinon le texte à rendre à l'IA (PAUSE : rappeler le même outil). Refus si c'est trop long, illisible,
+        ou si une autre commande attend déjà ▶ (un ▶ n'en autorisait plusieurs à la fois : relecture du 01/12/2026)."""
+        if len(c) > COMMANDE_MAX:
+            raise Refus(f"COMMANDE_TROP_LONGUE: {len(c)} caractères, au plus {COMMANDE_MAX} (au-delà, la personne ne "
+                        "pourrait pas la lire en entier) : coupe-la en plusieurs commandes plus courtes.")
+        if _ILLISIBLES.search(c):
+            raise Refus("COMMANDE_ILLISIBLE: la commande contient des caractères invisibles ou de contrôle (retour chariot "
+                        "seul, tabulation verticale, séparateur Unicode, sens d'écriture…) : la personne ne verrait pas ce "
+                        "qui part vraiment. Écris-la en texte simple, une instruction par ligne (\\n) ou séparées par « ; ».")
+        if not self._commande_verrou.acquire(blocking=False):
+            raise Refus("COMMANDE_EN_ATTENTE: une autre commande attend déjà le ▶ de la personne : attends sa réponse "
+                        "(une seule commande à la fois), puis rappelle cet outil.")
+        try:
+            if self.commande_a_autoriser != c:
+                self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id = c, 0.0, ""
+            ident = self.commande_id
+            from windows_mcp.pocketgeist import fenetre as _fen
+
+            threading.Thread(target=_fen.ouvrir, args=("commande",), daemon=True).start()
+            v = c if len(c) <= 120 else c[:120] + "…"
+            if programme:
+                geste = texte(f"autorise le programme affiché dans la fenêtre Pocketgeist : « {v} » (▶ pour le lancer, ■ pour arrêter)",
+                              f"allow the program shown in the Pocketgeist window: “{v}” (▶ to start it, ■ to stop)",
+                              f"autoriza el programa que muestra la ventana de Pocketgeist: «{v}» (▶ para iniciarlo, ■ para detener)")
+            else:
+                geste = texte(f"autorise la commande affichée dans la fenêtre Pocketgeist : « {v} » (▶ pour l'exécuter, ■ pour arrêter)",
+                              f"allow the command shown in the Pocketgeist window: “{v}” (▶ to run it, ■ to stop)",
+                              f"autoriza el comando que muestra la ventana de Pocketgeist: «{v}» (▶ para ejecutarlo, ■ para detener)")
+            try:
+                r = self.a_toi(geste, limite=400)
+            except Refus:
+                self.commande_a_autoriser = ""
+                raise
+            if r.startswith("PAUSE"):
+                return ("PAUSE: la personne n'a pas encore autorisé " + ("le programme" if programme else "la commande") +
+                        " : rappelle le même outil pour attendre encore.")
+            vue = self.commande_a_autoriser == c and self.commande_vue_id == ident
+            self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id = "", 0.0, ""
+            if not vue:
+                return ("REFUSED: le ▶ ne portait pas sur cette commande (elle n'était pas affichée). Rien n'a été lancé : "
+                        "rappelle le même outil, la personne la verra et décidera.")
+            return None
+        finally:
+            self._commande_verrou.release()
 
     def reprendre(self) -> None:
         from windows_mcp.pocketgeist import journal as _j

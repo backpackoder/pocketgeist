@@ -19,13 +19,29 @@ from windows_mcp.pocketgeist import actions, protections as pr  # noqa: E402
 class TestLibelles(unittest.TestCase):
     def test_boutons_sensibles(self):
         for t in ("Envoyer", "Send", "Enviar", "Payer", "Pay now", "Comprar", "Commander", "Place order", "Supprimer",
-                  "Delete forever", "Borrar", "Publier.", "Post", "Transférer", "Confirmer le paiement", "Vider la corbeille"):
+                  "Delete forever", "Borrar", "Publier.", "Post", "Transférer", "Confirmer le paiement", "Vider la corbeille",
+                  # 01/12/2026 : le libellé COMMENCE par le mot (bouton avec un montant, un destinataire, un objet)
+                  "Pay $12.00", "Payer 12,00 €", "Send message", "Envoyer le message", "Delete account",
+                  "Supprimer le compte", "Place your order", "Order now", "Confirmer et payer", "Envoyer :", "send  \n message"):
             self.assertTrue(pr.libelle_sensible(t), t)
 
     def test_boutons_ordinaires(self):
-        for t in ("", None, "Lire la suite", "Envoyer un message à Paul", "Order history", "Paramètres", "Rechercher",
-                  "Supprimer les filtres de recherche avancée"):
+        for t in ("", None, "Lire la suite", "Order history", "Envoi gratuit", "Paramètres", "Rechercher", "Payeur",
+                  "PayPal", "Postuler", "Sender name"):
             self.assertFalse(pr.libelle_sensible(t), t)
+
+    def test_un_mot_en_tete_suffit(self):
+        # règle du préfixe (01/12/2026) : ces deux-là demandent maintenant l'accord ; c'est voulu (dans le doute, la
+        # personne décide), même si le second ne fait que vider des filtres
+        for t in ("Envoyer un message à Paul", "Supprimer les filtres de recherche avancée"):
+            self.assertTrue(pr.libelle_sensible(t), t)
+
+    def test_motif_valable_en_javascript(self):
+        # l'extension fait new RegExp(motif, "i") : pas de syntaxe propre à Python
+        motif = pr.MOTS_SENSIBLES.pattern
+        for interdit in ("(?P<", "(?i", "(?s", "(?x", "\\A", "\\Z", "(?#"):
+            self.assertNotIn(interdit, motif)
+        self.assertEqual(pr.MOTS_SENSIBLES.flags & ~(pr._re.IGNORECASE | pr._re.UNICODE), 0)
 
 
 class TestClic(unittest.TestCase):

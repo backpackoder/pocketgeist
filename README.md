@@ -49,7 +49,7 @@ Other AIs: the built-in assistant with an API key (Anthropic, OpenAI, OpenRouter
 - **Linking an AI with a code**: a correct code is not enough; the device that showed it asks you to confirm (*Allow* / *Decline*).
 - **Signed updates**: the version list is signed (Ed25519) with a key that is never on GitHub or the website; the Windows app installs nothing without a valid signature, and Android only accepts updates signed like the installed app.
 - **The connector** relays and stores no screen content, text or messages ([privacy](https://pocketgeist.pages.dev/confidentialite.html)). Its code is in `connecteur-cloudflare/`: you can run your own (free Cloudflare plan) and set its address in the app (*Advanced: my own connector*).
-- Found a problem? Open an issue.
+- Found a security problem? Please report it privately: [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
