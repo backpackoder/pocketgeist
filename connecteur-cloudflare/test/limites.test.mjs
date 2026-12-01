@@ -51,3 +51,12 @@ test("la liste ne grossit pas sans fin", async () => {
   for (let i = 0; i < 500; i++) await noterEchec(s, "1.2.3.4", t + i);
   assert.ok((await s.get("limite:global")).length <= 60);
 });
+
+import { inscriptionPermise } from "../src/index.js";
+test("inscriptions : 30 par adresse et par heure, puis refus ; une autre adresse passe", async () => {
+  const s = stockage(); const t = 6_000_000_000;
+  for (let i = 0; i < 30; i++) assert.equal(await inscriptionPermise(s, "198.51.100.9", t + i), true);
+  assert.equal(await inscriptionPermise(s, "198.51.100.9", t + 100), false);
+  assert.equal(await inscriptionPermise(s, "198.51.100.10", t + 100), true);
+  assert.equal(await inscriptionPermise(s, "198.51.100.9", t + 3600_200), true, "une heure après");
+});

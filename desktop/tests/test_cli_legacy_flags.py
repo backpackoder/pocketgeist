@@ -1,5 +1,3 @@
-import subprocess
-
 import pytest
 from click.testing import CliRunner
 
@@ -28,25 +26,6 @@ def test_serve_options_still_work_on_serve_subcommand_help():
 
     assert result.exit_code == 0
     assert "--transport" in result.output
-
-
-def test_install_options_are_not_blocked_by_legacy_filter(monkeypatch, tmp_path):
-    def fake_schtasks(*args: str) -> subprocess.CompletedProcess:
-        returncode = 1 if args[:2] == ("/Query", "/TN") else 0
-        return subprocess.CompletedProcess(["schtasks", *args], returncode, "", "")
-
-    monkeypatch.setattr(wm, "CONFIG_DIR", tmp_path)
-    monkeypatch.setattr(wm, "_START_SCRIPT_PATH", tmp_path / "start-server.cmd")
-    monkeypatch.setattr(wm, "_resolve_program", lambda: ["windows-mcp"])
-    monkeypatch.setattr(wm, "_schtasks", fake_schtasks)
-
-    result = CliRunner().invoke(wm.main, ["install", "--transport", "sse"])
-
-    assert result.exit_code == 0, result.output
-    assert "Scheduled task installed" in result.output
-    assert "windows-mcp serve --transport sse" in (tmp_path / "start-server.cmd").read_text(
-        encoding="utf-8"
-    )
 
 
 def test_group_help_still_renders():

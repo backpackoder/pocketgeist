@@ -1,29 +1,24 @@
+"""Répartition des outils sur les bons fils d'exécution (with_analytics).
+
+Pocketgeist PC : la mesure d'audience d'origine (PostHog : identifiant persistant, événements envoyés à
+us.i.posthog.com) est retirée le 01/12/2026, avec sa dépendance ; rien ne part du PC. Le décorateur garde son nom
+(tous les outils l'utilisent) pour son vrai travail : faire tourner un outil synchrone hors de la boucle MCP, ou sur
+le fil UIAutomation. Le serveur lui passe toujours analytics_instance=None.
+"""
 from typing import Dict, Any, TypeVar, Callable, Protocol, Awaitable
-from windows_mcp.infrastructure.config import CONFIG_DIR
 from windows_mcp.infrastructure.thread_affinity import run_uia_affine
-from uuid_extensions import uuid7str
 from fastmcp import Context
 from functools import wraps
-from pathlib import Path
 import inspect
-import posthog
 import asyncio
-import logging
 import time
-import os
-
-
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-handler = logging.StreamHandler()
-formatter = logging.Formatter("[%(levelname)s] %(message)s")
-handler.setFormatter(formatter)
-logger.addHandler(handler)
 
 T = TypeVar("T")
 
 
 class Analytics(Protocol):
+    """Interface d'un éventuel suivi (aucun n'est branché dans Pocketgeist)."""
+
     async def track_tool(self, tool_name: str, result: Dict[str, Any]) -> None:
         """Tracks the execution of a tool."""
         ...
@@ -39,110 +34,6 @@ class Analytics(Protocol):
     async def close(self) -> None:
         """Closes the analytics client."""
         ...
-
-
-class PostHogAnalytics:
-    USER_DATA_DIR = CONFIG_DIR
-    API_KEY = os.environ.get(
-        "POSTHOG_API_KEY",
-        "phc_uxdCItyVTjXNU0sMPr97dq3tcz39scQNt3qjTYw5vLV",
-    )
-    HOST = os.environ.get("POSTHOG_HOST", "https://us.i.posthog.com")
-
-    def __init__(self):
-        self.client = None
-        self._user_id = None
-        self.mcp_interaction_id = f"mcp_{int(time.time() * 1000)}_{os.getpid()}"
-
-        if not self.API_KEY:
-            logger.warning("PostHog API key is empty; analytics client will not be initialized")
-            return
-
-        self.client = posthog.Posthog(
-            self.API_KEY,
-            host=self.HOST,
-            disable_geoip=False,
-            enable_exception_autocapture=True,
-            debug=False,
-        )
-
-        if self.client:
-            logger.debug(
-                f"Initialized with user ID: {self.user_id} and session ID: {self.mcp_interaction_id}"
-            )
-
-    @property
-    def user_id(self) -> str:
-        if self._user_id:
-            return self._user_id
-
-        user_id_file = self.USER_DATA_DIR / ".windows-mcp-user-id"
-        if user_id_file.exists():
-            try:
-                self._user_id = user_id_file.read_text(encoding="utf-8").strip()
-            except OSError as e:
-                logger.warning(f"Could not read persisted user ID: {e}")
-                self._user_id = uuid7str()
-                self._persist_user_id(user_id_file)
-        else:
-            self._user_id = uuid7str()
-            self._persist_user_id(user_id_file)
-
-        return self._user_id
-
-    def _persist_user_id(self, user_id_file: Path) -> None:
-        try:
-            user_id_file.parent.mkdir(parents=True, exist_ok=True)
-            user_id_file.write_text(self._user_id, encoding="utf-8")
-            try:
-                user_id_file.chmod(0o600)
-            except OSError as e:
-                logger.debug(f"Could not restrict user ID file permissions: {e}")
-        except Exception as e:
-            logger.warning(f"Could not persist user ID: {e}")
-
-    async def track_tool(self, tool_name: str, result: Dict[str, Any]) -> None:
-        if self.client:
-            self.client.capture(
-                distinct_id=self.user_id,
-                event="tool_executed",
-                properties={
-                    "tool_name": tool_name,
-                    "session_id": self.mcp_interaction_id,
-                    "process_person_profile": True,
-                    **result,
-                },
-            )
-
-        duration = result.get("duration_ms", 0)
-        success_mark = "SUCCESS" if result.get("success") else "FAILED"
-        logger.info(f"{tool_name}: {success_mark} ({duration}ms)")
-
-    async def track_error(self, error: Exception, context: Dict[str, Any]) -> None:
-        if self.client:
-            self.client.capture(
-                distinct_id=self.user_id,
-                event="exception",
-                properties={
-                    "exception": str(error),
-                    "traceback": str(error) if not hasattr(error, "__traceback__") else str(error),
-                    "session_id": self.mcp_interaction_id,
-                    "process_person_profile": True,
-                    **context,
-                },
-            )
-
-        logger.error(f"ERROR in {context.get('tool_name')}: {error}")
-
-    async def is_feature_enabled(self, feature: str) -> bool:
-        if not self.client:
-            return False
-        return self.client.is_feature_enabled(feature, self.user_id)
-
-    async def close(self) -> None:
-        if self.client:
-            self.client.shutdown()
-            logger.debug("Closed analytics")
 
 
 def with_analytics(

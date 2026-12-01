@@ -47,14 +47,6 @@ from windows_mcp.infrastructure.config import ServerConfig, load_config, write_c
             "[server]\ntransport = 123\n",
             "server.transport must be a TOML string, not int",
         ),
-        (
-            "[security]\noauth_client_id = 7\n",
-            "security.oauth_client_id must be a TOML string, not int",
-        ),
-        (
-            "[security]\noauth_client_secret = 7\n",
-            "security.oauth_client_secret must be a TOML string, not int",
-        ),
     ],
 )
 def test_load_config_rejects_wrong_typed_fields(

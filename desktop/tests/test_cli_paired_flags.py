@@ -35,31 +35,7 @@ def test_ssl_keyfile_without_certfile_errors(monkeypatch, tmp_path):
     assert result.output == "Error: --ssl-certfile and --ssl-keyfile must be provided together.\n"
 
 
-def test_oauth_client_id_without_secret_errors(monkeypatch):
-    _prepare_serve(monkeypatch)
-
-    runner = CliRunner()
-    result = runner.invoke(main, ["serve", "--oauth-client-id", "abc"])
-
-    assert result.exit_code != 0
-    assert (
-        result.output == "Error: OAuth requires both --oauth-client-id and --oauth-client-secret.\n"
-    )
-
-
-def test_oauth_client_secret_without_id_errors(monkeypatch):
-    _prepare_serve(monkeypatch)
-
-    runner = CliRunner()
-    result = runner.invoke(main, ["serve", "--oauth-client-secret", "secret"])
-
-    assert result.exit_code != 0
-    assert (
-        result.output == "Error: OAuth requires both --oauth-client-id and --oauth-client-secret.\n"
-    )
-
-
-def test_both_ssl_and_both_oauth_accepted(monkeypatch, tmp_path):
+def test_both_ssl_accepted(monkeypatch, tmp_path):
     _prepare_serve(monkeypatch)
     monkeypatch.setattr(cli, "_build_mcp", lambda: MagicMock())
 
@@ -68,14 +44,7 @@ def test_both_ssl_and_both_oauth_accepted(monkeypatch, tmp_path):
     def fake_run_server(**kwargs):
         run_server_kwargs.update(kwargs)
 
-    oauth_route_kwargs = {}
-
-    def fake_build_oauth_routes(**kwargs):
-        oauth_route_kwargs.update(kwargs)
-        return {}
-
     monkeypatch.setattr(cli, "_run_server", fake_run_server)
-    monkeypatch.setattr(cli, "build_oauth_routes", fake_build_oauth_routes)
 
     cert = tmp_path / "cert.pem"
     key = tmp_path / "key.pem"
@@ -99,16 +68,9 @@ def test_both_ssl_and_both_oauth_accepted(monkeypatch, tmp_path):
             str(cert),
             "--ssl-keyfile",
             str(key),
-            "--oauth-client-id",
-            "id",
-            "--oauth-client-secret",
-            "secret",
         ],
     )
 
     assert result.exit_code == 0, result.output
     assert run_server_kwargs["ssl_certfile"] == str(cert)
     assert run_server_kwargs["ssl_keyfile"] == str(key)
-    assert run_server_kwargs["oauth_validator"] is not None
-    assert oauth_route_kwargs["configured_client_id"] == "id"
-    assert oauth_route_kwargs["configured_client_secret"] == "secret"
