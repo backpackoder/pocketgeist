@@ -78,13 +78,17 @@ PY
 echo "release : $ETIQUETTE"
 [ "$ESSAI" = 1 ] && { echo "essai : rien de publié ($TRAVAIL)"; exit 0; }
 GH="$(command -v gh || echo "$HOME/.local/bin/gh")"
+# la release est accrochée au commit d'où viennent ces fichiers (celui de cette copie, déjà envoyé sur GitHub), jamais à
+# « main » de GitHub, qui peut contenir des changements pas encore vérifiés
+CIBLE="$(git -C "$ICI/.." rev-parse HEAD)"
+"$GH" api "repos/$DEPOT/commits/$CIBLE" --jq .sha >/dev/null 2>&1 || { echo "ARRÊT : $CIBLE pas encore envoyé sur GitHub (git push d'abord)"; exit 1; }
 NOTES="Pocketgeist Android $(python3 -c "import json;print(json.load(open('$TRAVAIL/versions.json'))['android']['nom'])") · Pocketgeist Desktop $(python3 -c "import json;print(json.load(open('$TRAVAIL/versions.json'))['pc']['version'].rsplit('.',1)[1])")
 
 Download and install: https://github.com/$DEPOT#download"
 if "$GH" release view "$ETIQUETTE" -R "$DEPOT" >/dev/null 2>&1; then
   "$GH" release upload "$ETIQUETTE" -R "$DEPOT" --clobber "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-cloud.zip "$FICHIERS"/versions.json
 else
-  "$GH" release create "$ETIQUETTE" -R "$DEPOT" --target main --latest --title "Pocketgeist $ETIQUETTE" --notes "$NOTES" \
+  "$GH" release create "$ETIQUETTE" -R "$DEPOT" --target "$CIBLE" --latest --title "Pocketgeist $ETIQUETTE" --notes "$NOTES" \
     "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-cloud.zip "$FICHIERS"/versions.json
 fi
 # vérifier que les fichiers publiés sont bien ceux de versions.json avant de l'annoncer aux appareils
