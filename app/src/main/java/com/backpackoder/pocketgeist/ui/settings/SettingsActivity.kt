@@ -183,6 +183,27 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         }
         pilotage.addView(groupeToucher)
         groupeToucher.setOnCheckedChangeListener { _, id -> com.backpackoder.pocketgeist.pocketgeist.Pilotage.setPauseSiUtilisateur(this, id == 7200) }
+        // Bulle : « Bulle et notifications » (par défaut) ou « Notifications seulement », choisi dans une feuille (01/12/2026)
+        val D = com.backpackoder.pocketgeist.pocketgeist.DemandesIA
+        val modesBulle = listOf(D.MODE_BULLE to ("🫧" to R.string.pg_bulle_mode_bulle), D.MODE_NOTIFS to ("🔔" to R.string.pg_bulle_mode_notifs))
+        fun texteBulle(): String {
+            val (icone, nom) = modesBulle.first { it.first == com.backpackoder.pocketgeist.pocketgeist.Pilotage.modeBulle(this) }.second
+            return icone + "  " + getString(nom)
+        }
+        pilotage.addView(android.widget.TextView(this).apply { // même titre que les autres choix de la carte
+            text = getString(R.string.pg_bulle_reglage); textSize = 15.5f; setPadding(0, dp(14), 0, 0)
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
+        })
+        var boutonBulle: android.widget.Button? = null
+        boutonBulle = e.bouton(pilotage, texteBulle()) {
+            Feuille.ouvrir(this, getString(R.string.pg_bulle_reglage), getString(R.string.pg_bulle_reglage_detail),
+                actions = modesBulle.map { (cle, v) ->
+                    val oui = cle == com.backpackoder.pocketgeist.pocketgeist.Pilotage.modeBulle(this)
+                    Feuille.Action(v.first, getString(v.second) + if (oui) "  ✓" else "", if (oui) Feuille.Genre.PRINCIPAL else Feuille.Genre.SECONDAIRE) {
+                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.setModeBulle(this, cle); boutonBulle?.text = texteBulle()
+                    }
+                })
+        }
         // Protections : ce que l'IA ne fait pas sans ta permission (chacune réglable, protégée par défaut)
         val protections = e.carte(getString(R.string.pg_section_protections), getString(R.string.pg_protections_detail))
         val swInstall = e.interrupteur(protections, getString(R.string.pg_protection_install), getString(R.string.pg_protection_install_detail))

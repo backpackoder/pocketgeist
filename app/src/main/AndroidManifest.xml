@@ -123,6 +123,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Pocketgeist : boutons des notifications « Demandes de l'IA » (non exporté : seulement nos notifications) -->
+        <receiver
+            android:name=".pocketgeist.DemandeIAReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <receiver
             android:name=".service.LocalWsNotificationActionReceiver"
             android:enabled="true"
