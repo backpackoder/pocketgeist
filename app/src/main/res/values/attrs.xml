@@ -2,4 +2,19 @@
 <resources>
     <attr name="fontFamilySerif" format="reference" />
     <attr name="fontFamilyMono"  format="reference" />
+
+    <!-- Pocketgeist : les couleurs du thème choisi (Réglages → Apparence). Chaque palette les donne (values/pocketgeist.xml) ;
+         le code lit @color/pg_* (res/color/), qui renvoient ici. -->
+    <attr name="pgFond" format="color" />
+    <attr name="pgCarte" format="color" />
+    <attr name="pgCarte2" format="color" />
+    <attr name="pgBord" format="color" />
+    <attr name="pgTexte" format="color" />
+    <attr name="pgTexteDoux" format="color" />
+    <attr name="pgAccent" format="color" />
+    <attr name="pgAccentFonce" format="color" />
+    <attr name="pgOk" format="color" />
+    <attr name="pgAlerte" format="color" />
+    <attr name="pgErreur" format="color" />
+    <attr name="pgSurBouton" format="color" />
 </resources>

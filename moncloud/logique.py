@@ -413,3 +413,35 @@ def marche_telephone(conteneur, ecran_repond):
         return "eteint"
     sante = str(conteneur.get("Status", ""))
     return "allume" if "(healthy)" in sante and ecran_repond else "demarrage"
+
+
+# --- Liens de connexion à usage unique (01/12/2026) : une appli qui a le jeton (Pocketgeist Desktop) ouvre la page dans
+# un navigateur sans lui donner le jeton ; le lien vaut 60 s et une seule fois, et ne mène qu'à une page de Mon cloud.
+LIEN_DUREE = 60
+LIENS_MAX = 5
+SUITES_PERMISES = ("/", "/?vue=navigateur", "/?vue=telephone")
+
+
+def suite_permise(suite):
+    s = str(suite or "/")
+    return s if s in SUITES_PERMISES or (s.startswith("/ecran") and "//" not in s and "\\" not in s and ".." not in s) else "/"
+
+
+def nouveau_lien(liens, maintenant, suite="/"):
+    """Ajoute un lien dans `liens` (dict code → (expire, suite)) et rend son code ; les vieux liens sont retirés."""
+    import secrets
+    for c in [c for c, (e, _) in liens.items() if e < maintenant]:
+        del liens[c]
+    while len(liens) >= LIENS_MAX:
+        del liens[min(liens, key=lambda c: liens[c][0])]
+    code = secrets.token_urlsafe(32)
+    liens[code] = (maintenant + LIEN_DUREE, suite_permise(suite))
+    return code
+
+
+def utiliser_lien(liens, code, maintenant):
+    """La suite si le code est bon (il est consommé), sinon None."""
+    v = liens.pop(str(code or ""), None)
+    if not v or v[0] < maintenant:
+        return None
+    return v[1]

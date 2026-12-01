@@ -106,7 +106,7 @@ class QuestionActivity : AppCompatActivity() {
             val carte = e.carte(null)
             carte.addView(champ, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             e.bouton(carte, "➤  " + getString(R.string.pg_echanges_envoyer), plein = true) { envoyer() }
-                .apply { setIconResource(R.drawable.ic_pg_valider); iconTint = android.content.res.ColorStateList.valueOf(c(R.color.pg_fond)) }
+                .apply { setIconResource(R.drawable.ic_pg_valider); iconTint = android.content.res.ColorStateList.valueOf(c(R.color.pg_sur_bouton)) }
             if (!attend && Pilotage.pausePourEcrire && Pilotage.enPause())
                 e.bouton(carte, "▶  " + getString(R.string.pg_echanges_reprendre)) { Pilotage.pausePourEcrire = false; Pilotage.reprendre(); finish() }
             carte.addView(TextView(this).apply {
@@ -135,7 +135,7 @@ class QuestionActivity : AppCompatActivity() {
     private fun bulle(texte: String, deMoi: Boolean) = TextView(this).apply {
         val c = { id: Int -> ContextCompat.getColor(this@QuestionActivity, id) }
         text = if (deMoi) texte else "❓ $texte"; textSize = 14.5f; setLineSpacing(0f, 1.12f)
-        setTextColor(if (deMoi) c(R.color.pg_fond) else c(R.color.pg_texte))
+        setTextColor(if (deMoi) c(R.color.pg_sur_bouton) else c(R.color.pg_texte))
         setPadding(e.dp(12), e.dp(9), e.dp(12), e.dp(9))
         background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = e.dp(14).toFloat()

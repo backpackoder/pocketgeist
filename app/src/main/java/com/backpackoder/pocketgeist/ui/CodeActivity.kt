@@ -80,7 +80,7 @@ class CodeActivity : AppCompatActivity() {
 
     private fun bouton(texte: String, plein: Boolean, action: () -> Unit) = Button(this).apply {
         text = texte; isAllCaps = false; textSize = 16f; letterSpacing = 0f
-        setTextColor(if (plein) couleur(R.color.pg_fond) else couleur(R.color.pg_accent))
+        setTextColor(if (plein) couleur(R.color.pg_sur_bouton) else couleur(R.color.pg_accent))
         background = GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
             if (plein) setColor(couleur(R.color.pg_accent)) else { setColor(0); setStroke(dp(1), couleur(R.color.pg_accent_fonce)) }

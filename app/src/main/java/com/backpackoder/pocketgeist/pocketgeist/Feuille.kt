@@ -36,7 +36,9 @@ object Feuille {
     class Action(val icone: String, val texte: String, val genre: Genre = Genre.PRINCIPAL, val fermer: Boolean = true,
                  val agir: () -> Unit)
 
-    class Ouverte(private val dialogue: BottomSheetDialog, val titre: TextView, val texte: TextView) {
+    /** [boutons] : ceux des actions, dans l'ordre (sans « Annuler ») : pour en griser un pendant qu'il travaille. */
+    class Ouverte(private val dialogue: BottomSheetDialog, val titre: TextView, val texte: TextView,
+                  val boutons: List<MaterialButton> = emptyList()) {
         fun fermer() { if (dialogue.isShowing) dialogue.dismiss() }
         val ouverte get() = dialogue.isShowing
     }
@@ -108,18 +110,18 @@ object Feuille {
             text = "$icone  $libelle"; isAllCaps = false; textSize = 15.5f; cornerRadius = dp(14); letterSpacing = 0f
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             when (genre) {
-                Genre.PRINCIPAL -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_fond)) }
-                Genre.DANGER -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_alerte)); setTextColor(couleur(R.color.pg_fond)) }
+                Genre.PRINCIPAL -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_sur_bouton)) }
+                Genre.DANGER -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_alerte)); setTextColor(couleur(R.color.pg_sur_bouton)) }
                 Genre.SECONDAIRE -> { strokeColor = ColorStateList.valueOf(couleur(R.color.pg_bord)); setTextColor(couleur(R.color.pg_accent)) }
             }
             setOnClickListener { clic() }
             racine.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(10) })
         }
         val premier = racine.childCount
-        for (x in actions) bouton(x.icone, x.texte, x.genre) {
+        val boutons = actions.map { x -> bouton(x.icone, x.texte, x.genre) {
             if (x.fermer) { agi = true; dialogue.dismiss() }
             x.agir()
-        }
+        } }
         if (annuler != null) bouton(iconeAnnuler, annuler, Genre.SECONDAIRE) { dialogue.cancel() }
         if (racine.childCount > premier) (racine.getChildAt(premier).layoutParams as LinearLayout.LayoutParams).topMargin = dp(18)
 
@@ -133,10 +135,11 @@ object Feuille {
             v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, basInitial + bas); i
         }
         dialogue.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialogue.window?.navigationBarColor = couleur(R.color.pg_carte) // la barre de gestes prolonge la feuille
         dialogue.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dialogue.behavior.skipCollapsed = true
         dialogue.show()
-        return Ouverte(dialogue, vueTitre, vueTexte).also { o ->
+        return Ouverte(dialogue, vueTitre, vueTexte, boutons).also { o ->
             ouvertes[cle] = java.lang.ref.WeakReference(o)
             dialogue.setOnDismissListener { ouvertes.remove(cle); surFermeture?.invoke() }
         }
@@ -150,6 +153,7 @@ object Feuille {
     fun champ(a: Activity, indice: String, valeur: String = "", type: Int = android.text.InputType.TYPE_CLASS_TEXT) =
         android.widget.EditText(a).apply {
             hint = indice; setText(valeur); isSingleLine = true; inputType = type; textSize = 16f
+            typeface = android.graphics.Typeface.DEFAULT // un champ mot de passe passe sinon l'indication en police à chasse fixe
             setTextColor(ContextCompat.getColor(a, R.color.pg_texte)); setHintTextColor(ContextCompat.getColor(a, R.color.pg_texte_doux))
             backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(a, R.color.pg_accent))
         }

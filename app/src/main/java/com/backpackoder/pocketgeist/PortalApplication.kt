@@ -18,6 +18,15 @@ class PortalApplication : Application() {
         com.backpackoder.pocketgeist.pocketgeist.AccesClient.init(this)
         registerActivityLifecycleCallbacks(
             object : ActivityLifecycleCallbacks {
+                // le thème choisi (Réglages → Apparence) est posé avant que l'écran construise ses vues
+                override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    com.backpackoder.pocketgeist.pocketgeist.Apparence.appliquer(activity)
+                }
+
+                override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    com.backpackoder.pocketgeist.pocketgeist.Apparence.apresCreation(activity)
+                }
+
                 override fun onActivityCreated(
                     activity: Activity,
                     savedInstanceState: Bundle?,
@@ -40,7 +49,9 @@ class PortalApplication : Application() {
                     outState: Bundle,
                 ) = Unit
 
-                override fun onActivityDestroyed(activity: Activity) = Unit
+                override fun onActivityDestroyed(activity: Activity) {
+                    com.backpackoder.pocketgeist.pocketgeist.Apparence.oublier(activity)
+                }
             },
         )
     }

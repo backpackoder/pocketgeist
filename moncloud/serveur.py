@@ -51,6 +51,7 @@ NAV, TEL = "navigateur", "telephone"   # les appareils
 TEL_POSSIBLE, TEL_RAISON = L.telephone_possible(os.environ)
 TEL_BINDER = L.suffixe_binder(os.environ.get("TELEPHONE_BINDER"))
 UDID_TEL = "telephone:5555"           # le téléphone tel qu'adb le voit depuis son écran (réseau du kit)
+LIENS = {}  # liens de connexion à usage unique (en mémoire : un redémarrage les annule)
 VERROU = threading.RLock()
 
 
@@ -483,6 +484,13 @@ class Requete(BaseHTTPRequestHandler):
                 return self.repondre(200, f.read(), "text/html; charset=utf-8")
         if chemin == "/sante":   # pour vérifier que le serveur répond (rien d'autre)
             return self.repondre(200, {"ok": True})
+        if chemin == "/connexion":  # lien à usage unique donné à une appli (POST /api/lien-connexion) : ouvre la session
+            code = (parse_qs(url.query).get("c") or [""])[0]
+            with VERROU:
+                suite = L.utiliser_lien(LIENS, code, time.time())
+            if suite is None:
+                return self.repondre(303, b"", "text/plain", entetes=[("Location", "/")])
+            return self.repondre(303, b"", "text/plain", entetes=[("Location", suite), self.cookie_session()])
         if not chemin.startswith("/api/"):
             return self.repondre(404, {"erreur": "introuvable"})
         if not self.autorise(False):
@@ -519,6 +527,13 @@ class Requete(BaseHTTPRequestHandler):
                 time.sleep(1)   # ralentit les essais au hasard (le jeton fait 64 caractères)
                 return self.repondre(401, {"erreur": "jeton"})
             return self.repondre(200, {"ok": True}, entetes=[self.cookie_session()])
+        if chemin == "/api/lien-connexion":  # seulement avec le jeton (une appli), jamais avec une session de navigateur
+            if not L.jeton_ok(self.headers.get("Authorization", ""), JETON):
+                return self.repondre(401, {"erreur": "jeton"})
+            d = self.corps()
+            with VERROU:
+                code = L.nouveau_lien(LIENS, time.time(), d.get("suite"))
+            return self.repondre(200, {"lien": "/connexion?c=" + code, "expire_s": L.LIEN_DUREE})
         if chemin == "/api/deconnexion":
             return self.repondre(200, {"ok": True}, entetes=[("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")])
         if not chemin.startswith("/api/"):

@@ -33,8 +33,10 @@ def bureau_devant() -> bool:
     try:
         import ctypes
 
-        from windows_mcp.pocketgeist import fenetre
+        from windows_mcp.pocketgeist import fenetre, moncloud
 
+        if moncloud.devant():  # la fenêtre de Mon cloud (01/12/2026)
+            return True
         return fenetre.page == "ecran" and _titre(ctypes.windll.user32.GetForegroundWindow()) == fenetre.TITRE
     except Exception:
         return False
@@ -47,19 +49,23 @@ def adresse_vue(mains: bool) -> str:
 
 
 def ouvrir_vue() -> None:
-    """L'œil : la page « Écran du NAS » dans la fenêtre de Pocketgeist Desktop ; l'œil barré me ramène là où j'étais."""
+    """L'œil : Mon cloud dans sa fenêtre (s'il est relié), sinon la page « Navigateur de l'IA » de la fenêtre de
+    Pocketgeist Desktop (kit plus ancien) ; l'œil barré me ramène là où j'étais."""
     import ctypes
 
-    from windows_mcp.pocketgeist import fenetre
+    from windows_mcp.pocketgeist import fenetre, moncloud
 
     if bureau_devant():
+        if moncloud.devant():  # la fenêtre de Mon cloud se range, celle de Pocketgeist ne bouge pas
+            moncloud.ranger()
+            return
         fenetre.ouvrir("accueil")  # la fenêtre reprend sa taille et sa page d'accueil, puis se range
         h = fenetre.fenetre_appli()
         if h:
             threading.Timer(0.8, lambda: ctypes.windll.user32.ShowWindow(h, 6)).start()  # SW_MINIMIZE
         return
-    if voir:
-        fenetre.ouvrir("ecran")
+    if voir or moncloud.relie():
+        fenetre.ouvrir("ecran")  # Mon cloud relié : sa propre fenêtre (fenetre.ouvrir)
 
 
 def relie() -> bool:
