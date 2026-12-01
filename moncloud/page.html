@@ -338,7 +338,7 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   <div class="actions" id="p-actions">
     <button class="ligne-reglage" id="p-main"></button>
     <button class="ligne-reglage" id="p-marche"></button>
-    <button class="ligne-reglage" id="p-options"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span data-t="options"></span></button>
+    <button class="ligne-reglage" id="p-redemarrer"></button>
   </div>
   <div class="actions bas">
     <button class="ligne-reglage" id="p-reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-t="reglages"></span></button>
@@ -865,6 +865,10 @@ function afficher(e) {
   pa.hidden = vu === 'absent';
   boutonAvec(pa, 'marche', vu === 'eteint' ? td('b_allumer') : occupe === 'eteindre' || a.occupe === 'eteindre' ? t('arret') : td('b_eteindre'));
   pa.className = 'ligne-reglage' + (vu === 'eteint' ? ' vert' : '');
+  // Redémarrer directement dans le panneau (01/12/2026 : « Options » ne faisait que répéter ce qui est déjà affiché)
+  const pr = $('p-redemarrer');
+  pr.hidden = !(vu === 'allume' || vu === 'demarrage');
+  boutonAvec(pr, 'redemarrer', td('b_redemarrer'));
   // quelqu'un me demande la main
   if (moi && a.demande && demandeVue !== a.demande.depuis && !$('f-question').classList.contains('ouverte')) {
     demandeVue = a.demande.depuis; repondreDemande(a);
@@ -1039,7 +1043,7 @@ $('vue-telephone').onclick = () => telOk() ? choisirVue('telephone') : etat && e
 $('carte-navigateur').onclick = $('vue-navigateur').onclick;
 $('carte-telephone').onclick = $('vue-telephone').onclick;
 $('p-marche').onclick = marcheArret;
-$('p-options').onclick = ouvrirInfo;
+$('p-redemarrer').onclick = confirmerRedemarrer;
 
 // ----- réglages et historique -----
 $('bouton-reglages').onclick = $('p-reglages').onclick = () => { $('champ-nom').value = qui; ouvrir('f-reglages'); };
