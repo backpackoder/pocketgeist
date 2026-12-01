@@ -1,6 +1,6 @@
 # Pocketgeist
 
-Pocketgeist lets an AI (Claude, ChatGPT, your own) see and drive your **Android phone** or your **Windows PC**, only with your consent: a bubble on the screen asks before the AI starts, shows what it does, and you can pause or stop it at any time. Free, open source, no account.
+Pocketgeist lets an AI (Claude, ChatGPT, your own) see and drive your **Android phone** or your **Windows PC**, only with your consent: a bubble on the screen asks before the AI starts, shows what it does, and you can pause or stop it at any time. With **Pocketgeist for Linux**, it can also work in your own cloud browser and virtual phone, on your NAS or server. Free, open source, no account.
 
 *[Français](#français) · [Español](#español)*
 
@@ -11,7 +11,7 @@ Pocketgeist lets an AI (Claude, ChatGPT, your own) see and drive your **Android 
 | 📱 Android 11 or newer | [**pocketgeist.apk**](https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist.apk) |
 | 💻 Windows 10 / 11 | [**Pocketgeist-Desktop-Setup.exe**](https://github.com/backpackoder/pocketgeist/releases/latest/download/Pocketgeist-Desktop-Setup.exe) |
 | 🧩 Chrome extension (optional, PC) | [**pocketgeist-extension.zip**](https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-extension.zip) |
-| ☁ Your own cloud browser (optional) | [**pocketgeist-cloud.zip**](https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip) |
+| 🐧 Linux (NAS, server, Linux PC): your own cloud browser and virtual phone (optional) | [**pocketgeist-linux.zip**](https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-linux.zip) |
 
 All versions: [Releases](https://github.com/backpackoder/pocketgeist/releases). Once installed, the apps update themselves, never during a session.
 
@@ -30,7 +30,7 @@ All versions: [Releases](https://github.com/backpackoder/pocketgeist/releases). 
 
 **Chrome extension** (the AI reads and fills web pages directly, faster): in Pocketgeist Desktop, Settings → Browser extension, then `chrome://extensions` → *Developer mode* → *Load unpacked* → the folder it opens.
 
-**Your own cloud browser** (the AI browses the web on your server instead of your device): a Linux server with Docker, [Tailscale](https://tailscale.com) on the server and on your device; unzip the kit, run `sh installer.sh`, then in Pocketgeist: Settings → Advanced → *My cloud browser*. The kit's *My cloud* page (port 8045, with your token or a pairing code) turns the browser on and off and shows its screen.
+**Linux** (NAS, server, Linux PC): Pocketgeist for Linux is your own cloud browser and virtual phone: the AI browses the web on your machine instead of your phone or PC. You need Docker, and [Tailscale](https://tailscale.com) on that machine and on your device. Unzip `pocketgeist-linux.zip`, run `sudo sh installer.sh`, then in Pocketgeist (phone or PC): *My cloud* tab → *Link my cloud*, with the address and 6-digit code it shows. The *My cloud* section (also a web page, port 8045) shows the Browser and the Phone: turn them on and off, see their screen, take control.
 
 ## Connect the Claude app
 
@@ -57,7 +57,7 @@ Pocketgeist runs on your device. The connector only relays: it never stores scre
 
 ## Code
 
-- The Android app (`app/`), the Claude app connector (`connecteur-cloudflare/`), the cloud browser (`distant/`, kit in `cloud/`), the MCP server for your own machine (`mcp/`, `serveur/`). Developer notes (French): [README-POCKETGEIST.md](README-POCKETGEIST.md).
+- The Android app (`app/`), the Claude app connector (`connecteur-cloudflare/`), Pocketgeist for Linux (`cloud/`, with `distant/` and `moncloud/`), the MCP server for your own machine (`mcp/`, `serveur/`). Developer notes (French): [README-POCKETGEIST.md](README-POCKETGEIST.md).
 - The Windows app, Pocketgeist Desktop: [`desktop/`](desktop/) (based on [Windows-MCP](https://github.com/CursorTouch/Windows-MCP), MIT). Developer notes (French): [desktop/POCKETGEIST.md](desktop/POCKETGEIST.md).
 - Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md), then open an issue or a pull request.
 
@@ -69,7 +69,7 @@ License: [GNU AGPL v3.0](LICENSE). Reused components keep their own licenses: [N
 
 Pocketgeist permet à une IA de piloter votre téléphone Android ou votre PC Windows, toujours avec votre accord : une bulle demande la permission et montre ce que fait l'IA. Gratuit, open source, sans compte.
 
-- **Télécharger** : le tableau du haut (Android, Windows, extension Chrome, kit cloud).
+- **Télécharger** : le tableau du haut (Android, Windows, Linux, extension Chrome). Pocketgeist pour Linux (NAS, serveur, PC Linux) : ton navigateur et ton téléphone virtuel dans ton propre cloud, gérés dans la section *Mon cloud* de Pocketgeist.
 - **Le plus simple** : ouvrez [`llms.txt`](site/llms.txt), copiez-le et collez-le dans Claude ou ChatGPT : il vous guide pas à pas.
 - **PC** : si Edge bloque le fichier : icône des téléchargements → *…* → *Conserver* → flèche à côté de *Supprimer* → *Conserver quand même*. Puis *Installer* et *Ouvrir* : l'accueil explique comment relier votre IA.
 - **Android** : si Android répond *Paramètre restreint* en activant l'accessibilité : fiche de l'appli → menu ⋮ → *Autoriser les paramètres restreints*.
@@ -78,7 +78,7 @@ Pocketgeist permet à une IA de piloter votre téléphone Android ou votre PC Wi
 
 Pocketgeist deja que una IA controle tu teléfono Android o tu PC Windows, siempre con tu permiso: una burbuja pide permiso y muestra lo que hace la IA. Gratis, de código abierto, sin cuenta.
 
-- **Descargar**: la tabla de arriba (Android, Windows, extensión de Chrome, kit de nube).
+- **Descargar**: la tabla de arriba (Android, Windows, Linux, extensión de Chrome). Pocketgeist para Linux (NAS, servidor, PC con Linux): tu navegador y tu teléfono virtual en tu propia nube, gestionados en la sección *Mi nube* de Pocketgeist.
 - **Lo más fácil**: abre [`llms.txt`](site/llms.txt), cópialo y pégalo en Claude o ChatGPT: te guía paso a paso.
 - **PC**: si Edge bloquea el archivo: icono de descargas → *…* → *Conservar* → flecha junto a *Eliminar* → *Conservar de todos modos*. Luego *Instalar* y *Abrir*.
 - **Android**: si Android dice *Ajuste restringido* al activar la accesibilidad: información de la app → menú ⋮ → *Permitir ajustes restringidos*.

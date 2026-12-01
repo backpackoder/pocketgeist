@@ -1,6 +1,7 @@
 #!/bin/sh
-# Pocketgeist : installe ton cloud sur ce serveur (Linux avec Docker) : le navigateur de travail de l'IA, le téléphone
-# Android virtuel (si le noyau de ce serveur le permet : voir LISEZMOI.txt) et la page « Mon cloud » qui les gère.
+# Pocketgeist pour Linux : installe ton cloud sur ce serveur (NAS, serveur loué, PC Linux, avec Docker) : le navigateur
+# de travail de l'IA, le téléphone Android virtuel (si le noyau de ce serveur le permet : voir LISEZMOI.txt) et la page
+# de la section « Mon cloud » de Pocketgeist qui les gère.
 #   sudo sh installer.sh
 # Crée le jeton (une seule fois), démarre tout, puis affiche les adresses, le jeton et un code d'appairage à mettre dans
 # Pocketgeist (téléphone ou PC : onglet Mon cloud → Relier mon cloud). Sans risque à relancer : rien n'est effacé.
@@ -93,7 +94,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 echo
-echo "Ton cloud Pocketgeist est démarré."
+echo "Pocketgeist pour Linux est démarré : ton cloud est prêt."
 echo "Page Mon cloud (allumer, éteindre, voir l'écran du navigateur et du téléphone) : $MONCLOUD"
 case "$TELEPHONE_RAISON" in
   binder|binderfs|binder_choisi) echo "Téléphone virtuel : possible sur ce serveur (allume-le dans Mon cloud, onglet Téléphone)." ;;

@@ -1,8 +1,9 @@
-Pocketgeist : ton cloud
-=======================
+Pocketgeist pour Linux
+======================
 
-Le navigateur où ton IA travaille sur le web, sur ton propre serveur (VPS, NAS, PC Linux allumé), au lieu de ton
-téléphone ou de ton PC, un téléphone Android virtuel si ce serveur le permet, et la page « Mon cloud » qui les gère :
+Pocketgeist existe en trois versions : Android, Windows et Linux. Celle-ci, pour Linux, tourne sur ton propre serveur
+(NAS, serveur loué, PC Linux allumé) : le navigateur où ton IA travaille sur le web, au lieu de ton téléphone ou de ton
+PC, un téléphone Android virtuel si ce serveur le permet, et la section « Mon cloud » de Pocketgeist qui les gère :
 les allumer, les éteindre (ou les éteindre tout seuls après un temps sans usage), voir leur écran, une seule main à la
 fois (les autres regardent), l'historique. Rien ne passe par nos serveurs.
 
@@ -14,7 +15,7 @@ Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres (le téléphone 
 2. Sur le serveur, dans ce dossier :   sudo sh installer.sh
 3. Dans Pocketgeist (téléphone ou PC) : onglet Mon cloud → Relier mon cloud, tape l'adresse et le code affichés.
 4. Dans l'appli Claude, demande une tâche sur le web : la bulle de Pocketgeist propose de la faire dans ton cloud.
-5. La page Mon cloud : ouvre l'adresse « Page Mon cloud » affichée (port 8045) et entre le jeton, ou le code
+5. Mon cloud dans un navigateur : ouvre l'adresse « Page Mon cloud » affichée (port 8045) et entre le jeton, ou le code
    d'appairage à 6 chiffres affiché (valable 10 minutes, une fois). Un autre code :
       docker compose exec moncloud python serveur.py code
 
@@ -53,5 +54,5 @@ Distant) et une autre vers le port 8045 (Mon cloud, WebSocket compris), puis rel
    sudo POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_MONCLOUD=https://… sh installer.sh
 
 Arrêter : docker compose down
-Mettre à jour : télécharge le nouveau kit, puis sudo sh installer.sh
-   https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip
+Mettre à jour : télécharge la nouvelle version, puis sudo sh installer.sh
+   https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-linux.zip
