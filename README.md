@@ -30,7 +30,7 @@ All versions: [Releases](https://github.com/backpackoder/pocketgeist/releases). 
 
 **Chrome extension** (the AI reads and fills web pages directly, faster): in Pocketgeist Desktop, Settings → Browser extension, then `chrome://extensions` → *Developer mode* → *Load unpacked* → the folder it opens.
 
-**Your own cloud browser** (the AI browses the web on your server instead of your device): a Linux server with Docker, [Tailscale](https://tailscale.com) on the server and on your device; unzip the kit, run `sh installer.sh`, then in Pocketgeist: Settings → Advanced → *My cloud browser*.
+**Your own cloud browser** (the AI browses the web on your server instead of your device): a Linux server with Docker, [Tailscale](https://tailscale.com) on the server and on your device; unzip the kit, run `sh installer.sh`, then in Pocketgeist: Settings → Advanced → *My cloud browser*. The kit's *My cloud* page (port 8045, with your token or a pairing code) turns the browser on and off and shows its screen.
 
 ## Connect the Claude app
 

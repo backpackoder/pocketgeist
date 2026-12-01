@@ -37,7 +37,7 @@ Several devices can be linked to the same connector (ask the AI to « link » an
 
 ## Own cloud browser (optional, advanced)
 
-The AI can work on the web in a browser on the person's own server (VPS or NAS with Docker), instead of on their phone or PC. Download the kit (https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip), unzip it, run `sh installer.sh` on the server (Tailscale recommended), then in Pocketgeist: Settings → Advanced → « My cloud browser », paste the address and token it shows.
+The AI can work on the web in a browser on the person's own server (VPS or NAS with Docker), instead of on their phone or PC. Download the kit (https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip), unzip it, run `sh installer.sh` on the server (Tailscale recommended), then in Pocketgeist: Settings → Advanced → « My cloud browser », paste the address and token it shows. The « My cloud » page it also shows (port 8045; sign in with the token or the 6-digit pairing code) turns the browser on and off, shows its screen and who has control.
 
 ## Privacy
 

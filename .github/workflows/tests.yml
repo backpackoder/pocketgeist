@@ -1,4 +1,4 @@
-# Tests rapides à chaque envoi et à chaque proposition (pull request) : connecteur et logique de Pocketgeist Desktop.
+# Tests rapides à chaque envoi et à chaque proposition (pull request) : connecteur, logique de Pocketgeist Desktop et Mon cloud.
 # L'appli Android se teste à la fabrication (./gradlew assembleRelease lance aussi ses tests).
 name: Tests
 on:
@@ -26,3 +26,11 @@ jobs:
       - run: pip install cryptography
       - working-directory: desktop
         run: python -m unittest discover -s tests/pocketgeist -t . -v
+  moncloud:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s moncloud/tests -v
