@@ -502,4 +502,28 @@
     <string name="pg_theme_clair">Clair</string>
     <string name="pg_theme_sombre">Sombre</string>
     <string name="pg_theme_nuit">Nuit</string>
+    <!-- Notifications « Demandes de l'IA » et réglage « Bulle » (01/12/2026) -->
+    <string name="pg_dem_canal">Demandes de l\'IA</string>
+    <string name="pg_dem_canal_detail">Quand l\'IA attend ton accord, une réponse ou un geste de ta part.</string>
+    <string name="pg_dem_cite">« %1$s »</string>
+    <string name="pg_dem_accord_titre">%1$s attend ton accord</string>
+    <string name="pg_dem_rebours_titre">%1$s commence dans %2$d s</string>
+    <string name="pg_dem_accord_sans_raison">%1$s demande à piloter ce téléphone.</string>
+    <string name="pg_dem_accord_cloud_sans_raison">%1$s veut utiliser son navigateur dans le cloud.</string>
+    <string name="pg_dem_droit_titre">%1$s demande une permission</string>
+    <string name="pg_dem_a_toi_titre">À toi</string>
+    <string name="pg_dem_question_titre">Question de %1$s</string>
+    <string name="pg_dem_ecran_titre">%1$s a besoin de l\'écran</string>
+    <string name="pg_dem_ecran_texte">Touche « Reprendre » quand tu lui laisses l\'écran.</string>
+    <string name="pg_dem_pause_titre">Pilotage en pause</string>
+    <string name="pg_dem_pause_texte">%1$s attend. Touche « Reprendre » pour continuer.</string>
+    <string name="pg_dem_seance">Cette fois</string>
+    <string name="pg_dem_toujours">Toujours</string>
+    <string name="pg_dem_droit_texte">%1$s : %2$s</string>
+    <string name="pg_dem_public_titre">%1$s attend ta réponse</string>
+    <string name="pg_dem_public_texte">Déverrouille le téléphone pour voir la demande.</string>
+    <string name="pg_bulle_reglage">Bulle</string>
+    <string name="pg_bulle_reglage_detail">Les demandes de l\'IA arrivent toujours aussi en notification. Sans bulle, le halo montre quand l\'IA travaille.</string>
+    <string name="pg_bulle_mode_bulle">Bulle et notifications</string>
+    <string name="pg_bulle_mode_notifs">Notifications seulement</string>
 </resources>

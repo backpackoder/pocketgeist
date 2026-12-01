@@ -502,4 +502,28 @@
     <string name="pg_theme_clair">Claro</string>
     <string name="pg_theme_sombre">Oscuro</string>
     <string name="pg_theme_nuit">Noche</string>
+    <!-- Notifications « Demandes de l'IA » et réglage « Bulle » (01/12/2026) -->
+    <string name="pg_dem_canal">Solicitudes de la IA</string>
+    <string name="pg_dem_canal_detail">Cuando la IA espera tu permiso, una respuesta o un gesto tuyo.</string>
+    <string name="pg_dem_cite">«%1$s»</string>
+    <string name="pg_dem_accord_titre">%1$s espera tu permiso</string>
+    <string name="pg_dem_rebours_titre">%1$s empieza en %2$d s</string>
+    <string name="pg_dem_accord_sans_raison">%1$s pide controlar este teléfono.</string>
+    <string name="pg_dem_accord_cloud_sans_raison">%1$s quiere usar su navegador en la nube.</string>
+    <string name="pg_dem_droit_titre">%1$s pide un permiso</string>
+    <string name="pg_dem_a_toi_titre">Te toca</string>
+    <string name="pg_dem_question_titre">Pregunta de %1$s</string>
+    <string name="pg_dem_ecran_titre">%1$s necesita la pantalla</string>
+    <string name="pg_dem_ecran_texte">Toca «Reanudar» cuando le dejes la pantalla.</string>
+    <string name="pg_dem_pause_titre">Control en pausa</string>
+    <string name="pg_dem_pause_texte">%1$s espera. Toca «Reanudar» para continuar.</string>
+    <string name="pg_dem_seance">Esta vez</string>
+    <string name="pg_dem_toujours">Siempre</string>
+    <string name="pg_dem_droit_texte">%1$s: %2$s</string>
+    <string name="pg_dem_public_titre">%1$s espera tu respuesta</string>
+    <string name="pg_dem_public_texte">Desbloquea el teléfono para ver la solicitud.</string>
+    <string name="pg_bulle_reglage">Burbuja</string>
+    <string name="pg_bulle_reglage_detail">Las solicitudes de la IA siempre llegan también como notificación. Sin burbuja, el halo muestra cuándo trabaja la IA.</string>
+    <string name="pg_bulle_mode_bulle">Burbuja y notificaciones</string>
+    <string name="pg_bulle_mode_notifs">Solo notificaciones</string>
 </resources>

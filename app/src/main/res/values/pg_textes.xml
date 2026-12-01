@@ -498,4 +498,28 @@
     <string name="pg_theme_clair">Light</string>
     <string name="pg_theme_sombre">Dark</string>
     <string name="pg_theme_nuit">Night</string>
+    <!-- Notifications « Demandes de l'IA » et réglage « Bulle » (01/12/2026) -->
+    <string name="pg_dem_canal">AI requests</string>
+    <string name="pg_dem_canal_detail">When the AI is waiting for your consent, an answer or an action from you.</string>
+    <string name="pg_dem_cite">“%1$s”</string>
+    <string name="pg_dem_accord_titre">%1$s is waiting for your consent</string>
+    <string name="pg_dem_rebours_titre">%1$s starts in %2$d s</string>
+    <string name="pg_dem_accord_sans_raison">%1$s asks to control this phone.</string>
+    <string name="pg_dem_accord_cloud_sans_raison">%1$s wants to use its browser in the cloud.</string>
+    <string name="pg_dem_droit_titre">%1$s asks for a permission</string>
+    <string name="pg_dem_a_toi_titre">Your turn</string>
+    <string name="pg_dem_question_titre">Question from %1$s</string>
+    <string name="pg_dem_ecran_titre">%1$s needs the screen</string>
+    <string name="pg_dem_ecran_texte">Tap “Resume” when you let it have the screen.</string>
+    <string name="pg_dem_pause_titre">Control paused</string>
+    <string name="pg_dem_pause_texte">%1$s is waiting. Tap “Resume” to continue.</string>
+    <string name="pg_dem_seance">This time</string>
+    <string name="pg_dem_toujours">Always</string>
+    <string name="pg_dem_droit_texte">%1$s: %2$s</string>
+    <string name="pg_dem_public_titre">%1$s is waiting for your answer</string>
+    <string name="pg_dem_public_texte">Unlock the phone to see the request.</string>
+    <string name="pg_bulle_reglage">Bubble</string>
+    <string name="pg_bulle_reglage_detail">AI requests always arrive as a notification too. Without the bubble, the glow shows when the AI is working.</string>
+    <string name="pg_bulle_mode_bulle">Bubble and notifications</string>
+    <string name="pg_bulle_mode_notifs">Notifications only</string>
 </resources>

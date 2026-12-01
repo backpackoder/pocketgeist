@@ -110,6 +110,13 @@ object Pilotage {
     // Halo et bulle toujours là : sans bulle, la demande d'accord n'apparaissait jamais (réglages retirés le 05/11/2026)
     fun haloActive(c: Context) = true
     fun bulleActive(c: Context) = true
+    /** Réglage « Bulle » (01/12/2026) : « Bulle et notifications » (par défaut) ou « Notifications seulement » (DemandesIA). */
+    fun modeBulle(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("bulle_mode", DemandesIA.MODE_BULLE) ?: DemandesIA.MODE_BULLE
+    fun setModeBulle(c: Context, v: String) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("bulle_mode", v).apply()
+        principal.post { actualiserHalo() }
+    }
+    fun notificationsSeulement(c: Context) = modeBulle(c) == DemandesIA.MODE_NOTIFS
     fun pauseSiUtilisateur(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("pause_utilisateur", true)
     fun setPauseSiUtilisateur(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("pause_utilisateur", v).apply()
 
@@ -1276,9 +1283,128 @@ object Pilotage {
                 else -> c.getString(com.backpackoder.pocketgeist.R.string.pg_seance_finie_detail, sujetIA(c))
             })
             .setOngoing(!fini).setAutoCancel(fini).setOnlyAlertOnce(!fini)
-            .apply { if (!fini) addAction(0, c.getString(com.backpackoder.pocketgeist.R.string.pg_agent_arreter), arret) else setTimeoutAfter(60_000) }
+            .apply { if (!fini) addAction(0, "■ " + c.getString(com.backpackoder.pocketgeist.R.string.pg_agent_arreter), arret) else setTimeoutAfter(60_000) }
+            .apply {
+                // sans bulle, la notification porte aussi ⏸ ; un appui ouvre les échanges avec l'IA (écrire, reprendre)
+                if (!fini && notificationsSeulement(c)) {
+                    addAction(NotifDemandes.actionPause(c))
+                    setContentIntent(android.app.PendingIntent.getActivity(c, 7081, android.content.Intent(c, com.backpackoder.pocketgeist.ui.QuestionActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
+                }
+            }
             .build()
         try { nm.notify(NOTIF_SEANCE, n) } catch (_: SecurityException) { }
+    }
+
+    // ---- Notification « Demandes de l'IA » (01/12/2026) : ce que l'IA attend, en plus de la bulle (DemandesIA, NotifDemandes) ----
+    /** La personne a touché la notification d'une demande : la bulle s'affiche (même en « Notifications seulement ») le temps de cette demande. */
+    @Volatile private var bulleDemandee = false
+    /** Elle vient de répondre depuis le volet : le volet qui se referme n'est pas un geste qui met en pause. */
+    @Volatile private var reponseNotifA = 0L
+    @Volatile private var cleDemande: String? = null
+    @Volatile private var numeroDemande = 0
+    @Volatile private var notifsPossibles = true
+
+    private fun etatDemande(c: Context) = DemandesIA.Etat(
+        demandeAccord = demandeAccord,
+        choixAppareil = choixAppareil || (webPossible && !distant && Distant.relie(c)),
+        distant = distant, droit = droit, enPause = enPause(), raisonPause = raisonPause,
+        texteAToi = texteAToi, questionNum = questionNum, tutoriel = Tutoriel.enCours)
+
+    /** La demande en cours, telle que la notification la montre (null : rien n'attend la personne). */
+    fun demandeEnCours(c: Context): DemandesIA.Demande? = DemandesIA.demande(etatDemande(c))
+
+    /** Une demande est affichée dans les notifications : l'IA n'agit pas dans le volet (elle pourrait y toucher « Autoriser »). */
+    fun demandeNotifiee() = NotifDemandes.affichee
+
+    private fun cite(c: Context, t: String) = c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_cite, t.trim().trimEnd('.', ' '))
+
+    /** Titre et texte : la même demande que la bulle (même raison, même geste, même question, mot pour mot). */
+    private fun textesDemande(c: Context, d: DemandesIA.Demande): Pair<String, String> {
+        val qui = nomIA ?: c.getString(com.backpackoder.pocketgeist.R.string.pg_ia_defini)
+        fun cloud(t: String) = if (distant) c.getString(com.backpackoder.pocketgeist.R.string.pg_sur_distant, t) else t
+        return when (d.genre) {
+            // le titre reste court (une ligne dans le volet) ; le droit et la raison, en entier dans le texte
+            DemandesIA.Genre.DROIT -> c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_droit_titre, qui) to
+                nomDroit(c, droit ?: "").replaceFirstChar { it.uppercase() }.let { quoi ->
+                    if (droitRaison.isBlank()) "$quoi." else c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_droit_texte, quoi, cite(c, droitRaison)) }
+            DemandesIA.Genre.ACCORD -> {
+                val titre = if (reboursFin > 0) c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_rebours_titre, qui,
+                    ((reboursFin - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0).toInt())
+                    else c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_accord_titre, qui)
+                val raison = raisonAccord.trimEnd('.', ' ')
+                titre to if (raison.isNotBlank()) cloud(cite(c, raison))
+                    else c.getString(if (distant) com.backpackoder.pocketgeist.R.string.pg_dem_accord_cloud_sans_raison else com.backpackoder.pocketgeist.R.string.pg_dem_accord_sans_raison, qui)
+            }
+            DemandesIA.Genre.A_TOI -> c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_a_toi_titre) to cloud(texteAToi)
+            DemandesIA.Genre.QUESTION -> c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_question_titre, complementIA(c)) to questionTexte
+            DemandesIA.Genre.ECRAN -> c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_ecran_titre, qui) to c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_ecran_texte)
+            DemandesIA.Genre.PAUSE -> c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_pause_titre) to c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_pause_texte, qui)
+        }
+    }
+
+    /** Appelé à chaque mise à jour de la bulle (fil principal) : la notification suit la demande en cours. */
+    private fun majNotifDemande() {
+        val c = contexteService ?: return
+        notifsPossibles = NotifDemandes.possibles(c)
+        val d = demandeEnCours(c)
+        if (d == null) { cleDemande = null; bulleDemandee = false; NotifDemandes.effacer(c); return }
+        if (d.cle != cleDemande) { cleDemande = d.cle; numeroDemande++; bulleDemandee = false }
+        val (titre, texte) = textesDemande(c, d)
+        NotifDemandes.afficher(c, d, numeroDemande.toString(), titre, texte,
+            c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_public_titre, nomIA ?: c.getString(com.backpackoder.pocketgeist.R.string.pg_ia_defini)))
+    }
+
+    /** La bulle peut-elle se montrer (réglage « Bulle ») ? */
+    private fun bulleAutorisee(c: Context) = DemandesIA.bulleVisible(modeBulle(c), notifsPossibles, bulleDemandee, Tutoriel.enCours)
+
+    /**
+     * Un bouton d'une notification de demande (DemandeIAReceiver). Mêmes effets que le bouton de la bulle pour cette
+     * demande, et seulement s'il vient de la personne : jamais téléphone verrouillé, jamais juste après un geste de l'IA,
+     * jamais pour une autre demande que celle de la notification (jeton).
+     */
+    fun repondreParNotification(c0: Context, bouton: String, jeton: String) {
+        val c = c0.applicationContext
+        principal.post {
+            val maintenant = SystemClock.elapsedRealtime()
+            if (verrouille()) { Journal.note("notif_refusee", "raison" to "verrouille"); return@post }
+            if (maintenant - derniereActionIA < MARGE_GESTE_IA_MS) { Journal.note("notif_refusee", "raison" to "geste_ia"); return@post }
+            if (bouton == NotifDemandes.PAUSE) { // ⏸ de la notification « en cours »
+                if ((seanceOuverte || AgentIA.enCours) && !enPause()) { reponseNotifA = maintenant; mettreEnPause() }
+                return@post
+            }
+            val d = demandeEnCours(c)
+            if (d == null || jeton != numeroDemande.toString()) { Journal.note("notif_refusee", "raison" to "perimee"); majNotifDemande(); return@post }
+            reponseNotifA = maintenant
+            Journal.note("notif_reponse", "bouton" to bouton, "demande" to d.genre.name)
+            val densite = c.resources.displayMetrics.density
+            when (bouton) {
+                NotifDemandes.MONTRER_BULLE -> {
+                    bulleDemandee = true
+                    actualiserHalo()
+                    if (rangee) ramener?.invoke(true) else if (!bulleOuverte) ouvrirBulle(densite)
+                }
+                DemandesIA.Bouton.AUTORISER.name -> if (d.genre == DemandesIA.Genre.ACCORD) accepterAccord()
+                DemandesIA.Bouton.REFUSER.name -> when (d.genre) {
+                    DemandesIA.Genre.DROIT -> { repondreDroit(c, "non"); bulle?.let { fermerBulle(densite, force = true) } }
+                    DemandesIA.Genre.ACCORD -> refuserAccord()
+                    else -> {}
+                }
+                DemandesIA.Bouton.ICI.name -> if (d.genre == DemandesIA.Genre.ACCORD) { if (distant) choisirAutreAppareil() else accepterAccord() }
+                DemandesIA.Bouton.DANS_LE_CLOUD.name -> if (d.genre == DemandesIA.Genre.ACCORD) {
+                    if (distant) { accepterAccord(); ouvrirVue() } else { Distant.preAccord = SystemClock.elapsedRealtime() + 180_000; choisirAutreAppareil() }
+                }
+                DemandesIA.Bouton.SEANCE.name -> if (d.genre == DemandesIA.Genre.DROIT) { repondreDroit(c, "seance"); bulle?.let { fermerBulle(densite, force = true) } }
+                DemandesIA.Bouton.TOUJOURS.name -> if (d.genre == DemandesIA.Genre.DROIT) { repondreDroit(c, "toujours"); bulle?.let { fermerBulle(densite, force = true) } }
+                DemandesIA.Bouton.FINI.name, DemandesIA.Bouton.REPRENDRE.name -> if (pauseReprenable() && raisonPause != "question") { reprendre(); bulle?.let { fermerBulle(densite, force = true) } }
+            }
+            // le volet se referme : la personne voit l'écran (la bulle ouverte, ou l'IA qui reprend)
+            if (android.os.Build.VERSION.SDK_INT >= 31) try {
+                com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance()?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            } catch (_: Exception) { }
+            actualiserHalo()
+        }
     }
 
     /** Appelé pour chaque événement d'accessibilité : repère un geste de l'utilisateur pendant le pilotage. */
@@ -1312,6 +1438,7 @@ object Pilotage {
     fun gesteUtilisateur(service: AccessibilityService, type: String = "toucher") {
         if (distant) return // l'IA travaille ailleurs : je suis libre sur mon téléphone
         val quand = SystemClock.elapsedRealtime()
+        if (quand - reponseNotifA < 2_500L) return // le volet qui se referme après ma réponse dans une notification
         if (quand - derniereActionIA < MARGE_GESTE_IA_MS) return // l'IA vient d'agir : c'est elle
         if (type == "volume") derniereToucheVolume = quand
         synchronized(gestes) { gestes.addLast(type to quand); while (gestes.size > 20) gestes.removeFirst() }
@@ -2625,6 +2752,7 @@ object Pilotage {
             surbrillance = null
             capteur = null
             halo = null; bulle = null; fiche = null
+            NotifDemandes.effacer(service) // plus de service : la demande ne peut plus être réglée
         }
     }
 
@@ -2648,8 +2776,11 @@ object Pilotage {
         vue.leger = !ecranPris() && !enPause() // sans l'écran : un liseré fin, pâle et immobile ; la bulle dit que ça travaille
         vue.montrer(montrer, enPause())
         val garder = SystemClock.elapsedRealtime() < bulleJusqua
+        majNotifDemande() // avant la bulle : en « Notifications seulement », elle dépend de la notification
         bulle?.let { b ->
-            val voir = ((actif || garder) && !(enPause() && raisonPause == "arret") || demandeAccord) && bulleActive(b.context)
+            // quelque chose à montrer (séance, demande) ; la bulle elle-même suit le réglage « Bulle » (Notifications seulement : cachée)
+            val aMontrer = ((actif || garder) && !(enPause() && raisonPause == "arret") || demandeAccord) && bulleActive(b.context)
+            val voir = aMontrer && bulleAutorisee(b.context)
             if (!voir && bulleOuverte) fermerBulle(b.resources.displayMetrics.density, force = true) // même en pause : rien ne reste sans la bulle
             b.visibility = if (voir) View.VISIBLE else View.GONE
             if (!voir && !bulleOuverte && menu?.visibility == View.VISIBLE) menu?.visibility = View.GONE
@@ -2667,7 +2798,7 @@ object Pilotage {
             boutonPause?.contentDescription = b.context.getString(if (enQuestion) com.backpackoder.pocketgeist.R.string.pg_bulle_repondre else if (fini) com.backpackoder.pocketgeist.R.string.pg_bulle_fini
                 else if (distant && raisonPause == "a_toi") com.backpackoder.pocketgeist.R.string.pg_bulle_aller_ecran
                 else if (enPauseManuelle) com.backpackoder.pocketgeist.R.string.pg_bulle_reprendre else com.backpackoder.pocketgeist.R.string.pg_bulle_pause)
-            if (!voir) { synchronized(annonces) { annonces.clear(); totalAnnonces = 0 }; if (!tacheEnCours) nomIA = null } // séance finie
+            if (!aMontrer) { synchronized(annonces) { annonces.clear(); totalAnnonces = 0 }; if (!tacheEnCours) nomIA = null } // séance finie
         }
         majPastilles()
         majFiche()

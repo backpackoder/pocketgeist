@@ -368,7 +368,9 @@ de détour, réponds "done" en expliquant ce qu'il doit faire lui-même. Si elle
             .setOngoing(!terminee)
             .setAutoCancel(terminee)
             .setContentIntent(ouvrir)
-            .apply { if (!terminee) addAction(0, contexte.getString(R.string.pg_agent_arreter), arret) }
+            .apply { if (!terminee) addAction(0, "■ " + contexte.getString(R.string.pg_agent_arreter), arret) }
+            // sans bulle (réglage « Notifications seulement »), ⏸ est ici
+            .apply { if (!terminee && !question && Pilotage.notificationsSeulement(contexte)) addAction(NotifDemandes.actionPause(contexte)) }
             .build()
         try { nm.notify(NOTIF, n) } catch (_: SecurityException) { }
     }
