@@ -1064,14 +1064,10 @@ object Pilotage {
         return paquet in PAQUETS_REGLAGES
     }
 
-    /** Demandes techniques (version, réglages, code du connecteur) : elles n'ouvrent pas de séance. */
-    private val TECHNIQUES = setOf("packages", "session/a_toi", "reglages/distant", "ping", "session/annonce", "session/end", "version", "reglages/websocket", "reglages/connecteur",
-        "connecteur/code", "connecteur/resultat", "session/etat", "session/messages", "session/start", "journal", "session/autoriser", "session/droit_etat", "session/question_etat", "session/question_retirer") // session/question passe par l'accord (première demande possible)
-    // connecteur/demander n'en fait plus partie (01/12/2026) : la fiche « Autoriser ? » ne s'ouvre qu'après l'accord de la séance
+    // Les demandes techniques (sans accord, elles n'ouvrent pas de séance) sont la catégorie TECHNIQUE de Politique (lot 2, 01/12/2026)
 
     /** Réponses aux demandes de connexion d'un connecteur auto-hébergé (identifiant → accepté ou refusé). */
     val approbationsLocales = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-    fun demandeTechnique(chemin: String) = chemin.substringBefore('?').removePrefix("/action/").removePrefix("action.").removePrefix("/") in TECHNIQUES
 
     /** Une demande authentifiée vient d'arriver (lecture ou action) : on allume le halo. */
     fun signalerDemande() {

@@ -5,6 +5,7 @@ import com.backpackoder.pocketgeist.api.ApiHandler
 import com.backpackoder.pocketgeist.api.ApiResponse
 import org.json.JSONObject
 import com.backpackoder.pocketgeist.config.ConfigManager
+import com.backpackoder.pocketgeist.pocketgeist.Politique
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -218,31 +219,14 @@ class SocketServer(
                     return
                 }
                 com.backpackoder.pocketgeist.pocketgeist.Pilotage.sessionRequete.set(sessionIA) // pour les annonces (une IA à la fois)
-                if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.demandeTechnique(path)) {
-                    // Pocketgeist : l'utilisateur accepte d'abord que l'IA pilote (réglage « Avant que l'IA commence »)
-                    val s0 = PocketgeistAccessibilityService.getInstance()
-                    // sans annonce de l'IA, la demande dit quand même quelque chose, et elle reste dans l'historique
-                    if (sessionIA.isBlank()) com.backpackoder.pocketgeist.pocketgeist.Journal.note("appel_sans_session", "chemin" to path.take(60))
-                    if (s0 != null) com.backpackoder.pocketgeist.pocketgeist.Pilotage.raisonParDefaut(s0.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde))
-                    val refus = if (s0 != null) com.backpackoder.pocketgeist.pocketgeist.Pilotage.accord(s0, sessionIA) else null
-                    if (refus != null) {
-                        // lire le corps avant de répondre : sinon le système coupe la connexion (« connection reset »)
-                        if (contentLength > 0) try { LectureHttp.corps(entree, contentLength, maxPostBodyBytes) } catch (_: Exception) { }
-                        sendHttpResponse(outputStream, ApiResponse.Error(refus).toJson()); return
-                    }
-                    com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerDemande()
-                    // appli interdite à l'IA : elle ne lit pas l'écran (arbre, capture)
-                    val chemin0 = path.substringBefore('?')
-                    if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot")))
-                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerEcranLu() // l'IA lit l'écran : à partir de là, mes touchers comptent
-                    // lire l'écran : verrouillé, écrans de Pocketgeist (codes, réglages), volet du système, appli interdite ;
-                    // la même règle (Pilotage.refusLecture) vaut pour toutes les liaisons, dans ActionDispatcher aussi
-                    if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot") || chemin0.startsWith("/phone_state")))
-                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.refusLecture(s0)?.let { sendHttpResponse(outputStream, ApiResponse.Error(it).toJson()); return }
-                }
-
+                // l'accord de la séance, la lecture de l'écran et les protections : une seule porte pour toutes les liaisons
+                // (ActionDispatcher.dispatch et la table Politique, lot 2 du 01/12/2026) ; ici, plus aucun contrôle à part
                 when (method) {
-                    "GET" -> handleGetRequest(path, outputStream)
+                    "GET" -> {
+                        // un corps envoyé avec un GET est lu (sinon le système coupe la connexion), puis ignoré
+                        if (contentLength > 0) try { LectureHttp.corps(entree, contentLength, maxPostBodyBytes) } catch (_: Exception) { }
+                        handleGetRequest(path, outputStream)
+                    }
                     "POST" -> traiterEnvoi(path, entree, outputStream, contentLength, maxPostBodyBytes)
                     else -> sendHttpResponse(
                         outputStream,
@@ -255,54 +239,12 @@ class SocketServer(
         }
     }
 
+    /** Une demande GET : seulement les lectures de Politique.ROUTES_GET, et toutes par le dispatcher (même porte que le reste). */
     private fun handleGetRequest(path: String, outputStream: OutputStream) {
         try {
-            // Special handling for legacy endpoints that map to dispatcher
-            // This project reuses dispatcher for everything now
-            // Dispatcher expects "method" name, we have path.
-            // Dispatcher handles /action/ prefix or raw names.
-            // Legacy GETs like /state need to be mapped.
-
-            // TODO test it because Dispatcher is designed for RPC (method + params).
-            // Legacy GETs don't fit perfectly. 
-            // I need Binary only for handling for /screenshot.
-            val response = when {
-                path.startsWith("/screenshot") -> {
-                    val hideOverlay = if (path.contains("?")) {
-                        !path.contains("hideOverlay=false")
-                    } else true
-                    val params = JSONObject()
-                    params.put("hideOverlay", hideOverlay)
-                    // Pocketgeist : format=jpeg&qualite=70&largeur=720 pour une capture légère
-                    path.substringAfter("?", "").split("&").forEach { couple ->
-                        val cle = couple.substringBefore("=")
-                        val valeur = java.net.URLDecoder.decode(couple.substringAfter("=", ""), "UTF-8")
-                        when (cle) {
-                            "format" -> params.put("format", valeur)
-                            "qualite", "quality" -> valeur.toIntOrNull()?.let { params.put("qualite", it) }
-                            "largeur", "maxWidth" -> valeur.toIntOrNull()?.let { params.put("largeur", it) }
-                        }
-                    }
-                    actionDispatcher.dispatch("screenshot", params, ActionDispatcher.Origin.HTTP)
-                }
-                path.startsWith("/clipboard/get") -> {
-                    actionDispatcher.dispatch("clipboard/get", JSONObject(), ActionDispatcher.Origin.HTTP)
-                }
-                // Fallback to legacy logic for other endpoints for now
-                // or map them to dispatcher if possible
-
-                // The legacy logic
-                path.startsWith("/ping") -> apiHandler.ping()
-                path.startsWith("/a11y_tree_full") -> apiHandler.getTreeFull(parseFilterParam(path))
-                path.startsWith("/a11y_tree") -> apiHandler.getTree()
-                path.startsWith("/state_full") -> apiHandler.getStateFull(parseFilterParam(path))
-                path.startsWith("/state") -> apiHandler.getState()
-                path.startsWith("/phone_state") -> apiHandler.getPhoneState()
-                path.startsWith("/version") -> apiHandler.getVersion()
-                path.startsWith("/packages") -> apiHandler.getPackages()
-                else -> ApiResponse.Error("Unknown endpoint: $path")
-            }
-
+            val nom = Politique.ROUTES_GET[Politique.normaliser(path)]
+            val response = if (nom == null) ApiResponse.Error(Politique.refusInconnue("GET " + path.substringBefore('?')))
+                else actionDispatcher.dispatch(nom, parametresGet(path), ActionDispatcher.Origin.HTTP)
             if (response is ApiResponse.Binary) {
                 sendBinaryResponse(outputStream, response.data, "image/png")
             } else {
@@ -314,6 +256,23 @@ class SocketServer(
                 ApiResponse.Error("Internal server error: ${e.message}").toJson(),
             )
         }
+    }
+
+    /** Les paramètres d'un GET : filter (vrai sauf filter=false), et pour la capture hideOverlay (vrai sauf hideOverlay=false),
+     *  format=jpeg, qualite=70, largeur=720 pour une capture légère. */
+    private fun parametresGet(path: String): JSONObject {
+        val params = JSONObject().put("filter", parseFilterParam(path))
+            .put("hideOverlay", !path.contains("?") || !path.contains("hideOverlay=false"))
+        if (path.contains("?")) path.substringAfter("?", "").split("&").forEach { couple ->
+            val cle = couple.substringBefore("=")
+            val valeur = java.net.URLDecoder.decode(couple.substringAfter("=", ""), "UTF-8")
+            when (cle) {
+                "format" -> params.put("format", valeur)
+                "qualite", "quality" -> valeur.toIntOrNull()?.let { params.put("qualite", it) }
+                "largeur", "maxWidth" -> valeur.toIntOrNull()?.let { params.put("largeur", it) }
+            }
+        }
+        return params
     }
 
     /** Une demande POST : son corps devient les paramètres de l'action (JSON ou formulaire). */

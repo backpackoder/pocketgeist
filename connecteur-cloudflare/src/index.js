@@ -17,7 +17,7 @@ import { ICONE_PNG, ICONE_SVG } from "./icone.js";
 const RETOURS_CLAUDE = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
 const DUREE_DEMANDE = 300; // une demande de connexion attend la réponse du téléphone 5 minutes
 const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5;
-const ECHECS_GLOBAL = 30, ECHECS_IP = 10;
+const ECHECS_GLOBAL = 30, ECHECS_IP = 10, INSCRIPTIONS_IP = 30;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Utilitaires
@@ -69,7 +69,8 @@ export default {
       // --- côté téléphone
       if (p === "/appareil/inscription" && req.method === "POST") {
         let d = {}; try { d = (await req.json()) || {}; } catch {}
-        return json(await rpc(registre(env), "/inscrire", { genre: d.genre === "pc" ? "pc" : "telephone", nom: String(d.nom || "").slice(0, 40) }));
+        const r = await rpc(registre(env), "/inscrire", { genre: d.genre === "pc" ? "pc" : "telephone", nom: String(d.nom || "").slice(0, 40), ip: req.headers.get("cf-connecting-ip") || "" });
+        return r.trop ? json({ erreur: "trop d'inscriptions depuis cette adresse : réessaie dans une heure" }, 429) : json(r);
       }
       if (p === "/appareil/ws") {
         const [id, secret] = authAppareil(req, url);
@@ -126,7 +127,8 @@ export default {
         const d = await req.json().catch(() => ({}));
         const retours = (d.redirect_uris || []).filter((r) => RETOURS_CLAUDE.includes(r));
         if (!retours.length) return json({ error: "invalid_redirect_uri", error_description: "Claude seulement" }, 400);
-        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: String(d.client_name || "").slice(0, 80) });
+        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: String(d.client_name || "").slice(0, 80), ip: req.headers.get("cf-connecting-ip") || "" });
+        if (r.trop) return json({ error: "too_many_requests" }, 429);
         return json({ client_id: r.client_id, redirect_uris: retours, token_endpoint_auth_method: "none",
           grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: d.client_name || "" }, 201);
       }
@@ -256,6 +258,18 @@ async function autoriser(req, env, url) {
   return Response.redirect(retour.toString(), 302);
 }
 
+// Inscriptions (appareils, clients OAuth) : au plus INSCRIPTIONS_IP par adresse et par heure (01/12/2026 : sinon une
+// boucle remplit le stockage et use l'offre gratuite de tout le monde). L'adresse n'est gardée qu'en empreinte, 1 heure.
+export async function inscriptionPermise(s, ip, t) {
+  if (!ip) return true;
+  const k = "limite:inscr:" + (await empreinte(ip));
+  const l = ((await s.get(k)) || []).filter((x) => t - x < 3600_000);
+  if (l.length >= INSCRIPTIONS_IP) return false;
+  l.push(t);
+  await s.put(k, l);
+  return true;
+}
+
 // Limites des codes faux (stockage clé → liste d'instants) ; exportées pour les tests
 export async function limiteAtteinte(s, ip, t) {
   const g = ((await s.get("limite:global")) || []).filter((x) => t - x < 60_000);
@@ -330,8 +344,17 @@ export class Registre {
       const tout = await this.s.list({ prefix: prefixe });
       for (const [k, v] of tout) if (v && v.expire && v.expire < maintenant) { await this.s.delete(k); n++; }
     }
-    for (const [k, v] of await this.s.list({ prefix: "limite:" }))  // compteurs de codes faux : 10 minutes au plus
-      if (!Array.isArray(v) || !v.some((x) => Date.now() - x < 600_000)) { await this.s.delete(k); n++; }
+    for (const [k, v] of await this.s.list({ prefix: "limite:" }))  // compteurs : 10 minutes (codes faux), 1 heure (inscriptions)
+      if (!Array.isArray(v) || !v.some((x) => Date.now() - x < 3600_000)) { await this.s.delete(k); n++; }
+    // clients OAuth jamais utilisés (24 h), appareils jamais reliés à aucune connexion (30 jours) : effacés (01/12/2026).
+    // Un appareil effacé reçoit 410 à sa prochaine liaison et se réinscrit tout seul.
+    for (const [k, v] of await this.s.list({ prefix: "client:" }))
+      if (v && v.utilise === false && v.cree && v.cree < maintenant - 86400) { await this.s.delete(k); n++; } // les anciens (sans le champ) restent
+    for (const [k, v] of await this.s.list({ prefix: "app:" })) {
+      if (!v || !v.menage || !v.cree || v.cree > maintenant - 30 * 86400) continue; // seulement ceux inscrits depuis le 01/12/2026
+      const id = k.slice(4);
+      if (!((await this.s.get("appgroupes:" + id)) || []).length) { await this.s.delete(k); await this.s.delete("appgroupes:" + id); n++; }
+    }
     console.log(`ménage : ${n} entrées expirées effacées`);
     await this.s.setAlarm(Date.now() + 3600_000);
   }
@@ -344,8 +367,9 @@ export class Registre {
     const okApp = async () => { const a = await this.s.get("app:" + d.id); return a && a.secret === (await empreinte(d.secret || "")); };
     switch (p) {
       case "/inscrire": {
+        if (!(await inscriptionPermise(this.s, d.ip, Date.now()))) return json({ trop: true });
         const id = aleatoire(12), secret = aleatoire(32);
-        await this.s.put("app:" + id, { secret: await empreinte(secret), cree: maintenant, genre: d.genre === "pc" ? "pc" : "telephone", nom: d.nom || "" });
+        await this.s.put("app:" + id, { secret: await empreinte(secret), cree: maintenant, genre: d.genre === "pc" ? "pc" : "telephone", nom: d.nom || "", menage: true });
         return json({ appareil_id: id, secret });
       }
       case "/genre": { const a = await this.s.get("app:" + d.id); return json({ genre: (a && a.genre) || "telephone" }); }
@@ -379,8 +403,9 @@ export class Registre {
         return json({ ok: true, comptes: n });
       }
       case "/client": {
+        if (!(await inscriptionPermise(this.s, d.ip, Date.now()))) return json({ trop: true });
         const id = aleatoire(18);
-        await this.s.put("client:" + id, { redirect_uris: d.redirect_uris, nom: d.client_name, cree: maintenant });
+        await this.s.put("client:" + id, { redirect_uris: d.redirect_uris, nom: d.client_name, cree: maintenant, utilise: false });
         return json({ client_id: id });
       }
       case "/client_lire": {
@@ -474,6 +499,7 @@ export class Registre {
         }
         const acces = aleatoire(32), renouv = aleatoire(32);
         await this.s.put("jeton:" + (await empreinte(acces)), { groupe, expire: maintenant + DUREE_ACCES });
+        if (d.client_id) { const cl = await this.s.get("client:" + d.client_id); if (cl && !cl.utilise) { cl.utilise = true; await this.s.put("client:" + d.client_id, cl); } }
         await this.s.put("renouv:" + (await empreinte(renouv)), { groupe, expire: maintenant + DUREE_RENOUV });
         return json({ access_token: acces, token_type: "Bearer", expires_in: DUREE_ACCES, refresh_token: renouv });
       }

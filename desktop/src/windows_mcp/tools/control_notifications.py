@@ -316,10 +316,14 @@ class ControlToolGate(Middleware):
 
     async def on_list_tools(self, context: MiddlewareContext, call_next: Callable) -> Any:
         """Pocketgeist PC : chaque outil (sauf ControlStatus et EndSession) accepte « annonce »."""
+        from windows_mcp.pocketgeist import politique
+
         outils = await call_next(context)
         resultat = []
         for outil in outils:
-            if outil.name in ("ControlStatus", "EndSession"):
+            if outil.name not in politique.OUTILS:
+                continue  # refus par défaut : un outil absent de la table n'est pas montré (et refusé s'il est appelé)
+            if outil.name in politique.HORS_SEANCE:
                 resultat.append(outil)
                 continue
             schema = dict(outil.parameters or {})
@@ -381,10 +385,17 @@ class ControlToolGate(Middleware):
         args = context.message.arguments if isinstance(context.message.arguments, dict) else {}
         annonce = str(args.pop("annonce", "") or "")
         web = bool(args.pop("web", False))
-        if name in ("ControlStatus", "EndSession"):
+        # Pocketgeist PC : refus par défaut, avant tout le reste (même avant l'accord) : seul un outil de la table
+        # (politique.py) passe, et pour Page seulement une action de sa table (lot 2 de la relecture, 01/12/2026)
+        from windows_mcp.pocketgeist import Refus, politique, seance
+
+        try:
+            politique.verifier_appel(name, args)
+        except Refus as exc:
+            raise ToolError(str(exc)) from exc
+        if name in politique.HORS_SEANCE:
             return await call_next(context)
         # Pocketgeist PC : une IA à la fois, accord dans la bulle, attente pendant une pause, refus après « Arrêter ».
-        from windows_mcp.pocketgeist import Refus, seance
 
         from windows_mcp.pocketgeist import assistant as _assistant
         from windows_mcp.pocketgeist import texte as _t
@@ -427,7 +438,7 @@ class ControlToolGate(Middleware):
 
                 args["args"] = _json.loads(args["args"])
             seance.lancement_autorise = (chemin, tuple(args.get("args") or ()), args.get("cwd"))  # l'outil le consomme
-        if name in ("AToi", "Commande", "Autoriser", "Question", "EndSession", "ControlStatus", "Notification", "Page"):  # n'agissent pas sur l'écran (souris, clavier) : pas de prise de main ; Page passe par le code de la page
+        if name in politique.SANS_PRISE_DE_MAIN:  # n'agissent pas sur l'écran (souris, clavier) : pas de prise de main ; Page passe par le code de la page
             return await call_next(context)
         import time as _time
 
@@ -458,7 +469,7 @@ class ControlToolGate(Middleware):
 
         # Pocketgeist Desktop : lire l'écran ne touche ni à la souris ni au clavier : pas de prise de main (un mouvement
         # de souris de la personne pendant une lecture ne l'interrompt pas)
-        if name in ("Snapshot", "Screenshot", "Scrape", "DisplayInventory", "Wait", "WaitFor"):
+        if politique.OUTILS[name] == politique.LECTURE:
             debut_lecture = _time.monotonic()
             try:
                 resultat = await call_next(context)

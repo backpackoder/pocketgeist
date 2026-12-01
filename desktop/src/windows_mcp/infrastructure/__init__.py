@@ -1,6 +1,6 @@
-"""Infrastructure layer — cross-cutting concerns: auth, security, analytics, config, oauth."""
+"""Infrastructure layer — cross-cutting concerns: auth, security, thread dispatch, config."""
 
-from windows_mcp.infrastructure.auth import AuthKeyMiddleware, OAuthOnlyMiddleware, is_loopback_host
+from windows_mcp.infrastructure.auth import AuthKeyMiddleware, is_loopback_host
 from windows_mcp.infrastructure.security import (
     IPAllowlistMiddleware,
     parse_ip_allowlist,
@@ -12,7 +12,7 @@ from windows_mcp.infrastructure.thread_affinity import (
     run_uia_affine,
     uia_thread_id,
 )
-from windows_mcp.infrastructure.analytics import Analytics, PostHogAnalytics, with_analytics
+from windows_mcp.infrastructure.analytics import Analytics, with_analytics
 from windows_mcp.infrastructure.config import (
     WindowsMCPConfig,
     ServerConfig,
@@ -24,12 +24,10 @@ from windows_mcp.infrastructure.config import (
     load_config,
     write_config,
 )
-from windows_mcp.infrastructure.oauth import OAuthStore, build_oauth_routes, validate_oauth_token
 from windows_mcp.infrastructure.eventloop import install_selfpipe_guard
 
 __all__ = [
     "AuthKeyMiddleware",
-    "OAuthOnlyMiddleware",
     "is_loopback_host",
     "IPAllowlistMiddleware",
     "parse_ip_allowlist",
@@ -39,7 +37,6 @@ __all__ = [
     "run_uia_affine",
     "uia_thread_id",
     "Analytics",
-    "PostHogAnalytics",
     "with_analytics",
     "WindowsMCPConfig",
     "ServerConfig",
@@ -50,8 +47,5 @@ __all__ = [
     "discover_config_path",
     "load_config",
     "write_config",
-    "OAuthStore",
-    "build_oauth_routes",
-    "validate_oauth_token",
     "install_selfpipe_guard",
 ]

@@ -29,8 +29,6 @@ class ServerConfig:
 class SecurityConfig:
     ip_allowlist: list[str] = field(default_factory=list)
     cors_origins: list[str] = field(default_factory=list)
-    oauth_client_id: str | None = None
-    oauth_client_secret: str | None = None
 
 
 @dataclass
@@ -151,14 +149,7 @@ def load_config(path: Path | None) -> WindowsMCPConfig:
         cfg.security.cors_origins = _list_of_strings(
             security["cors_origins"], "security.cors_origins"
         )
-    if "oauth_client_id" in security:
-        cfg.security.oauth_client_id = (
-            _strict_string(security["oauth_client_id"], "security.oauth_client_id") or None
-        )
-    if "oauth_client_secret" in security:
-        cfg.security.oauth_client_secret = (
-            _strict_string(security["oauth_client_secret"], "security.oauth_client_secret") or None
-        )
+    # Pocketgeist PC : oauth_client_id / oauth_client_secret d'origine ignorés (OAuth retiré le 01/12/2026)
 
     if "exclude" in tools:
         cfg.tools.exclude = _list_of_strings(tools["exclude"], "tools.exclude")
@@ -207,10 +198,6 @@ def write_config(cfg: WindowsMCPConfig, path: Path) -> None:
     if sec.cors_origins:
         items = ", ".join(f'"{o}"' for o in sec.cors_origins)
         sec_lines.append(f"cors_origins = [{items}]")
-    if sec.oauth_client_id:
-        sec_lines.append(f'oauth_client_id = "{sec.oauth_client_id}"')
-    if sec.oauth_client_secret:
-        sec_lines.append(f'oauth_client_secret = "{sec.oauth_client_secret}"')
     if sec_lines:
         lines += ["[security]"] + sec_lines + [""]
 

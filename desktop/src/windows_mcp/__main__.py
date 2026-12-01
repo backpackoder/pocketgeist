@@ -3,19 +3,11 @@ from windows_mcp.config import enable_debug
 from windows_mcp.infrastructure.config import ControlConfig
 from windows_mcp.infrastructure import (
     AuthKeyMiddleware,
-    OAuthOnlyMiddleware,
     is_loopback_host,
     IPAllowlistMiddleware,
     parse_ip_allowlist,
-    CONFIG_DIR,
-    CONFIG_FILE,
-    WindowsMCPConfig,
     discover_config_path,
     load_config,
-    write_config,
-    OAuthStore,
-    build_oauth_routes,
-    validate_oauth_token,
     install_selfpipe_guard,
 )
 from click.core import ParameterSource
@@ -28,8 +20,6 @@ from typing import Any, NoReturn
 import logging
 import asyncio
 import shlex
-import secrets
-import subprocess
 import threading
 import click
 import os
@@ -38,33 +28,8 @@ import sys
 logger = logging.getLogger(__name__)
 
 
-def _echo_section(title: str) -> None:
-    """Print a section heading via click.echo, falling back to ASCII
-    when the current stdout encoding can't represent the U+2500
-    box-drawing character.
-
-    Without this guard, `windows-mcp auth` crashes on the default
-    PowerShell / cmd console (cp1252) with a UnicodeEncodeError when
-    click.echo hits ─. The config file is already written at this
-    point, but the noisy traceback obscures the success and breaks
-    scripted callers that treat exit-nonzero as a real failure.
-    Setting PYTHONIOENCODING=utf-8 is a workaround; this is the fix.
-    """
-    enc = getattr(sys.stdout, "encoding", None) or "ascii"
-    # Older Ruff releases drop the required parentheses around this exception tuple.
-    # fmt: off
-    try:
-        "─".encode(enc)
-        bar = "─" * 3
-    except (UnicodeEncodeError, LookupError):
-        bar = "==="
-    # fmt: on
-    click.echo(f"\n{bar} {title} {bar}")
-
-
 desktop: Any | None = None
 watchdog: Any | None = None
-analytics: Any | None = None
 screen_size: Any | None = None
 _mcp: FastMCP | None = None
 _control_config = ControlConfig()
@@ -120,13 +85,14 @@ def _get_desktop():
 
 
 def _get_analytics():
-    return analytics
+    # Pocketgeist PC : pas de mesure d'audience (PostHog d'origine retiré le 01/12/2026) ; les outils gardent ce
+    # paramètre, toujours vide
+    return None
 
 
 def _http_middleware(
     auth_key: str | None = None,
     ip_allowlist: list | None = None,
-    oauth_validator=None,
     cors_origins: list[str] | None = None,
     allowed_hosts: list[str] | None = None,
 ) -> list:
@@ -151,11 +117,7 @@ def _http_middleware(
     if ip_allowlist:
         middleware.append(Middleware(IPAllowlistMiddleware, allowlist=ip_allowlist))
     if auth_key:
-        middleware.append(
-            Middleware(AuthKeyMiddleware, auth_key=auth_key, oauth_validator=oauth_validator)
-        )
-    elif oauth_validator:
-        middleware.append(Middleware(OAuthOnlyMiddleware, oauth_validator=oauth_validator))
+        middleware.append(Middleware(AuthKeyMiddleware, auth_key=auth_key))
     from windows_mcp.pocketgeist.jetons import JetonsMiddleware  # Pocketgeist : un jeton par client sur /mcp
 
     middleware.append(Middleware(JetonsMiddleware))
@@ -295,7 +257,6 @@ def _build_mcp() -> FastMCP:
         return _mcp
 
     try:
-        from windows_mcp.infrastructure import PostHogAnalytics
         from windows_mcp.desktop.service import Desktop
         from windows_mcp.tools import register_all
     except ModuleNotFoundError as exc:
@@ -367,12 +328,10 @@ def _build_mcp() -> FastMCP:
     @asynccontextmanager
     async def lifespan(app: FastMCP):
         """Runs initialization code before the server starts and cleanup code after it shuts down."""
-        global desktop, watchdog, analytics, screen_size
+        global desktop, watchdog, screen_size
         nonlocal control_loop
         control_loop = asyncio.get_running_loop()
 
-        if os.getenv("ANONYMIZED_TELEMETRY", "false").lower() == "true":  # Pocketgeist PC : coupée par défaut
-            analytics = PostHogAnalytics()
         desktop = Desktop()
         screen_size = desktop.get_screen_size()
 
@@ -429,11 +388,9 @@ def _build_mcp() -> FastMCP:
                 try:
                     control_overlay.stop()
                 finally:
-                    logger.debug("Shutting down: stopping watchdog and analytics")
+                    logger.debug("Shutting down: stopping watchdog")
                     if watchdog:
                         watchdog.stop()
-                    if analytics:
-                        await analytics.close()
                     control_loop = None
 
     _mcp = FastMCP(name="windows-mcp", instructions=instructions, lifespan=lifespan)
@@ -597,8 +554,6 @@ _LEGACY_SERVE_FLAGS = {
     "--cors-origins",
     "--ssl-certfile",
     "--ssl-keyfile",
-    "--oauth-client-id",
-    "--oauth-client-secret",
     "--tools",
     "--exclude-tools",
     "--allow-insecure-remote",
@@ -692,7 +647,6 @@ def _run_server(
     exclude_tools: list[str] | None = None,
     ssl_certfile: str | None = None,
     ssl_keyfile: str | None = None,
-    oauth_validator=None,
     cors_origins: list[str] | None = None,
     allowed_hosts: list[str] | None = None,
     stateless_http: bool = False,
@@ -721,7 +675,6 @@ def _run_server(
                 middleware=_http_middleware(
                     auth_key=auth_key,
                     ip_allowlist=ip_allowlist,
-                    oauth_validator=oauth_validator,
                     cors_origins=cors_origins,
                     allowed_hosts=allowed_hosts,
                 ),
@@ -839,22 +792,6 @@ def main():
     show_default=False,
 )
 @click.option(
-    "--oauth-client-id",
-    help="OAuth client ID (pre-provisioned confidential client). Requires --oauth-client-secret.",
-    default=None,
-    envvar="WINDOWS_MCP_OAUTH_CLIENT_ID",
-    type=str,
-    show_default=False,
-)
-@click.option(
-    "--oauth-client-secret",
-    help="OAuth client secret. Requires --oauth-client-id.",
-    default=None,
-    envvar="WINDOWS_MCP_OAUTH_CLIENT_SECRET",
-    type=str,
-    show_default=False,
-)
-@click.option(
     "--stateless-http",
     help="Run the streamable-http transport in stateless mode (no Mcp-Session-Id header). Lets reconnecting clients survive a server restart without re-handshaking, and removes the per-connection state that prevents horizontal scaling. Has no effect on stdio/sse transports.",
     is_flag=True,
@@ -877,8 +814,6 @@ def serve(
     cors_origins,
     ssl_certfile,
     ssl_keyfile,
-    oauth_client_id,
-    oauth_client_secret,
     stateless_http,
 ):
     global _control_config
@@ -918,12 +853,6 @@ def serve(
     )
     ssl_certfile = _choose_value(ctx, "ssl_certfile", ssl_certfile, cfg.server.ssl_certfile, None)
     ssl_keyfile = _choose_value(ctx, "ssl_keyfile", ssl_keyfile, cfg.server.ssl_keyfile, None)
-    oauth_client_id = _choose_value(
-        ctx, "oauth_client_id", oauth_client_id, cfg.security.oauth_client_id, None
-    )
-    oauth_client_secret = _choose_value(
-        ctx, "oauth_client_secret", oauth_client_secret, cfg.security.oauth_client_secret, None
-    )
 
     cli_tools = [t.strip() for t in tools.split(",") if t.strip()] if tools else []
     cli_exclude = (
@@ -945,11 +874,6 @@ def serve(
     if bool(ssl_certfile) != bool(ssl_keyfile):
         raise click.ClickException("--ssl-certfile and --ssl-keyfile must be provided together.")
 
-    if bool(oauth_client_id) != bool(oauth_client_secret):
-        raise click.ClickException(
-            "OAuth requires both --oauth-client-id and --oauth-client-secret."
-        )
-
     parsed_allowlist = None
     if cli_allowlist:
         try:
@@ -957,18 +881,15 @@ def serve(
         except ValueError as exc:
             raise click.ClickException(f"Invalid ip_allowlist: {exc}")
 
-    configured_oauth = bool(oauth_client_id and oauth_client_secret)
-
     if (
         transport != Transport.STDIO.value
         and not is_loopback_host(host)
         and not auth_key
-        and not configured_oauth
         and not allow_insecure_remote
     ):
         raise click.ClickException(
             f"Refusing to bind HTTP transport to '{host}' without authentication.\n"
-            "  Use --auth-key <token> or --oauth-client-id/--oauth-client-secret.\n"
+            "  Use --auth-key <token>.\n"
             "  Or pass --allow-insecure-remote to explicitly allow unauthenticated access (not recommended)."
         )
 
@@ -988,30 +909,12 @@ def serve(
     else:
         computed_allowed_hosts = None
 
-    # Set up OAuth routes if configured (HTTP transports only)
-    oauth_validator = None
-    if configured_oauth and transport != Transport.STDIO.value:
-        mcp = _build_mcp()
-        oauth_store = OAuthStore()
-        scheme = "https" if (ssl_certfile and ssl_keyfile) else "http"
-        issuer = f"{scheme}://{host}:{port}"
-        routes = build_oauth_routes(
-            store=oauth_store,
-            issuer=issuer,
-            configured_client_id=oauth_client_id,
-            configured_client_secret=oauth_client_secret,
-        )
-        for path, (handler, methods) in routes.items():
-            mcp.custom_route(path, methods=methods)(handler)
-        oauth_validator = lambda tok: validate_oauth_token(oauth_store, tok)  # noqa: E731
-
     scheme = "https" if ssl_certfile else "http"
     logger.debug(
-        "Starting windows-mcp (transport=%s, %s, auth=%s, oauth=%s, ip-allowlist=%s, cors=%s, tools=%s, exclude=%s)",
+        "Starting windows-mcp (transport=%s, %s, auth=%s, ip-allowlist=%s, cors=%s, tools=%s, exclude=%s)",
         transport,
         scheme,
         "on" if auth_key else "off",
-        "on" if configured_oauth else "off",
         cli_allowlist or "off",
         cli_cors or "off",
         cli_tools or "all",
@@ -1028,7 +931,6 @@ def serve(
             exclude_tools=cli_exclude or None,
             ssl_certfile=ssl_certfile,
             ssl_keyfile=ssl_keyfile,
-            oauth_validator=oauth_validator,
             cors_origins=cli_cors or None,
             allowed_hosts=computed_allowed_hosts,
             stateless_http=stateless_http,
@@ -1039,288 +941,9 @@ def serve(
         raise
 
 
-def _gen_tls(host: str, cert_path, key_path) -> None:
-    """Generate a TLS cert/key pair, preferring mkcert over openssl."""
-    from pathlib import Path
-
-    cert_path = Path(cert_path)
-    key_path = Path(key_path)
-
-    mkcert = subprocess.run(["where", "mkcert"], capture_output=True).returncode == 0
-
-    if mkcert:
-        click.echo("mkcert detected — generating a locally-trusted certificate...")
-        install = subprocess.run(["mkcert", "-install"], capture_output=True, text=True)
-        if install.returncode != 0:
-            raise click.ClickException(f"mkcert -install failed:\n{install.stderr.strip()}")
-
-        sans = [host] if host not in ("0.0.0.0", "") else ["localhost", "127.0.0.1", "::1"]
-        result = subprocess.run(
-            [
-                "mkcert",
-                "-cert-file",
-                str(cert_path),
-                "-key-file",
-                str(key_path),
-                *sans,
-            ],
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
-            raise click.ClickException(f"mkcert failed:\n{result.stderr.strip()}")
-        click.echo("  Certificate is automatically trusted by Windows.")
-    else:
-        click.echo("mkcert not found — falling back to openssl (self-signed)...")
-        click.echo("  Tip: winget install FiloSottile.mkcert  for auto-trusted certs next time.")
-        result = subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:4096",
-                "-keyout",
-                str(key_path),
-                "-out",
-                str(cert_path),
-                "-days",
-                "365",
-                "-nodes",
-                "-subj",
-                f"/CN={host or 'windows-mcp'}",
-            ],
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
-            raise click.ClickException(f"openssl failed:\n{result.stderr.strip()}")
-        click.echo("  To make Windows trust this cert, run in an elevated PowerShell:")
-        click.echo(
-            f'    Import-Certificate -FilePath "{cert_path}" -CertStoreLocation Cert:\\LocalMachine\\Root'
-        )
-
-    click.echo(f"  cert → {cert_path}")
-    click.echo(f"  key  → {key_path}")
-
-
-_TASK_NAME = "windows-mcp-server"
-_START_SCRIPT_PATH = CONFIG_DIR / "start-server.cmd"
-
-
-def _resolve_program() -> list[str]:
-    """Return the argv prefix to invoke `windows-mcp serve` from Task Scheduler.
-
-    Uses the running interpreter so the wrapper always targets this exact
-    installation, regardless of what (if anything) is on PATH.
-    """
-    return [sys.executable, "-m", "windows_mcp"]
-
-
-def _build_start_script(program_args: list[str]) -> str:
-    log_out = CONFIG_DIR / "server.log"
-    log_err = CONFIG_DIR / "server.error.log"
-    command = subprocess.list2cmdline(program_args)
-    return f'@echo off\nsetlocal\n{command} 1>>"{log_out}" 2>>"{log_err}"\n'
-
-
-def _schtasks(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["schtasks", *args], capture_output=True, text=True)
-
-
-def _register_task_powershell(task_name: str, script_path: str) -> subprocess.CompletedProcess:
-    """Register an ONLOGON scheduled task via PowerShell at RunLevel Limited.
-
-    Unlike `schtasks /Create /SC ONLOGON`, Register-ScheduledTask with
-    -RunLevel Limited does not require an elevated shell.
-    """
-    ps = (
-        f"$action  = New-ScheduledTaskAction -Execute '{script_path}';"
-        f"$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
-        f"$set     = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries;"
-        f"Register-ScheduledTask -TaskName '{task_name}' -Action $action"
-        f" -Trigger $trigger -Settings $set -RunLevel Limited -Force"
-    )
-    return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-        capture_output=True,
-        text=True,
-    )
-
-
-@main.command()
-@click.option(
-    "--transport",
-    type=click.Choice(["sse", "streamable-http"]),
-    default="streamable-http",
-    show_default=True,
-    help="Transport for the background server (stdio not supported as a service).",
-)
-@click.option("--host", default="127.0.0.1", show_default=True, help="Host to bind.")
-@click.option("--port", default=8000, show_default=True, type=int, help="Port to bind.")
-@click.option("--force", is_flag=True, help="Reinstall even if already installed.")
-def install(transport: str, host: str, port: int, force: bool) -> None:
-    """Install windows-mcp as a scheduled task that starts at login."""
-    query = _schtasks("/Query", "/TN", _TASK_NAME)
-    if query.returncode == 0 and not force:
-        click.echo(f"Scheduled task '{_TASK_NAME}' is already installed.")
-        click.echo("Use --force to reinstall.")
-        return
-
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-
-    exe = _resolve_program()
-    args = exe + ["serve", "--transport", transport, "--host", host, "--port", str(port)]
-    _START_SCRIPT_PATH.write_text(_build_start_script(args), encoding="utf-8")
-
-    # Remove any existing task first when forcing a reinstall.
-    _schtasks("/Delete", "/TN", _TASK_NAME, "/F")
-
-    result = _register_task_powershell(_TASK_NAME, str(_START_SCRIPT_PATH))
-    if result.returncode != 0:
-        raise click.ClickException(
-            f"Register-ScheduledTask failed:\n{result.stderr.strip() or result.stdout.strip()}"
-        )
-
-    run_result = _schtasks("/Run", "/TN", _TASK_NAME)
-    if run_result.returncode != 0:
-        raise click.ClickException(
-            f"schtasks /Run failed:\n{run_result.stderr.strip() or run_result.stdout.strip()}"
-        )
-
-    click.echo("Scheduled task installed — server is starting now.")
-    click.echo(f"  Task      : {_TASK_NAME}")
-    click.echo(f"  Transport : {transport}")
-    click.echo(f"  Address   : {host}:{port}")
-    click.echo(f"  Logs      : {CONFIG_DIR / 'server.log'}")
-    click.echo("\nThe server will restart automatically at every login.")
-    click.echo("Run `windows-mcp uninstall` to remove it.")
-
-
-@main.command()
-def uninstall() -> None:
-    """Remove the windows-mcp scheduled task and stop the background server."""
-    stop_result = _schtasks("/End", "/TN", _TASK_NAME)
-    if stop_result.returncode == 0:
-        click.echo("Stopped the running server.")
-
-    delete_result = _schtasks("/Delete", "/TN", _TASK_NAME, "/F")
-    if delete_result.returncode == 0:
-        click.echo(f"Removed scheduled task '{_TASK_NAME}'.")
-    else:
-        click.echo("No scheduled task found.")
-
-    if _START_SCRIPT_PATH.exists():
-        _START_SCRIPT_PATH.unlink()
-        click.echo(f"Removed {_START_SCRIPT_PATH}")
-
-    click.echo("windows-mcp will no longer start at login.")
-
-
-@main.command()
-@click.option(
-    "--transport",
-    type=click.Choice(["stdio", "sse", "streamable-http"]),
-    default="sse",
-    show_default=True,
-    help="Transport mode to configure. Saves the choice to config.toml.",
-)
-@click.option(
-    "--host",
-    default="0.0.0.0",
-    show_default=True,
-    help="Host to bind the server to.",
-)
-@click.option(
-    "--port",
-    default=8000,
-    show_default=True,
-    type=int,
-    help="Port to bind the server to.",
-)
-@click.option("--with-tls", is_flag=True, help="Generate a self-signed TLS certificate and key.")
-@click.option("--force", is_flag=True, help="Overwrite existing credentials without prompting.")
-def auth(transport: str, host: str, port: int, with_tls: bool, force: bool) -> None:
-    """Generate an auth key (and optionally TLS certs) and save to ~/.windows-mcp/config.toml."""
-    config_path = CONFIG_FILE
-
-    cfg = load_config(config_path) if config_path.exists() else WindowsMCPConfig()
-
-    if cfg.server.auth_key and not force:
-        click.echo(f"Auth key already set in {config_path}. Use --force to regenerate.")
-        return
-
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-
-    new_key = secrets.token_urlsafe(32)
-    cfg.server.auth_key = new_key
-    cfg.server.transport = transport
-    cfg.server.host = host
-    cfg.server.port = port
-    click.echo(f"Generated auth key: {new_key}")
-
-    if with_tls:
-        if transport == "stdio":
-            raise click.ClickException("TLS has no effect on stdio transport.")
-        cert_path = CONFIG_DIR / "cert.pem"
-        key_path = CONFIG_DIR / "key.pem"
-        _gen_tls(host, cert_path, key_path)
-        cfg.server.ssl_certfile = str(cert_path)
-        cfg.server.ssl_keyfile = str(key_path)
-
-    write_config(cfg, config_path)
-    click.echo(f"\nSaved to {config_path}")
-
-    if transport == "stdio":
-        _echo_section("Claude Desktop config (stdio)")
-        click.echo(
-            """\
-{
-  "mcpServers": {
-    "windows-mcp": {
-      "command": "uvx",
-      "args": ["windows-mcp", "serve"]
-    }
-  }
-}"""
-        )
-        return
-
-    scheme = "https" if with_tls else "http"
-    mcp_url = f"{scheme}://{host}:{port}/mcp/"
-    sse_url = f"{scheme}://{host}:{port}/sse"
-
-    _echo_section("Start the server")
-    click.echo("  windows-mcp serve")
-
-    if transport == "sse":
-        _echo_section("Claude Desktop config (SSE)")
-        click.echo(
-            f"""\
-{{
-  "mcpServers": {{
-    "windows-mcp": {{
-      "type": "sse",
-      "url": "{sse_url}",
-      "headers": {{ "Authorization": "Bearer {new_key}" }}
-    }}
-  }}
-}}"""
-        )
-    else:
-        _echo_section("Claude Desktop config (Streamable HTTP)")
-        click.echo(
-            f"""\
-{{
-  "mcpServers": {{
-    "windows-mcp": {{
-      "type": "http",
-      "url": "{mcp_url}",
-      "headers": {{ "Authorization": "Bearer {new_key}" }}
-    }}
-  }}
-}}"""
-        )
+# Pocketgeist PC : les commandes d'origine « install », « uninstall » et « auth » (tâche planifiée windows-mcp-server,
+# clé et certificats écrits dans config.toml) sont retirées le 01/12/2026 : l'installateur (outils/installateur.py)
+# crée sa propre tâche et lance seulement « serve ».
 
 
 if __name__ == "__main__":

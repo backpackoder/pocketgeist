@@ -23,10 +23,12 @@ import ctypes
 from ctypes import wintypes
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist import politique as _politique
 
-ACTIONS = {"Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit"}
-LECTURES = {"Snapshot", "Screenshot", "Scrape"}
-SORTIES = {"App", "Shortcut", "Wait", "WaitFor", "DisplayInventory"}  # permis même dans une appli interdite (Shortcut : seulement pour en sortir)
+# tirées de la table des outils (politique.py) : un outil nouveau y est classé, ou il est refusé (INCONNU)
+ACTIONS = _politique.ACTIONS_PROTEGEES  # gestes vérifiés ici (App a ses propres règles plus bas)
+LECTURES = _politique.LECTURES_DE_CONTENU  # lisent l'écran : refusées dans une appli interdite
+SORTIES = _politique.SORTIES  # permis même dans une appli interdite (Shortcut : seulement pour en sortir)
 # dans une appli interdite, les seuls raccourcis permis servent à en sortir (sinon on pouvait y taper : audit du 14/11/2026)
 TOUCHES_SORTIE = {"alt+tab", "alt+shift+tab", "win", "win+d", "win+m", "win+tab", "alt+f4", "ctrl+w", "esc", "escape",
                   "ctrl+alt+tab", "win+home"}
@@ -415,7 +417,8 @@ def texte_touche(touches: str) -> str:
 
 def verifier(nom: str, args: dict) -> None:
     """Lève Refus si l'outil tomberait sur une zone protégée."""
-    if nom not in ACTIONS | LECTURES | {"App"}:
+    _politique.categorie(nom)  # refus par défaut : un outil absent de la table n'est jamais « sans protection »
+    if nom not in ACTIONS | LECTURES | _politique.ACTIONS_A_PART:
         return
     programme, titre = premier_plan()
     # la personne a cliqué, tapé ou repris (▶) depuis le dernier outil de l'IA, et la fenêtre au premier plan a changé :

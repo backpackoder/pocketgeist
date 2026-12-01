@@ -1,6 +1,6 @@
 [project]
 name = "windows-mcp"
-version = "0.8.8+pocketgeist.148"
+version = "0.8.8+pocketgeist.149"
 description = "Pocketgeist Desktop: lets an AI drive a Windows PC, with the person's consent (based on Windows-MCP)."
 authors = [
     { name = "backpackoder" },
@@ -29,7 +29,6 @@ dependencies = [
     "markdownify>=1.1.0",
     "pillow>=11.2.1",
     "platformdirs>=4.3.8",
-    "posthog>=7.4.0",
     "psutil>=7.0.0",
     "anthropic>=0.80.0",
     "pygments>=2.20.0",
@@ -39,7 +38,6 @@ dependencies = [
     "requests>=2.33.0",
     "tabulate>=0.9.0",
     "thefuzz>=0.22.1",
-    "uuid7>=0.1.0",
 ]
 
 [project.optional-dependencies]

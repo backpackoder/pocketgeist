@@ -1,7 +1,8 @@
 ﻿# Pocketgeist Desktop : fabrique « Installer Pocketgeist Desktop.exe » (à lancer sur un PC Windows avec uv).
 #   powershell -ExecutionPolicy Bypass -File outils\construire-installateur.ps1 [-Sortie <dossier>]
-# Contenu de l'.exe : le paquet (.whl, fabriqué ici), l'icône (uv est téléchargé à l'installation) ; outils\installateur.py fait
-# le reste chez la personne (Python, programme, tâche de démarrage, menu Démarrer, désinstallation).
+# Contenu de l'.exe : le paquet (.whl, fabriqué ici), contraintes.txt (versions exactes des dépendances, tirées de uv.lock),
+# l'icône (uv est téléchargé à l'installation) ; outils\installateur.py fait le reste chez la personne (Python,
+# programme, tâche de démarrage, menu Démarrer, désinstallation).
 param([string]$Sortie = "$PSScriptRoot\..\dist-installateur")
 $ErrorActionPreference = "Continue"
 $Depot = Resolve-Path "$PSScriptRoot\.."
@@ -14,6 +15,13 @@ $Travail = Join-Path $env:TEMP "pocketgeist-installateur"
 Remove-Item -Recurse -Force $Travail -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path "$Travail\contenu", $Sortie | Out-Null
 & $Uv build --wheel --out-dir "$Travail\contenu" $Depot 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
+# Dépendances figées (relecture de sécurité, lot 2, 01/12/2026) : chez la personne, uv installe exactement les versions de
+# uv.lock, pas les dernières de PyPI. --locked : arrêt si uv.lock ne correspond plus à pyproject.toml (lancer « uv lock »).
+& $Uv export --project $Depot --locked --no-dev --format requirements-txt --no-emit-project --quiet `
+    -o "$Travail\contenu\contraintes.txt" 2>&1 | ForEach-Object { "$_" }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$Travail\contenu\contraintes.txt")) {
+    "ARRÊT : uv.lock n'est pas à jour (uv lock), contraintes.txt pas fabriqué"; exit 1
+}
 & $Uv run --python $Py --with pillow python -c @"
 import base64, io, re
 from PIL import Image

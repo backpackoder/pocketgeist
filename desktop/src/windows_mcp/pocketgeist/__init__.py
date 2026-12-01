@@ -59,12 +59,15 @@ def _trop_long(debut: float) -> bool:
 
 ATTENTE_OUTIL = 240.0  # un outil n'attend jamais plus de 4 min d'affilée (Claude Code coupe un outil muet 5 min) :
                        # il répond « PAUSE: … rappelle le même outil », et l'IA attend encore en le rappelant
+# tirés de la table des outils (politique.py), pour qu'aucun outil ne soit classé nulle part
+from windows_mcp.pocketgeist import politique as _politique  # noqa: E402
+
 # outils qui n'utilisent pas l'écran : avec eux, la personne garde son PC (pas de pause à ses gestes)
-SANS_ECRAN = {"Commande", "AToi", "Autoriser", "ControlStatus", "EndSession", "Notification", "Question"}
+SANS_ECRAN = _politique.SANS_ECRAN
 # Outils qui ne prennent ni la souris ni le clavier : lire l'écran, attendre, la page web par l'extension (dans un
 # onglet, même caché). Pendant qu'ils tournent, la personne garde son PC : ses clics ne mettent pas en pause (30/11/2026 :
 # « il pouvait fonctionner sans montrer Chrome, mais dès que je touchais ma souris il se mettait en pause »).
-SANS_SOURIS = SANS_ECRAN | {"Page", "Snapshot", "Screenshot", "Scrape", "DisplayInventory", "Wait", "WaitFor"}
+SANS_SOURIS = _politique.SANS_SOURIS
 EXPIRATION_DEMANDE = 60.0  # demande d'accord oubliée si l'IA ne revient pas dans la minute
 
 DEFAUTS = {

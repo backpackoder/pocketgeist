@@ -2,6 +2,7 @@ package com.backpackoder.pocketgeist.service
 
 import com.backpackoder.pocketgeist.api.ApiHandler
 import com.backpackoder.pocketgeist.api.ApiResponse
+import com.backpackoder.pocketgeist.pocketgeist.Politique
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -61,163 +62,216 @@ class ActionDispatcher(
         origin: Origin = Origin.WEBSOCKET_LOCAL,
         requestId: Any? = null,
     ): ApiResponse {
-        // Pocketgeist : journal de diagnostic (nom de l'action, durée, réussite ou erreur ; jamais l'écran ni le texte)
-        val nom = action.removePrefix("/action/").removePrefix("action.").removePrefix("/").substringBefore('?')
-        if (nom == "journal") return ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Journal.lire(params.optLong("depuis", 0L)))
+        // Pocketgeist : un seul nom par action (sans préfixe, sans paramètres, autres noms ramenés au principal), puis la
+        // table Politique : un nom inconnu est refusé avant tout le reste (refus par défaut, lot 2 de la relecture du 01/12/2026)
+        val nom = Politique.normaliser(action)
+        val regle = Politique.POLITIQUE[nom]
         val debut = android.os.SystemClock.elapsedRealtime()
-        val r = dispatchInterne(action, params, origin, requestId)
-        if (nom !in setOf("session/etat", "session/messages", "ping", "version", "session/annonce", "session/question_etat")) {
+        val r = if (regle == null) ApiResponse.Error(Politique.refusInconnue(nom))
+            else controler(nom, regle, params, origin) ?: executer(nom, params)
+        // journal de diagnostic : nom de l'action, durée, réussite ou erreur ; jamais l'écran ni le texte (le lire n'est pas noté)
+        if (nom !in setOf("journal", "session/etat", "session/messages", "ping", "version", "session/annonce", "session/question_etat")) {
             val erreur = (r as? ApiResponse.Error)?.message
-            com.backpackoder.pocketgeist.pocketgeist.Journal.note("action", "action" to nom, "origine" to origin.name,
+            com.backpackoder.pocketgeist.pocketgeist.Journal.note("action", "action" to nom.take(60), "origine" to origin.name,
                 "seance" to params.optString("_seance").take(6).ifBlank { null },
                 "ms" to (android.os.SystemClock.elapsedRealtime() - debut), "ok" to (erreur == null), "erreur" to erreur)
         }
         return r
     }
 
-    private fun dispatchInterne(
-        action: String,
-        params: JSONObject,
-        origin: Origin,
-        requestId: Any?,
-    ): ApiResponse {
-        // Pocketgeist : les actions sont refusées pendant que l'utilisateur a la main (ou après « Arrêter »),
-        // et chacune est notée pour le halo et pour reconnaître les gestes de l'utilisateur.
-        val nomAction = action.removePrefix("/action/").removePrefix("action.").removePrefix("/")
-        if (origin != Origin.HTTP && !com.backpackoder.pocketgeist.pocketgeist.Pilotage.demandeTechnique(nomAction)) {
+    /**
+     * La porte unique : les règles de la catégorie de l'action (Politique), pour toutes les liaisons. null = l'action peut
+     * s'exécuter ; sinon le refus à renvoyer à l'IA. Le serveur local HTTP passe aussi par ici (plus de contrôles à part).
+     */
+    private fun controler(nom: String, regle: Politique.Regle, params: JSONObject, origin: Origin): ApiResponse.Error? {
+        val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
+        val categorie = regle.categorie
+        val http = origin == Origin.HTTP
+        // par où l'action arrive : install jamais par HTTP, la liaison locale et les formes GET seulement par HTTP
+        if (!Politique.liaisonPermise(regle, http)) return ApiResponse.Error(when (nom) {
+            "install" -> "Install is only supported over WebSocket"
+            "reglages/websocket" -> REGLAGES_POCKETGEIST
+            else -> Politique.refusInconnue(nom)
+        })
+        // toujours fermées, sans même demander l'accord
+        if (Politique.toujoursRefusee(categorie)) return ApiResponse.Error(when {
+            nom.startsWith("files/") -> FICHIERS_FERMES
+            nom.startsWith("reglages/") -> REGLAGES_POCKETGEIST
+            else -> "PROTEGE: « $nom » passe seulement par le connecteur, pas par cette liaison."
+        })
+        val service = PocketgeistAccessibilityService.getInstance()
+        // l'accord de la séance (réglage « Avant que l'IA commence ») ; une IA à la fois
+        if (!Politique.sansAccord(categorie)) {
+            val seance = if (http) pilote.sessionRequete.get().orEmpty() else params.optString("_seance")
             // sans annonce de l'IA, la bulle dit quand même ce qu'elle veut faire (comme sur le PC)
-            (descriptionAuto(nomAction, params) ?: PocketgeistAccessibilityService.getInstance()?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde))?.let { com.backpackoder.pocketgeist.pocketgeist.Pilotage.raisonParDefaut(it) }
-            PocketgeistAccessibilityService.getInstance()?.let { s -> com.backpackoder.pocketgeist.pocketgeist.Pilotage.accord(s, params.optString("_seance"))?.let { return ApiResponse.Error(it) } }
+            if (http) {
+                if (seance.isBlank()) com.backpackoder.pocketgeist.pocketgeist.Journal.note("appel_sans_session", "chemin" to nom.take(60))
+                service?.let { pilote.raisonParDefaut(it.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde)) }
+            } else {
+                (descriptionAuto(nom, params) ?: service?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde))?.let { pilote.raisonParDefaut(it) }
+            }
+            service?.let { s -> pilote.accord(s, seance)?.let { return ApiResponse.Error(it) } }
+            if (http) pilote.signalerDemande()
         }
-        if (nomAction in ACTIONS_QUI_AGISSENT) {
-            com.backpackoder.pocketgeist.pocketgeist.Pilotage.refusVerrou()?.let { return ApiResponse.Error(it) } // téléphone verrouillé : rien à faire à l'écran
-            com.backpackoder.pocketgeist.pocketgeist.Pilotage.redemanderEcran()?.let { return ApiResponse.Error(it) } // je m'en sers : elle me redemande la main
-            if (com.backpackoder.pocketgeist.pocketgeist.Pilotage.relire && !com.backpackoder.pocketgeist.pocketgeist.Pilotage.enPause() &&
-                nomAction in GESTES_A_L_ECRAN) // seulement les gestes sur l'écran (pas une installation ni un fichier)
-                return ApiResponse.Error("RELIS: la séance reprend après une pause pendant laquelle la personne a pu tout changer. Relis l'écran (telephone_ecran) et repars de ce que tu vois, pas de ton étape d'avant.")
-            if (com.backpackoder.pocketgeist.pocketgeist.Pilotage.enPause()) {
-                com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerDemande() // halo et bulle restent visibles pendant l'attente
-                return ApiResponse.Error(
-                    when (com.backpackoder.pocketgeist.pocketgeist.Pilotage.raisonPause) {
-                        "utilisateur" -> "PAUSE: l'utilisateur a repris la main ; attends qu'il appuie sur Reprendre"
-                        "manuelle" -> "PAUSE: l'utilisateur a mis le pilotage en pause ; attends qu'il reprenne"
-                        "a_toi" -> "PAUSE: l'utilisateur fait le geste que tu lui as demandé ; attends qu'il appuie sur ▶"
-                        "ecran" -> "PAUSE: la personne se sert de son écran ; la bulle lui redemande la main : attends son ▶"
-                        else -> "PAUSE: le pilotage a été arrêté par l'utilisateur"
-                    }
-                )
+        // un droit de Protections propre à l'action (presse-papiers, forcer l'arrêt d'applis)
+        if (regle.droit != null && service != null && !pilote.droitAccorde(service, regle.droit))
+            return ApiResponse.Error(if (regle.droit == Politique.DROIT_ARRET_APPLIS) ARRET_APPLIS else PRESSE_PAPIERS)
+        return when {
+            Politique.agit(categorie) -> controlerGeste(nom, categorie, params, service)
+            Politique.lit(categorie) -> {
+                pilote.signalerDemande()
+                // l'IA lit l'écran : à partir de là, mes touchers comptent (pas pour l'état du téléphone seul)
+                if (categorie == Politique.Categorie.LECTURE) pilote.signalerEcranLu()
+                // verrouillé, écran de Pocketgeist, volet du système, appli interdite : une seule règle pour toutes les liaisons
+                pilote.refusLecture(service)?.let { return ApiResponse.Error(it) }
+                if (nom == "screenshot") pilote.masquerPourCapture()
+                null
             }
-            val service = PocketgeistAccessibilityService.getInstance()
-            val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
-            // quitter l'écran reste possible : retour, accueil, récentes, fermer le volet (15), ouvrir une autre appli
-            val navigation = nomAction == "intent" || nomAction == "app" ||
-                (nomAction == "global" && params.optInt("action", 0) in setOf(1, 2, 3, 15))
-            // les applis que l'action toucherait (fenêtre active, sous les doigts en écran partagé, élément ou champ visé)
-            val vises = if (service != null && !navigation) pilote.paquetsVises(service, nomAction, params, pointsDuGeste(nomAction, params)) else emptySet()
-            // les écrans de Pocketgeist ne se pilotent jamais par l'IA, même avec « réglages » accordé (relecture du 01/12/2026)
-            if (service != null && !navigation && (pilote.ecranPocketgeistDevant(service) || service.packageName in vises))
-                return ApiResponse.Error("APPLI_PROTEGEE: c'est un écran de Pocketgeist (réglages, code, accord, question) : l'IA n'y agit jamais, quels que soient les droits accordés. " +
-                    "Quitte-le (retour, accueil). Pour un droit, utilise telephone_autoriser ou l'action autoriser ; pour le reste, demande à la personne (telephone_a_toi ou action a_toi).")
-            if (service != null && nomAction == "app" && params.optString("package").ifBlank { params.optString("packageName") } == service.packageName)
-                return ApiResponse.Error("APPLI_PROTEGEE: l'IA n'ouvre pas Pocketgeist. Pour un droit, utilise telephone_autoriser ou l'action autoriser ; sinon demande à la personne (a_toi).")
-            // l'IA n'ouvre jamais les écrans de Pocketgeist par une intention (pocketgeist://code montre le code d'appairage) :
-            // on regarde l'adresse lue et l'activité qui s'ouvrirait, pas le texte de la demande (« \/ » dans le JSON)
-            if (service != null && nomAction == "intent" && pilote.intentionVersPocketgeist(service, params))
-                return ApiResponse.Error("APPLI_PROTEGEE: les écrans de Pocketgeist (code, réglages) ne s'ouvrent pas par l'IA. Demande à la personne si c'est nécessaire.")
-            if (!navigation && service != null && !pilote.reglagesAutorises(service) &&
-                (pilote.ecranDeReglagesProtege(service) || vises.any { pilote.paquetDeReglages(it) })) {
-                return ApiResponse.Error(
-                    "REGLAGES: l'utilisateur n'a pas autorisé l'IA à modifier les réglages du téléphone (ni le volet des notifications, les réglages rapides, le menu marche/arrêt) " +
-                        "(Pocketgeist → Réglages → Protections). Demande-lui de le faire (a_toi), ou propose de l'activer (telephone_autoriser ou action autoriser, reglage=reglages_ia)."
-                )
+            categorie == Politique.Categorie.FICHIERS -> {
+                pilote.signalerDemande()
+                val c = service ?: return ApiResponse.Error("Accessibility service not available")
+                val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
+                val ancienne = nom.startsWith("files/")
+                if (!ancienne) pilote.signalerSansEcran() // un outil sans écran : l'écran m'est rendu
+                val cle = if (nom == "fichiers/lister" || nom == "files/list") F.LISTER else F.COPIER
+                if (!F.permis(c, cle)) return ApiResponse.Error(if (ancienne) "FICHIERS_PROTEGES: réglage $cle désactivé." else
+                    "FICHIERS_PROTEGES: l'utilisateur n'a pas autorisé l'IA à ${if (cle == F.LISTER) "lister les fichiers du téléphone" else "copier des fichiers du téléphone"} " +
+                        "(Pocketgeist → Réglages → Protections). Propose de l'activer (telephone_autoriser ou action autoriser, reglage=$cle).")
+                null
             }
-            // Protections : applis interdites à l'IA (on peut seulement en sortir, pas les ouvrir)
-            val interdite = if (service != null && !navigation) (listOfNotNull(service.rootInActiveWindow?.packageName?.toString()) + vises)
-                .firstOrNull { pilote.paquetInterdit(service, it) } else null
-            if (service != null && interdite != null) {
-                return ApiResponse.Error("APPLI_PROTEGEE: l'utilisateur ne veut pas que tu agisses dans cette appli ($interdite). Si tu en as vraiment besoin, propose de l'autoriser (telephone_autoriser ou action autoriser, reglage=appli:$interdite). " +
-                    "Tu peux seulement en sortir (retour, accueil) ; demande-lui de faire lui-même ce qu'il y a à y faire.")
+            // la liaison locale (installation d'applis) : seulement avec « Laisser l'IA modifier les réglages »
+            categorie == Politique.Categorie.REGLAGE_POCKETGEIST -> {
+                val c = service ?: return ApiResponse.Error("Accessibility service not available")
+                if (!pilote.reglagesAutorises(c)) ApiResponse.Error("REGLAGES: l'utilisateur n'a pas autorisé l'IA à modifier les réglages du téléphone " +
+                    "(Pocketgeist → Réglages → Protections) ; explique-lui comment l'activer s'il le souhaite.") else null
             }
-            val cible = params.optString("package").ifBlank { params.optString("packageName") }
-            // une adresse ou une action sans nom d'appli ouvre quand même une appli : on regarde laquelle (audit)
-            val cibleReelle = cible.ifBlank { if (service != null && nomAction in setOf("intent"))
-                pilote.appliDeLIntention(service, params) ?: "" else "" }
-            if (service != null && nomAction in setOf("app", "intent") && cibleReelle.isNotBlank() &&
-                pilote.paquetInterdit(service, cibleReelle)) {
-                return ApiResponse.Error("APPLI_PROTEGEE: l'utilisateur ne veut pas que tu ouvres cette appli ($cibleReelle). Si tu en as vraiment besoin, propose de l'autoriser (telephone_autoriser ou action autoriser, reglage=appli:$cibleReelle).")
-            }
-            // Protections : installer des applis (l'installateur d'Android, ou l'action install qui télécharge un APK)
-            if (service != null && !pilote.installAutorise(service) && (nomAction == "install" ||
-                    (!navigation && (pilote.ecranInstallation(service) || vises.any { pilote.paquetDInstallation(it) })))) {
-                return ApiResponse.Error("PROTEGE: l'utilisateur n'a pas autorisé l'IA à installer ou désinstaller des applis. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=install_ia). " +
-                    "Demande-lui de le faire lui-même (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist ; ex. « appuie sur Installer »).")
-            }
-            // le champ visé par set_text n'a pas forcément le focus : on regarde aussi celui-là (audit du 05/11/2026)
-            val champVise = if (service != null && nomAction == "set_text" && (params.optString("text").isNotBlank() || params.optString("id").isNotBlank()))
-                com.backpackoder.pocketgeist.pocketgeist.ActionsDirectes.trouver(service, params.optString("text").ifBlank { null }, params.optString("id").ifBlank { null })?.isPassword == true else false
-            if (service != null && nomAction in setOf("keyboard/input", "input", "keyboard/key", "key", "set_text", "clipboard/set") &&
-                !com.backpackoder.pocketgeist.pocketgeist.Pilotage.motsDePasseAutorises(service) &&
-                (champVise || com.backpackoder.pocketgeist.pocketgeist.Pilotage.champMotDePasse(service))) {
-                return ApiResponse.Error("PROTEGE: c'est un champ de mot de passe et l'utilisateur n'a pas autorisé l'IA à en taper. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=mdp_ia). " +
-                    "Demande-lui de le taper lui-même (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist).")
-            }
-            if (service != null && nomAction in setOf("tap", "click", "keyboard/key", "key", "swipe", "gesture") &&
-                !com.backpackoder.pocketgeist.pocketgeist.Pilotage.connexionAutorisee(service)) {
-                // un glissement sur place (appui long) ou un geste à un seul point est un appui (évaluation du 14/11/2026)
-                var actionVue: String? = nomAction
-                var paramsVus = params
-                if (nomAction == "swipe" || nomAction == "gesture") {
-                    val pts = pointsDuGeste(nomAction, params)
-                    val p0 = pts.firstOrNull()
-                    if (p0 != null && pts.all { kotlin.math.abs(it.first - p0.first) < 24 && kotlin.math.abs(it.second - p0.second) < 24 }) {
-                        actionVue = "tap"; paramsVus = JSONObject().put("x", p0.first).put("y", p0.second)
-                    } else actionVue = null
-                }
-                actionVue?.let { com.backpackoder.pocketgeist.pocketgeist.Pilotage.gesteDeConnexion(service, it, paramsVus) }?.let { bouton ->
-                    return ApiResponse.Error("PROTEGE: CONNEXION : c'est une page de connexion et l'utilisateur n'a pas autorisé l'IA à se connecter à ses comptes. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=connexion_ia). " +
-                        "Demande-lui d'appuyer lui-même sur « $bouton » (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist), avec element=« $bouton ».")
-                }
-            }
-            if (service != null && nomAction in setOf("tap", "click", "swipe", "gesture", "keyboard/key", "key", "global", "keyboard/input", "input") &&
-                !pilote.droitAccorde(service, "envoi_ia")) {
-                val bouton = when (nomAction) {
-                    "tap", "click" -> pilote.gesteSensible(service, nomAction, params)
-                    // un glissement qui commence et finit sur le bouton (ou un appui long dessus) l'actionne aussi
-                    "swipe", "gesture" -> pilote.traitsSensibles(service, traitsDuGeste(nomAction, params))
-                    // Entrée, OK du pavé, Espace : sur un bouton, ou dans un champ qui enverrait le message ou le formulaire
-                    "keyboard/key", "key" -> params.optInt("key_code", 0).takeIf { it in pilote.TOUCHES_VALIDER }?.let { pilote.toucheSensible(service, it) }
-                    // OK du pavé directionnel (action globale 20, Android 13 et plus)
-                    "global" -> if (params.optInt("action", 0) == 20) pilote.toucheSensible(service, 23) else null
-                    // un texte tapé qui contient un retour à la ligne peut valider le champ (navigateurs) comme Entrée
-                    else -> params.optString("base64_text").let { decodeUtf8Base64(it) ?: "" }
-                        .takeIf { it.contains('\n') || it.contains('\r') }?.let { pilote.toucheSensible(service, 66) }
-                }
-                bouton?.let { bouton ->
-                    com.backpackoder.pocketgeist.pocketgeist.Journal.note("protege", "quoi" to "envoi")
-                    return ApiResponse.Error("PROTEGE: ENVOI : « $bouton » envoie, paie, supprime ou publie quelque chose (bouton, ou touche Entrée qui le validerait), et l'utilisateur n'a pas autorisé l'IA à le faire seule (protection contre les consignes cachées dans les pages et les messages). " +
-                        "Si c'est bien ce qu'il t'a demandé, propose de l'activer pour cette séance (telephone_autoriser ou action autoriser, reglage=envoi_ia, raison = ce que tu vas envoyer ou payer, et à qui), " +
-                        "ou demande-lui d'appuyer lui-même sur « $bouton » (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist), avec element=« $bouton ». N'essaie pas un autre chemin pour le même envoi.")
-                }
-            }
-            // un geste de l'IA sur la bulle : elle devient traversable 1,5 s au plus, puis reste touchable 3 s (■ et ⏸ marchent toujours)
-            if (!pilote.masquerSiSous(pointsDuGeste(nomAction, params)))
-                return ApiResponse.Error("BULLE: ton geste tombe sur la bulle de Pocketgeist, qui doit rester touchable pour la personne. Attends 3 secondes, ou vise un autre endroit (ou un élément par son texte : action click).")
-            com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerActionIA()
-            descriptionAuto(nomAction, params)?.let { com.backpackoder.pocketgeist.pocketgeist.Pilotage.annoncerAuto(it) }
-        } else {
-            if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.demandeTechnique(nomAction)) com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerDemande()
-            if (nomAction == "screenshot") com.backpackoder.pocketgeist.pocketgeist.Pilotage.masquerPourCapture()
-            if (nomAction == "screenshot" || nomAction.startsWith("state") || nomAction.startsWith("a11y")) com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerEcranLu()
-            // lire l'écran : la même règle que le serveur local (verrouillé, écran de Pocketgeist, volet du système, appli interdite)
-            if (nomAction == "screenshot" || nomAction.startsWith("state") || nomAction.startsWith("a11y"))
-                com.backpackoder.pocketgeist.pocketgeist.Pilotage.refusLecture(PocketgeistAccessibilityService.getInstance())?.let { return ApiResponse.Error(it) }
+            categorie == Politique.Categorie.ACCORD -> { pilote.signalerDemande(); null }
+            categorie == Politique.Categorie.TECHNIQUE -> null
+            // une catégorie sans règle ici : refusée (refus par défaut)
+            else -> ApiResponse.Error(Politique.refusInconnue(nom))
         }
+    }
 
-        // Normalize action name (handle both "action.tap" and "/action/tap" styles)
-        return when (
-            val method =
-                action.removePrefix("/action/").removePrefix("action.").removePrefix("/")
-        ) {
+    /** Les protections de tout ce qui agit sur le téléphone (gestes, applis, intentions, presse-papiers, installation). */
+    private fun controlerGeste(nomAction: String, categorie: Politique.Categorie, params: JSONObject, service: PocketgeistAccessibilityService?): ApiResponse.Error? {
+        val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
+        pilote.refusVerrou()?.let { return ApiResponse.Error(it) } // téléphone verrouillé : rien à faire à l'écran
+        pilote.redemanderEcran()?.let { return ApiResponse.Error(it) } // je m'en sers : elle me redemande la main
+        if (pilote.relire && !pilote.enPause() &&
+            Politique.relireApresPause(categorie)) // seulement les gestes sur l'écran (pas une installation ni un fichier)
+            return ApiResponse.Error("RELIS: la séance reprend après une pause pendant laquelle la personne a pu tout changer. Relis l'écran (telephone_ecran) et repars de ce que tu vois, pas de ton étape d'avant.")
+        if (pilote.enPause()) {
+            pilote.signalerDemande() // halo et bulle restent visibles pendant l'attente
+            return ApiResponse.Error(
+                when (pilote.raisonPause) {
+                    "utilisateur" -> "PAUSE: l'utilisateur a repris la main ; attends qu'il appuie sur Reprendre"
+                    "manuelle" -> "PAUSE: l'utilisateur a mis le pilotage en pause ; attends qu'il reprenne"
+                    "a_toi" -> "PAUSE: l'utilisateur fait le geste que tu lui as demandé ; attends qu'il appuie sur ▶"
+                    "ecran" -> "PAUSE: la personne se sert de son écran ; la bulle lui redemande la main : attends son ▶"
+                    else -> "PAUSE: le pilotage a été arrêté par l'utilisateur"
+                }
+            )
+        }
+        // quitter l'écran reste possible : retour, accueil, récentes, fermer le volet (15), ouvrir une autre appli
+        val navigation = nomAction == "intent" || nomAction == "app" ||
+            (nomAction == "global" && params.optInt("action", 0) in setOf(1, 2, 3, 15))
+        // les applis que l'action toucherait (fenêtre active, sous les doigts en écran partagé, élément ou champ visé)
+        val vises = if (service != null && !navigation) pilote.paquetsVises(service, nomAction, params, pointsDuGeste(nomAction, params)) else emptySet()
+        // les écrans de Pocketgeist ne se pilotent jamais par l'IA, même avec « réglages » accordé (relecture du 01/12/2026)
+        if (service != null && !navigation && (pilote.ecranPocketgeistDevant(service) || service.packageName in vises))
+            return ApiResponse.Error("APPLI_PROTEGEE: c'est un écran de Pocketgeist (réglages, code, accord, question) : l'IA n'y agit jamais, quels que soient les droits accordés. " +
+                "Quitte-le (retour, accueil). Pour un droit, utilise telephone_autoriser ou l'action autoriser ; pour le reste, demande à la personne (telephone_a_toi ou action a_toi).")
+        if (service != null && nomAction == "app" && params.optString("package").ifBlank { params.optString("packageName") } == service.packageName)
+            return ApiResponse.Error("APPLI_PROTEGEE: l'IA n'ouvre pas Pocketgeist. Pour un droit, utilise telephone_autoriser ou l'action autoriser ; sinon demande à la personne (a_toi).")
+        // l'IA n'ouvre jamais les écrans de Pocketgeist par une intention (pocketgeist://code montre le code d'appairage) :
+        // on regarde l'adresse lue et l'activité qui s'ouvrirait, pas le texte de la demande (« \/ » dans le JSON)
+        if (service != null && nomAction == "intent" && pilote.intentionVersPocketgeist(service, params))
+            return ApiResponse.Error("APPLI_PROTEGEE: les écrans de Pocketgeist (code, réglages) ne s'ouvrent pas par l'IA. Demande à la personne si c'est nécessaire.")
+        if (!navigation && service != null && !pilote.reglagesAutorises(service) &&
+            (pilote.ecranDeReglagesProtege(service) || vises.any { pilote.paquetDeReglages(it) })) {
+            return ApiResponse.Error(
+                "REGLAGES: l'utilisateur n'a pas autorisé l'IA à modifier les réglages du téléphone (ni le volet des notifications, les réglages rapides, le menu marche/arrêt) " +
+                    "(Pocketgeist → Réglages → Protections). Demande-lui de le faire (a_toi), ou propose de l'activer (telephone_autoriser ou action autoriser, reglage=reglages_ia)."
+            )
+        }
+        // Protections : applis interdites à l'IA (on peut seulement en sortir, pas les ouvrir)
+        val interdite = if (service != null && !navigation) (listOfNotNull(service.rootInActiveWindow?.packageName?.toString()) + vises)
+            .firstOrNull { pilote.paquetInterdit(service, it) } else null
+        if (service != null && interdite != null) {
+            return ApiResponse.Error("APPLI_PROTEGEE: l'utilisateur ne veut pas que tu agisses dans cette appli ($interdite). Si tu en as vraiment besoin, propose de l'autoriser (telephone_autoriser ou action autoriser, reglage=appli:$interdite). " +
+                "Tu peux seulement en sortir (retour, accueil) ; demande-lui de faire lui-même ce qu'il y a à y faire.")
+        }
+        val cible = params.optString("package").ifBlank { params.optString("packageName") }
+        // une adresse ou une action sans nom d'appli ouvre quand même une appli : on regarde laquelle (audit)
+        val cibleReelle = cible.ifBlank { if (service != null && nomAction == "intent")
+            pilote.appliDeLIntention(service, params) ?: "" else "" }
+        if (service != null && nomAction in setOf("app", "intent") && cibleReelle.isNotBlank() &&
+            pilote.paquetInterdit(service, cibleReelle)) {
+            return ApiResponse.Error("APPLI_PROTEGEE: l'utilisateur ne veut pas que tu ouvres cette appli ($cibleReelle). Si tu en as vraiment besoin, propose de l'autoriser (telephone_autoriser ou action autoriser, reglage=appli:$cibleReelle).")
+        }
+        // Protections : installer des applis (l'installateur d'Android, ou l'action install qui télécharge un APK)
+        if (service != null && !pilote.installAutorise(service) && (categorie == Politique.Categorie.INSTALLATION ||
+                (!navigation && (pilote.ecranInstallation(service) || vises.any { pilote.paquetDInstallation(it) })))) {
+            return ApiResponse.Error("PROTEGE: l'utilisateur n'a pas autorisé l'IA à installer ou désinstaller des applis. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=install_ia). " +
+                "Demande-lui de le faire lui-même (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist ; ex. « appuie sur Installer »).")
+        }
+        // le champ visé par set_text n'a pas forcément le focus : on regarde aussi celui-là (audit du 05/11/2026)
+        val champVise = if (service != null && nomAction == "set_text" && (params.optString("text").isNotBlank() || params.optString("id").isNotBlank()))
+            com.backpackoder.pocketgeist.pocketgeist.ActionsDirectes.trouver(service, params.optString("text").ifBlank { null }, params.optString("id").ifBlank { null })?.isPassword == true else false
+        if (service != null && nomAction in Politique.SAISIES && !pilote.motsDePasseAutorises(service) &&
+            (champVise || pilote.champMotDePasse(service))) {
+            return ApiResponse.Error("PROTEGE: c'est un champ de mot de passe et l'utilisateur n'a pas autorisé l'IA à en taper. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=mdp_ia). " +
+                "Demande-lui de le taper lui-même (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist).")
+        }
+        if (service != null && nomAction in Politique.GESTES_CONNEXION && !pilote.connexionAutorisee(service)) {
+            // un glissement sur place (appui long) ou un geste à un seul point est un appui (évaluation du 14/11/2026)
+            var actionVue: String? = nomAction
+            var paramsVus = params
+            if (nomAction == "swipe" || nomAction == "gesture") {
+                val pts = pointsDuGeste(nomAction, params)
+                val p0 = pts.firstOrNull()
+                if (p0 != null && pts.all { kotlin.math.abs(it.first - p0.first) < 24 && kotlin.math.abs(it.second - p0.second) < 24 }) {
+                    actionVue = "tap"; paramsVus = JSONObject().put("x", p0.first).put("y", p0.second)
+                } else actionVue = null
+            }
+            actionVue?.let { pilote.gesteDeConnexion(service, it, paramsVus) }?.let { bouton ->
+                return ApiResponse.Error("PROTEGE: CONNEXION : c'est une page de connexion et l'utilisateur n'a pas autorisé l'IA à se connecter à ses comptes. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=connexion_ia). " +
+                    "Demande-lui d'appuyer lui-même sur « $bouton » (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist), avec element=« $bouton ».")
+            }
+        }
+        if (service != null && nomAction in Politique.GESTES_ENVOI && !pilote.droitAccorde(service, "envoi_ia")) {
+            val bouton = when (nomAction) {
+                "tap", "click" -> pilote.gesteSensible(service, nomAction, params)
+                // un glissement qui commence et finit sur le bouton (ou un appui long dessus) l'actionne aussi
+                "swipe", "gesture" -> pilote.traitsSensibles(service, traitsDuGeste(nomAction, params))
+                // Entrée, OK du pavé, Espace : sur un bouton, ou dans un champ qui enverrait le message ou le formulaire
+                "keyboard/key" -> params.optInt("key_code", 0).takeIf { it in pilote.TOUCHES_VALIDER }?.let { pilote.toucheSensible(service, it) }
+                // OK du pavé directionnel (action globale 20, Android 13 et plus)
+                "global" -> if (params.optInt("action", 0) == 20) pilote.toucheSensible(service, 23) else null
+                // un texte tapé qui contient un retour à la ligne peut valider le champ (navigateurs) comme Entrée
+                else -> params.optString("base64_text").let { decodeUtf8Base64(it) ?: "" }
+                    .takeIf { it.contains('\n') || it.contains('\r') }?.let { pilote.toucheSensible(service, 66) }
+            }
+            bouton?.let { bouton ->
+                com.backpackoder.pocketgeist.pocketgeist.Journal.note("protege", "quoi" to "envoi")
+                return ApiResponse.Error("PROTEGE: ENVOI : « $bouton » envoie, paie, supprime ou publie quelque chose (bouton, ou touche Entrée qui le validerait), et l'utilisateur n'a pas autorisé l'IA à le faire seule (protection contre les consignes cachées dans les pages et les messages). " +
+                    "Si c'est bien ce qu'il t'a demandé, propose de l'activer pour cette séance (telephone_autoriser ou action autoriser, reglage=envoi_ia, raison = ce que tu vas envoyer ou payer, et à qui), " +
+                    "ou demande-lui d'appuyer lui-même sur « $bouton » (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist), avec element=« $bouton ». N'essaie pas un autre chemin pour le même envoi.")
+            }
+        }
+        // un geste de l'IA sur la bulle : elle devient traversable 1,5 s au plus, puis reste touchable 3 s (■ et ⏸ marchent toujours)
+        if (!pilote.masquerSiSous(pointsDuGeste(nomAction, params)))
+            return ApiResponse.Error("BULLE: ton geste tombe sur la bulle de Pocketgeist, qui doit rester touchable pour la personne. Attends 3 secondes, ou vise un autre endroit (ou un élément par son texte : action click).")
+        pilote.signalerActionIA()
+        descriptionAuto(nomAction, params)?.let { pilote.annoncerAuto(it) }
+        return null
+    }
+
+    /** L'exécution, une fois la porte passée (controler) : un nom principal de la table Politique par branche. */
+    private fun executer(method: String, params: JSONObject): ApiResponse {
+        // POLITIQUE:DEBUT (PolitiqueTest vérifie que chaque nom de branche a sa catégorie dans Politique)
+        return when (method) {
+            "journal" -> ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Journal.lire(params.optLong("depuis", 0L)))
             // Pocketgeist : actions directes (sans geste ni coordonnées) et raccourcis Android
             // Pocketgeist : début et fin d'une séance de pilotage (halo continu, notification, animation de fin)
             "session/start" -> {
@@ -236,18 +290,12 @@ class ActionDispatcher(
                 com.backpackoder.pocketgeist.pocketgeist.Pilotage.notifierCodeConnecteur(c, code)
                 ApiResponse.Success("Code shown")
             }
-            // Pocketgeist : ses propres réglages (liaison locale, connecteur, appareil distant : adresse et jeton) ne se changent
-            // jamais par l'IA, même avec « réglages » accordé : sinon elle pouvait relier le téléphone à son propre serveur (01/12/2026)
-            "reglages/connecteur", "reglages/distant" -> ApiResponse.Error(REGLAGES_POCKETGEIST)
-            // la liaison locale (installation d'applis) : seulement un appareil autorisé du réseau local (liaison HTTP, jeton
-            // de l'appareil), jamais par le connecteur du cloud, et seulement avec « Laisser l'IA modifier les réglages »
+            // Pocketgeist : ses propres réglages (connecteur, appareil distant : adresse et jeton) ne se changent jamais par l'IA
+            // (catégorie REFUSE de Politique). La liaison locale (installation d'applis) : seulement un appareil autorisé du réseau
+            // local (liaison HTTP, jeton de l'appareil), jamais par le connecteur du cloud, et seulement avec « Laisser l'IA
+            // modifier les réglages » : vérifié par la porte (catégorie REGLAGE_POCKETGEIST)
             "reglages/websocket" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
-                if (origin != Origin.HTTP) return ApiResponse.Error(REGLAGES_POCKETGEIST)
-                if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesAutorises(c)) {
-                    return ApiResponse.Error("REGLAGES: l'utilisateur n'a pas autorisé l'IA à modifier les réglages du téléphone " +
-                        "(Pocketgeist → Réglages → Protections) ; explique-lui comment l'activer s'il le souhaite.")
-                }
                 val actif = params.optBoolean("enabled", params.optString("enabled") == "true")
                 com.backpackoder.pocketgeist.config.ConfigManager.getInstance(c).setWebSocketEnabledWithNotification(actif)
                 ApiResponse.Success(if (actif) "enabled" else "disabled")
@@ -413,11 +461,8 @@ class ActionDispatcher(
                 apiHandler.startApp(pkg, finalActivity)
             }
 
+            // le droit « forcer l'arrêt d'applis » est vérifié par la porte (Politique : droit de app/stop)
             "app/stop" -> {
-                PocketgeistAccessibilityService.getInstance()?.let { c ->
-                    if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.droitAccorde(c, "arret_applis_ia")) return ApiResponse.Error(
-                        "PROTEGE: l'utilisateur n'a pas autorisé l'IA à forcer l'arrêt d'applis. Propose-le (telephone_autoriser ou action autoriser, reglage=arret_applis_ia), ou fais autrement (retour, accueil).")
-                }
                 val pkg = params.optString("package", "").ifEmpty {
                     params.optString("packageName", "")
                 }
@@ -427,31 +472,28 @@ class ActionDispatcher(
                 apiHandler.stopApp(pkg)
             }
 
-            "keyboard/input", "input" -> {
+            "keyboard/input" -> {
                 val text = params.optString("base64_text", "")
                 val clear = params.optBoolean("clear", true)
                 apiHandler.keyboardInput(text, clear)
             }
 
-            "keyboard/clear", "clear" -> {
+            "keyboard/clear" -> {
                 apiHandler.keyboardClear()
             }
 
-            "keyboard/key", "key" -> {
+            "keyboard/key" -> {
                 val keyCode = params.optInt("key_code", 0)
                 apiHandler.keyboardKey(keyCode)
             }
 
+            // le droit « presse-papiers » est vérifié par la porte (Politique : droit de clipboard/get et clipboard/set)
             "clipboard/get" -> {
-                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
-                if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.droitAccorde(c, "presse_papiers_ia")) return ApiResponse.Error(PRESSE_PAPIERS)
+                PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 apiHandler.getClipboard()
             }
 
             "clipboard/set" -> {
-                PocketgeistAccessibilityService.getInstance()?.let { c ->
-                    if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.droitAccorde(c, "presse_papiers_ia")) return ApiResponse.Error(PRESSE_PAPIERS)
-                }
                 val text = when {
                     params.has("text") -> params.optString("text")
                     params.has("text_base64") -> decodeUtf8Base64(params.optString("text_base64"))
@@ -461,7 +503,7 @@ class ActionDispatcher(
                 apiHandler.setClipboard(text)
             }
 
-            "overlay_offset", "overlay/offset" -> {
+            "overlay/offset" -> {
                 val offset = params.optInt("offset", 0)
                 apiHandler.setOverlayOffset(offset)
             }
@@ -471,13 +513,8 @@ class ActionDispatcher(
                 apiHandler.setOverlayVisible(visible)
             }
 
-            "overlay/visible", "overlay/is-visible" -> {
+            "overlay/visible" -> {
                 apiHandler.isOverlayVisible()
-            }
-
-            "socket_port" -> {
-                val port = params.optInt("port", 0)
-                apiHandler.setSocketPort(port)
             }
 
             "screenshot" -> {
@@ -500,6 +537,14 @@ class ActionDispatcher(
                 apiHandler.getStateFull(filter)
             }
 
+            // les formes GET du serveur local (seulement par HTTP : Politique) ; state/liste = GET /state (éléments à plat)
+            "state_full" -> apiHandler.getStateFull(params.optBoolean("filter", true))
+            "state/liste" -> apiHandler.getState()
+            "a11y_tree_full" -> apiHandler.getTreeFull(params.optBoolean("filter", true))
+            "a11y_tree" -> apiHandler.getTree()
+            "phone_state" -> apiHandler.getPhoneState()
+            "ping" -> apiHandler.ping()
+
             "version" -> {
                 apiHandler.getVersion()
             }
@@ -508,14 +553,10 @@ class ActionDispatcher(
                 apiHandler.getTime()
             }
 
+            // les réglages des fichiers (Fichiers.permis) sont vérifiés par la porte (catégorie FICHIERS)
             "fichiers/lister", "fichiers/copier" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
-                com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerSansEcran() // un outil sans écran : l'écran m'est rendu
                 val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
-                val cle = if (method == "fichiers/lister") F.LISTER else F.COPIER
-                if (!F.permis(c, cle)) return ApiResponse.Error(
-                    "FICHIERS_PROTEGES: l'utilisateur n'a pas autorisé l'IA à ${if (cle == F.LISTER) "lister les fichiers du téléphone" else "copier des fichiers du téléphone"} " +
-                        "(Pocketgeist → Réglages → Protections). Propose de l'activer (telephone_autoriser ou action autoriser, reglage=$cle).")
                 F.acces()?.let { return ApiResponse.Error(it) }
                 try {
                     if (method == "fichiers/lister") ApiResponse.RawObject(F.lister(c, params.optString("type", "tout"), params.optString("dossier", ""),
@@ -528,26 +569,15 @@ class ActionDispatcher(
                 } catch (e: Exception) { ApiResponse.Error("Fichiers : ${e.message}") }
             }
 
-            // ancienne action : soumis aux mêmes réglages ; écrire ou effacer reste fermé (la corbeille viendra, avec ▶)
+            // ancienne action : soumise aux mêmes réglages (porte) ; écrire, effacer ou envoyer reste fermé (catégorie REFUSE)
             "files/list", "files/download" -> {
-                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
-                val cle = if (method == "files/list") com.backpackoder.pocketgeist.pocketgeist.Fichiers.LISTER else com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER
-                if (!com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(c, cle)) return ApiResponse.Error("FICHIERS_PROTEGES: réglage $cle désactivé.")
+                PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 val path = params.optString("path", "")
                 if (method == "files/list") apiHandler.listFiles(path) else apiHandler.downloadFile(path)
             }
 
-            // écrire, effacer, télécharger ou envoyer des fichiers : fermé, sous tous les noms (les anciennes routes
-            // « -desactive » appelaient encore l'écriture et l'effacement : retirées, relecture du 01/12/2026)
-            "files/upload", "files/delete", "files/fetch", "files/push",
-            "files/upload-desactive", "files/delete-desactive", "files/fetch-desactive", "files/push-desactive" -> ApiResponse.Error(
-                "FICHIERS_PROTEGES: écrire, effacer ou envoyer des fichiers n'est pas permis par Pocketgeist. " +
-                    "Pour lire, utilise fichiers/lister ou fichiers/copier ; sinon demande à la personne de le faire (a_toi).")
-
+            // jamais par le serveur local HTTP : vérifié par la porte (Politique : install sans HTTP)
             "install" -> {
-                if (origin == Origin.HTTP)
-                    return ApiResponse.Error("Install is only supported over WebSocket")
-
                 val hideOverlay = params.optBoolean("hideOverlay", false)
 
                 val urlsArray: JSONArray? = params.optJSONArray("urls")
@@ -567,9 +597,10 @@ class ActionDispatcher(
                 }
             }
 
-            // Streaming Commands (websocket required)
-            else -> ApiResponse.Error("Unknown method: $method")
+            // un nom de la table sans branche ici (ne doit pas arriver : PolitiqueTest le vérifie) : refusé
+            else -> ApiResponse.Error(Politique.refusInconnue(method))
         }
+        // POLITIQUE:FIN
     }
 
 /** Phrase courte pour la fiche de la bulle quand l'IA n'a rien annoncé elle-même. */
@@ -622,17 +653,12 @@ private fun traitsDuGeste(action: String, p: JSONObject): List<List<Pair<Int, In
 private val REGLAGES_POCKETGEIST = "PROTEGE: les réglages de Pocketgeist ne se changent jamais par l'IA. " +
     "Explique à la personne où le faire (Pocketgeist → Réglages) et demande-lui de le faire elle-même (telephone_a_toi ou action a_toi)."
 
+private val FICHIERS_FERMES = "FICHIERS_PROTEGES: écrire, effacer ou envoyer des fichiers n'est pas permis par Pocketgeist. " +
+    "Pour lire, utilise fichiers/lister ou fichiers/copier ; sinon demande à la personne de le faire (a_toi)."
+
+private val ARRET_APPLIS = "PROTEGE: l'utilisateur n'a pas autorisé l'IA à forcer l'arrêt d'applis. Propose-le (telephone_autoriser ou action autoriser, reglage=arret_applis_ia), ou fais autrement (retour, accueil)."
+
 private val PRESSE_PAPIERS = "PROTEGE: l'utilisateur n'a pas autorisé l'IA à utiliser le presse-papiers (il peut contenir un mot de passe). " +
     "Propose-le (telephone_autoriser ou action autoriser, reglage=presse_papiers_ia), ou fais autrement (écrire directement dans le champ)."
 
-/** Les gestes qui dépendent de ce qui est affiché : après une pause, l'IA relit l'écran avant eux. */
-private val GESTES_A_L_ECRAN = setOf("tap", "swipe", "gesture", "global", "keyboard/input", "keyboard/clear", "keyboard/key",
-    "click", "set_text", "input", "clear", "key")
-
-private val ACTIONS_QUI_AGISSENT = setOf(
-    "tap", "swipe", "gesture", "global", "app", "app/stop", "keyboard/input", "keyboard/clear",
-    "keyboard/key", "clipboard/set", "click", "set_text", "intent", "install", "files/upload", "files/delete",
-    "input", "clear", "key", // autres noms des mêmes actions : sinon elles échappaient aux protections (audit)
-    "files/fetch", "files/push",
-)
 }

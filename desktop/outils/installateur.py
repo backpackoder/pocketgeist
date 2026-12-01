@@ -48,7 +48,8 @@ def ressource(nom: str) -> Path:
 
 
 def env_uv() -> dict:
-    e = dict(os.environ)
+    # sans les réglages UV_* du PC (autre index de paquets, autres contraintes…) : l'installation suit seulement les nôtres
+    e = {k: v for k, v in os.environ.items() if not k.upper().startswith("UV_")}
     e.update(UV_PYTHON_INSTALL_DIR=str(BASE / "python"), UV_TOOL_DIR=str(BASE / "outils"),
              UV_TOOL_BIN_DIR=str(BASE / "bin"), UV_CACHE_DIR=str(BASE / "cache"), UV_NO_MODIFY_PATH="1")
     return e
@@ -140,10 +141,17 @@ def installer(etape) -> None:
     etape(t("Téléchargement…", "Downloading…", "Descargando…"), 8)
     preparer_uv(uv)
     paquet = next(ressource(".").glob("windows_mcp-*.whl"))
+    # versions exactes des dépendances (uv.lock, exporté par construire-installateur.ps1) : jamais « la dernière » de PyPI
+    contraintes = ressource("contraintes.txt")
+    if not contraintes.exists():
+        raise RuntimeError(t("installateur incomplet (contraintes.txt manquant).", "incomplete installer (contraintes.txt missing).",
+                             "instalador incompleto (falta contraintes.txt)."))
     etape(t("Installation…", "Installing…", "Instalando…"), 15)
     lancer([str(uv), "python", "install", "3.14"], env=env_uv())
     etape(t("Installation…", "Installing…", "Instalando…"), 45)
-    lancer([str(uv), "tool", "install", "--force", "--python", "3.14", str(paquet)], env=env_uv())
+    # --no-config : ni uv.toml ni pyproject.toml trouvés sur le PC ne changent l'installation (index, contraintes)
+    lancer([str(uv), "tool", "install", "--no-config", "--force", "--python", "3.14", "--constraints", str(contraintes),
+            str(paquet)], env=env_uv())
     bin_ = BASE / "bin"
     serveur, lanceur = bin_ / "windows-mcp.exe", bin_ / "pocketgeist-pc.exe"
     etape(t("Configuration…", "Configuring…", "Configurando…"), 70)
