@@ -1,8 +1,10 @@
-Pocketgeist : ton navigateur cloud
-==================================
+Pocketgeist : ton cloud
+=======================
 
 Le navigateur où ton IA travaille sur le web, sur ton propre serveur (VPS, NAS, PC Linux allumé), au lieu de ton
-téléphone ou de ton PC. Tu le regardes et tu reprends la main depuis Pocketgeist ; rien ne passe par nos serveurs.
+téléphone ou de ton PC, et la page « Mon cloud » qui le gère : l'allumer, l'éteindre (ou l'éteindre tout seul après un
+temps sans usage), voir son écran, une seule main à la fois (les autres regardent), l'historique. Rien ne passe par
+nos serveurs.
 
 Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres, et un moyen sûr de le joindre depuis ton téléphone.
 
@@ -11,15 +13,24 @@ Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres, et un moyen sû
 2. Sur le serveur, dans ce dossier :   sh installer.sh
 3. Dans Pocketgeist : Réglages → Mon navigateur cloud, colle l'adresse et le jeton affichés.
 4. Dans l'appli Claude, demande une tâche sur le web : la bulle de Pocketgeist propose de la faire dans ton cloud.
+5. La page Mon cloud : ouvre l'adresse « Page Mon cloud » affichée (port 8045) et entre le jeton, ou le code
+   d'appairage à 6 chiffres affiché (valable 10 minutes, une fois). Un autre code :
+      docker compose exec moncloud python serveur.py code
 
-Sans Tailscale : mets un proxy HTTPS devant (Caddy, nginx…) qui envoie ton adresse vers le port 8043 (Pocketgeist)
-et une autre vers le port 3000 (l'écran), puis relance avec ces adresses :
-   POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_VOIR=https://… sh installer.sh
-L'écran (port 3000) n'a pas de mot de passe : ne l'ouvre jamais à tout Internet sans protection devant. Avec Tailscale,
-tous les appareils de ton réseau Tailscale peuvent le voir : garde un réseau Tailscale à toi seul (ou limite l'accès
-au port 3000 dans ses règles d'accès).
+Sécurité
+- Tout passe par le jeton (fichier .env) : la page Mon cloud, l'écran du navigateur (il n'est plus joignable sans
+  lui : son port 3000 reste dans le réseau Docker du kit) et Pocketgeist Distant (port 8043). Ne partage pas le jeton.
+- Mon cloud a la socket de Docker de ce serveur : c'est le contrôle de Docker sur cette machine. Son code ne touche
+  qu'aux conteneurs de ce kit (étiquette pocketgeist.cloud=1, même projet) et seulement pour les démarrer, les arrêter
+  ou les redémarrer. Si tu ne veux pas lui donner cet accès, retire le service « moncloud » du docker-compose.yaml.
+- Avec Tailscale, tous les appareils de ton réseau Tailscale peuvent joindre ces adresses (avec le jeton) : garde un
+  réseau Tailscale à toi seul (ou limite l'accès dans ses règles d'accès).
+- Codes d'appairage faux : 5 au plus par adresse et 20 pour tout le serveur en 10 minutes ; au-delà, tout code est refusé.
+
+Sans Tailscale : mets un proxy HTTPS devant (Caddy, nginx…) qui envoie une adresse vers le port 8043 (Pocketgeist
+Distant) et une autre vers le port 8045 (Mon cloud, WebSocket compris), puis relance avec ces adresses :
+   POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_MONCLOUD=https://… sh installer.sh
 
 Arrêter : docker compose down
 Mettre à jour : télécharge le nouveau kit, puis sh installer.sh
    https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip
-Le jeton est dans le fichier .env : ne le partage pas.

@@ -1,0 +1,316 @@
+"""Tests du serveur Mon cloud, sans Docker ni navigateur : un faux moteur Docker (socket Unix) et un faux écran
+(HTTP et WebSocket). Vérifie le jeton et la session, l'origine, le passage vers l'écran (rien sans jeton, ni jeton
+ni cookie transmis), l'appairage et ses limites, et que seuls les conteneurs du kit sont touchés."""
+import http.client, json, os, socket, socketserver, sys, tempfile, threading, time, unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(ICI))
+JETON = "e" * 64
+TMP = tempfile.TemporaryDirectory()
+
+# ---------- faux moteur Docker ----------
+ACTIONS = []
+CONTENEURS = {
+    "id-nav": {"Id": "id-nav", "State": "running", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "essai",
+                                                               "com.docker.compose.service": "navigateur"}},
+    "id-dist": {"Id": "id-dist", "State": "running", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "essai",
+                                                                 "com.docker.compose.service": "distant"}},
+    # même étiquette, autre projet : ne doit jamais être touché
+    "id-autre": {"Id": "id-autre", "State": "running", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "autre",
+                                                                   "com.docker.compose.service": "navigateur"}},
+}
+
+
+class FauxDocker(BaseHTTPRequestHandler):
+    def address_string(self):
+        return "unix"
+
+    def log_message(self, *a):
+        pass
+
+    def envoyer(self, code, corps=None):
+        b = json.dumps(corps).encode() if corps is not None else b""
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if p == "/containers/json":
+            return self.envoyer(200, list(CONTENEURS.values()))   # le vrai moteur filtre ; ici Mon cloud doit filtrer lui-même
+        parts = p.split("/")
+        if len(parts) == 4 and parts[3] == "json":
+            c = CONTENEURS.get(parts[2])
+            if c:
+                return self.envoyer(200, {"Id": c["Id"], "State": {"Status": c["State"]}, "Config": {"Labels": c["Labels"]}})
+            # le conteneur de Mon cloud lui-même (son nom d'hôte)
+            return self.envoyer(200, {"Config": {"Labels": {"com.docker.compose.project": "essai"}}})
+        self.envoyer(404, {"message": "?"})
+
+    def do_POST(self):
+        _, _, cid, action = self.path.split("?")[0].split("/")
+        ACTIONS.append((cid, action))
+        CONTENEURS[cid]["State"] = "exited" if action == "stop" else "running"
+        self.envoyer(204)
+
+
+class ServeurUnix(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+SOCK = os.path.join(TMP.name, "docker.sock")
+docker_srv = ServeurUnix(SOCK, FauxDocker)
+threading.Thread(target=docker_srv.serve_forever, daemon=True).start()
+
+# ---------- faux écran (Selkies) ----------
+VU = []
+
+
+class FauxEcran(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        VU.append((self.path, dict(self.headers)))
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            self.wfile.flush()
+            while True:   # écho
+                b = self.connection.recv(4096)
+                if not b:
+                    break
+                self.connection.sendall(b)
+            self.close_connection = True
+            return
+        if self.path == "/decoupe":   # comme nginx avec gzip : sans longueur, en morceaux
+            self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
+                             b"5\r\nbonjo\r\n2\r\nur\r\n0\r\n\r\n")
+            self.close_connection = True
+            return
+        if self.path == "/redirige":
+            self.send_response(302)
+            self.send_header("Location", "/ailleurs")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        b = b"<html>SELKIES " + self.path.encode() + b"</html>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+
+def _post(self):
+    n = int(self.headers.get("Content-Length") or 0)
+    b = b"recu:" + self.rfile.read(n) + b":" + str(len(self.headers.get_all("Content-Length") or [])).encode()
+    self.send_response(200)
+    self.send_header("Content-Length", str(len(b)))
+    self.end_headers()
+    self.wfile.write(b)
+
+
+FauxEcran.do_POST = _post
+ecran_srv = ThreadingHTTPServer(("127.0.0.1", 0), FauxEcran)
+ecran_srv.daemon_threads = True
+threading.Thread(target=ecran_srv.serve_forever, daemon=True).start()
+
+os.makedirs(os.path.join(TMP.name, "distant"), exist_ok=True)
+os.environ.update(JETON=JETON, DOSSIER=os.path.join(TMP.name, "donnees"), DOSSIER_DISTANT=os.path.join(TMP.name, "distant"),
+                  ECRAN_HOTE="127.0.0.1", ECRAN_PORT=str(ecran_srv.server_address[1]), SOCKET_DOCKER=SOCK,
+                  ADRESSE_MONCLOUD="http://100.1.2.3:8045", ADRESSE_DISTANT="http://100.1.2.3:8043", NOM="Essai")
+import serveur as S  # noqa: E402
+import logique as L  # noqa: E402
+
+S.preparer()
+mc = S.Serveur(("127.0.0.1", 0), S.Requete)
+threading.Thread(target=mc.serve_forever, daemon=True).start()
+HOTE = f"127.0.0.1:{mc.server_address[1]}"
+
+
+def appel(methode, chemin, corps=None, entetes=None):
+    c = http.client.HTTPConnection(HOTE, timeout=20)
+    h = dict(entetes or {})
+    b = None
+    if corps is not None:
+        b = json.dumps(corps).encode()
+        h["Content-Type"] = "application/json"
+    c.request(methode, chemin, b, h)
+    r = c.getresponse()
+    d = r.read()
+    c.close()
+    try:
+        d = json.loads(d)
+    except ValueError:
+        d = d.decode(errors="replace")
+    return r.status, d, r
+
+
+def cookie():
+    code, _, r = appel("POST", "/api/connexion", {"jeton": JETON})
+    assert code == 200
+    return r.getheader("Set-Cookie").split(";")[0]
+
+
+BEARER = {"Authorization": "Bearer " + JETON}
+
+
+class Jeton(unittest.TestCase):
+    def test_sans_jeton_rien(self):
+        self.assertEqual(appel("GET", "/api/etat")[0], 401)
+        self.assertEqual(appel("POST", "/api/main/prendre", {"qui": "x"})[0], 401)
+        self.assertEqual(appel("GET", "/api/etat", entetes={"Authorization": "Bearer " + "f" * 64})[0], 401)
+
+    def test_avec_jeton(self):
+        code, d, _ = appel("GET", "/api/etat", entetes=BEARER)
+        self.assertEqual(code, 200)
+        self.assertIn(d["navigateur"]["etat"], ("allume", "eteint", "demarrage"))
+        self.assertFalse(d["telephone"]["disponible"])
+
+    def test_page_sans_secret(self):
+        code, d, _ = appel("GET", "/")
+        self.assertEqual(code, 200)
+        self.assertNotIn(JETON, d)
+
+    def test_session_et_origine(self):
+        with mock.patch("time.sleep"):
+            self.assertEqual(appel("POST", "/api/connexion", {"jeton": "faux"})[0], 401)
+        c = cookie()
+        self.assertEqual(appel("GET", "/api/etat", entetes={"Cookie": c})[0], 200)
+        # une requête qui change quelque chose, venue d'un autre site avec le cookie : refusée
+        self.assertEqual(appel("POST", "/api/main/prendre", {"qui": "Anne"}, {"Cookie": c, "Origin": "https://mechant.example"})[0], 401)
+        code, d, _ = appel("POST", "/api/main/prendre", {"qui": "Anne", "page": True}, {"Cookie": c, "Origin": "http://" + HOTE})
+        self.assertEqual(code, 200)
+        self.assertEqual(d["navigateur"]["main"]["qui"], "Anne")
+        code, d, _ = appel("POST", "/api/main/prendre", {"qui": "Bob"}, BEARER)   # Bob demande
+        self.assertEqual(d["navigateur"]["demande"]["qui"], "Bob")
+        code, d, _ = appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
+        self.assertEqual(d["navigateur"]["main"]["qui"], "Bob")
+        appel("POST", "/api/main/lacher", {"qui": "Bob"}, BEARER)
+
+
+class Ecran(unittest.TestCase):
+    def test_ecran_ferme_sans_jeton(self):
+        code, _, r = appel("GET", "/ecran/?v=main", entetes={"Accept": "text/html"})
+        self.assertEqual(code, 302)
+        self.assertEqual(r.getheader("Location"), "/?suite=%2Fecran%2F%3Fv%3Dmain")
+        self.assertEqual(appel("GET", "/ecran/assets/x.js")[0], 401)
+        n = len(VU)
+        self.assertEqual(self.ws({})[:12], b"HTTP/1.0 401")
+        self.assertEqual(len(VU), n)   # rien n'est allé jusqu'à l'écran
+
+    def test_ecran_avec_jeton(self):
+        c = cookie()
+        code, d, _ = appel("GET", "/ecran/?v=main", entetes={"Cookie": c + "; selkies=1"})
+        self.assertEqual(code, 200)
+        self.assertIn("SELKIES /?v=main", d)
+        chemin, h = VU[-1]
+        self.assertNotIn("pg_moncloud", h.get("Cookie", ""))   # notre cookie ne part pas vers l'écran
+        self.assertIn("selkies=1", h.get("Cookie", ""))
+        code, d, _ = appel("GET", "/ecran/x", entetes=BEARER)
+        self.assertEqual(code, 200)
+        self.assertNotIn("Authorization", VU[-1][1])          # ni le jeton
+        code, _, r = appel("GET", "/ecran/redirige", entetes=BEARER)
+        self.assertEqual((code, r.getheader("Location")), (302, "/ecran/ailleurs"))
+        code, d, _ = appel("POST", "/ecran/envoi", {"a": 1}, BEARER)
+        self.assertEqual((code, d), (200, 'recu:{"a": 1}:1'))   # corps transmis, une seule longueur
+        code, d, r = appel("GET", "/ecran/decoupe", entetes=BEARER)
+        self.assertEqual((code, d, r.getheader("Content-Length"), r.getheader("Transfer-Encoding")), (200, "bonjour", "7", None))
+        code, _, r = appel("GET", "/ecran?v=main", entetes=BEARER)
+        self.assertEqual((code, r.getheader("Location")), (301, "/ecran/?v=main"))
+
+    def ws(self, entetes):
+        s = socket.create_connection(("127.0.0.1", mc.server_address[1]), timeout=10)
+        h = {"Host": HOTE, "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": "x", "Sec-WebSocket-Version": "13", **entetes}
+        s.sendall(("GET /ecran/api/websockets HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items()) + "\r\n").encode())
+        r = s.recv(4096)
+        if r.startswith(b"HTTP/1.1 101"):
+            s.sendall(b"bonjour")
+            fin = time.time() + 5
+            recu = b""
+            while b"bonjour" not in recu and time.time() < fin:
+                recu += s.recv(100)
+            r += b"|" + recu
+        s.close()
+        return r
+
+    def test_websocket(self):
+        c = cookie()
+        r = self.ws({"Cookie": c, "Origin": "http://" + HOTE})
+        self.assertTrue(r.startswith(b"HTTP/1.1 101"), r)
+        self.assertTrue(r.endswith(b"|bonjour"), r)
+        self.assertEqual(VU[-1][0], "/api/websockets")
+        self.assertNotIn("pg_moncloud", VU[-1][1].get("Cookie", ""))
+        # depuis un autre site, même avec le cookie : refusé
+        self.assertEqual(self.ws({"Cookie": c, "Origin": "https://mechant.example"})[:12], b"HTTP/1.0 401")
+
+
+class Appairer(unittest.TestCase):
+    def setUp(self):
+        S.APPAIRAGE = L.Appairage(S.FICHIER_CODE, JETON)
+
+    def test_code_juste(self):
+        code = S.APPAIRAGE.nouveau_code()
+        st, d, r = appel("POST", "/appairer", {"code": code})
+        self.assertEqual(st, 200)
+        self.assertEqual((d["jeton"], d["adresse"], d["distant"], d["nom"]), (JETON, "http://100.1.2.3:8045", "http://100.1.2.3:8043", "Essai"))
+        self.assertIn("pg_moncloud=", r.getheader("Set-Cookie"))
+        with mock.patch("time.sleep"):
+            self.assertEqual(appel("POST", "/appairer", {"code": code})[0], 401)   # une seule fois
+
+    def test_limite(self):
+        code = S.APPAIRAGE.nouveau_code()
+        faux = "000000" if code != "000000" else "111111"
+        with mock.patch("time.sleep"):
+            for _ in range(5):
+                self.assertEqual(appel("POST", "/appairer", {"code": faux})[1]["erreur"], "code_faux")
+            st, d, _ = appel("POST", "/appairer", {"code": code})
+        self.assertEqual((st, d["erreur"]), (429, "trop_d_essais"))
+
+    def test_autre_site_refuse(self):
+        code = S.APPAIRAGE.nouveau_code()
+        self.assertEqual(appel("POST", "/appairer", {"code": code}, {"Origin": "https://mechant.example"})[0], 403)
+
+
+class Docker(unittest.TestCase):
+    def test_eteindre_allumer_seulement_notre_kit(self):
+        ACTIONS.clear()
+        st, d, _ = appel("POST", "/api/eteindre", {"qui": "Anne"}, BEARER)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(ACTIONS, [("id-dist", "stop"), ("id-nav", "stop")])
+        self.assertEqual(d["navigateur"]["etat"], "eteint")
+        self.assertFalse(d["reglages"]["toujours"])   # éteindre à la main retire « toujours allumé »
+        st, d, _ = appel("POST", "/api/allumer", {"qui": "Anne"}, BEARER)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(ACTIONS[2:], [("id-nav", "start"), ("id-dist", "restart")])
+        self.assertEqual(d["navigateur"]["etat"], "allume")
+        self.assertNotIn("id-autre", [a[0] for a in ACTIONS])
+        lignes = appel("GET", "/api/historique", entetes=BEARER)[1]["lignes"]
+        self.assertEqual([l["quoi"] for l in lignes[:2]], ["allume", "main_prise"])
+        appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
+
+    def test_eteindre_refuse_si_un_autre_a_la_main(self):
+        appel("POST", "/api/main/prendre", {"qui": "Anne"}, BEARER)
+        ACTIONS.clear()
+        st, d, _ = appel("POST", "/api/eteindre", {"qui": "Bob"}, BEARER)
+        self.assertEqual((st, d["erreur"], d["qui"]), (409, "occupe", "Anne"))
+        self.assertEqual(ACTIONS, [])
+        appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
+
+    def test_service_inconnu_refuse(self):
+        with self.assertRaises(ValueError):
+            S.D.agir("navigateur", "kill")
+        with self.assertRaises(RuntimeError):
+            S.D.agir("moncloud", "stop")
+
+
+if __name__ == "__main__":
+    unittest.main()

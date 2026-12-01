@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Mon cloud</title>
+<meta name="theme-color" content="#f6f4f0">
+<style>
+  :root { --fond:#f6f4f0; --carte:#fff; --texte:#1f1d1a; --doux:#6b665e; --trait:#e4dfd6;
+          --vert:#2f8f5b; --orange:#c8623f; --orange-doux:#f6e3da; --gris:#8a857c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--fond); color:var(--texte);
+              font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; overflow:hidden;
+         padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  svg { flex:none; }
+  button { font:inherit; color:inherit; }
+
+  header { display:flex; align-items:center; gap:10px; padding:12px 14px 6px; }
+  .titre { flex:1; min-width:0; }
+  .titre h1 { font-size:18px; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .etat { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--doux); }
+  .etat i { width:8px; height:8px; border-radius:50%; background:var(--gris); transition:background .25s; }
+  .allume .etat i { background:var(--vert); }
+  .demarrage .etat i { background:var(--orange); animation:battre 1s infinite; }
+  @keyframes battre { 50% { opacity:.3; } }
+  .rond { width:44px; height:44px; border-radius:50%; border:1px solid var(--trait); background:var(--carte);
+          display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0;
+          transition:transform .12s, background .2s, color .2s, opacity .2s; }
+  .rond:active { transform:scale(.92); }
+  .rond svg { width:21px; height:21px; }
+  .rond:disabled { opacity:.45; }
+
+  /* Bandeau : qui a la main */
+  .bandeau { display:flex; align-items:center; gap:10px; margin:0 14px 8px; padding:8px 8px 8px 12px; border-radius:14px;
+             background:var(--carte); border:1px solid var(--trait); transition:background .2s, border-color .2s; }
+  .bandeau svg { width:20px; height:20px; }
+  .bandeau .txt { flex:1; min-width:0; font-size:14px; line-height:1.3; cursor:pointer; }
+  .bandeau .txt b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bandeau .txt small { color:var(--doux); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bandeau.moi { background:#e8f3ec; border-color:#bfe0cb; }
+  .bandeau.autre { background:var(--orange-doux); border-color:#efc9b8; }
+  .petit { display:inline-flex; align-items:center; gap:6px; border:0; border-radius:999px; padding:9px 13px; cursor:pointer;
+           background:var(--texte); color:#fff; font-size:14px; font-weight:600; white-space:nowrap; transition:transform .12s; }
+  .petit:active { transform:scale(.95); }
+  .petit svg { width:17px; height:17px; }
+  .petit.clair { background:var(--carte); color:var(--texte); border:1px solid var(--trait); }
+
+  /* L'écran, le plus grand possible (une seule diapo : les copies viendront plus tard) */
+  main { flex:1; min-height:0; display:flex; padding:2px 0 4px; overflow:hidden; position:relative; }
+  .piste { flex:1; display:flex; justify-content:center; overflow:hidden; padding:0 calc((100% - var(--l, 300px)) / 2); }
+  .diapo { flex:0 0 var(--l, 300px); display:flex; align-items:center; justify-content:center; }
+  .ecran { position:relative; width:100%; aspect-ratio:1280/800;
+           background:#111; border-radius:14px; overflow:hidden; box-shadow:0 10px 32px rgba(0,0,0,.18);
+           border:3px solid #1b1b1b; transition:border-radius .25s; }
+  .ecran iframe { position:absolute; inset:0; width:100%; height:100%; border:0; opacity:0; transition:opacity .4s; }
+  .ecran.visible iframe { opacity:1; }
+  /* spectateur : on voit, on ne touche pas */
+  .vitre { position:absolute; inset:0; display:none; }
+  .spectateur .ecran.visible .vitre { display:block; }
+  .message { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+             gap:16px; color:#d8d3ca; text-align:center; padding:20px; transition:opacity .3s; }
+  .ecran.visible .message { opacity:0; pointer-events:none; }
+  .message svg { width:40px; height:40px; }
+  .tourne { animation:tourner 1s linear infinite; }
+  @keyframes tourner { to { transform:rotate(360deg); } }
+  .grand { display:none; align-items:center; gap:10px; border:0; border-radius:999px; padding:14px 24px; cursor:pointer;
+           background:var(--vert); color:#fff; font:600 17px system-ui,sans-serif; transition:transform .12s; }
+  .grand:active { transform:scale(.95); }
+  .grand svg { width:22px; height:22px; }
+  .eteint .grand { display:inline-flex; }
+  .eteint .roue, .allume .roue, .absent .roue { display:none; }
+  .demarrage .roue { display:block; }
+
+  /* Choix de l'appareil : Navigateur / Téléphone, deux moitiés égales */
+  .appareils { display:flex; gap:4px; margin:2px 14px 8px; padding:4px; border-radius:14px; background:var(--trait); }
+  .appareils button { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:8px; border:0; border-radius:11px;
+                      padding:9px 6px; background:transparent; color:var(--doux); font-weight:600; font-size:15px; cursor:pointer;
+                      transition:background .2s, color .2s, box-shadow .2s; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .appareils button svg { width:19px; height:19px; }
+  .appareils button.choisi { background:var(--carte); color:var(--texte); box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  .appareils button.bientot { opacity:.6; }
+  .appareils button .badge { font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; background:var(--carte); color:var(--doux); }
+  body.plein .appareils { display:none; }
+
+  /* Durée au choix : un nombre et une unité (minutes, heures, jours) */
+  .duree { display:flex; gap:6px; align-items:stretch; }
+  .duree input { width:62px; flex:none; font:600 16px system-ui,sans-serif; text-align:center; padding:10px 6px; border-radius:12px;
+                 border:1px solid var(--trait); background:var(--carte); color:var(--texte); }
+  .duree .choix { flex:1; }
+  /* Barre du bas : toujours au même endroit, avec ou sans plein écran */
+  #barre-bas { display:flex; align-items:center; gap:8px; padding:6px 12px calc(8px + env(safe-area-inset-bottom)); }
+  #barre-bas .rond { width:52px; height:52px; flex:none; }
+  #barre-bas .rond svg { width:24px; height:24px; }
+  #barre-zoom { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; }
+  #barre-zoom b { min-width:58px; text-align:center; font-size:16px; font-weight:600; }
+  body.sans-zoom #barre-zoom { visibility:hidden; }
+  #bandeau-action { display:none; }   /* la main se prend avec le bouton de la barre du bas, au même endroit partout */
+  #bouton-main { background:var(--texte); border-color:var(--texte); color:#fff; }
+  #bouton-main.moi { background:var(--vert); border-color:var(--vert); }
+  body.plein #barre-bas { position:fixed; left:0; right:0; bottom:0; z-index:4; background:linear-gradient(transparent, rgba(0,0,0,.55)); }
+  body.plein #barre-bas .rond { background:rgba(30,30,30,.85); border-color:rgba(255,255,255,.25); color:#fff; }
+  body.plein #barre-zoom b { color:#fff; }
+  body.plein #bouton-main.moi { background:var(--vert); }
+  /* Zoomé : l'écran se place par rapport à la zone visible (cadrage exact des deux bords) */
+  .ecran.zoome { position:absolute !important; z-index:2; aspect-ratio:auto !important; }
+  /* Défilement quand l'écran est zoomé : une barre sous l'écran, le pouce montre la partie vue ; on le fait glisser */
+  #defilement { display:none; position:relative; height:34px; margin:4px 16px 0; border-radius:17px; background:var(--trait); touch-action:none; cursor:pointer; flex:none; }
+  body.zoome #defilement { display:block; }
+  #defilement i { position:absolute; top:3px; bottom:3px; border-radius:14px; background:var(--orange); box-shadow:0 1px 4px rgba(0,0,0,.25); }
+  #defilement i::before, #defilement i::after { content:""; position:absolute; top:50%; width:9px; height:9px; border:solid #fff; border-width:0 2.5px 2.5px 0; }
+  #defilement i::before { left:9px; transform:translateY(-50%) rotate(135deg); }
+  #defilement i::after { right:9px; transform:translateY(-50%) rotate(-45deg); }
+  body.plein #defilement { position:fixed; left:12px; right:12px; bottom:calc(76px + env(safe-area-inset-bottom)); margin:0; z-index:4; background:rgba(255,255,255,.25); }
+
+  body.plein { background:#000; }
+  body.plein header, body.plein .bandeau { display:none; }
+  body.plein main { padding:0; }
+  body.plein .piste { padding:0; }
+  body.plein .ecran { border-radius:0; border:0; box-shadow:none; }
+
+  /* Feuilles du bas (réglages, confirmations, historique) */
+  .feuille-boite .voile { position:fixed; inset:0; background:rgba(0,0,0,.35); opacity:0; pointer-events:none; transition:opacity .2s; z-index:5; }
+  .feuille { position:fixed; left:0; right:0; bottom:0; z-index:6; background:var(--carte); border-radius:22px 22px 0 0;
+             padding:10px 16px calc(18px + env(safe-area-inset-bottom)); transform:translateY(105%); transition:transform .25s;
+             display:flex; flex-direction:column; gap:10px; max-width:560px; margin:0 auto; max-height:85dvh; overflow-y:auto; }
+  .feuille::before { content:""; width:40px; height:4px; border-radius:2px; background:var(--trait); align-self:center; margin-bottom:4px; flex:none; }
+  .ouverte .voile { opacity:1; pointer-events:auto; }
+  .ouverte .feuille { transform:none; }
+  .feuille h2 { font-size:17px; margin:0 4px; display:flex; align-items:center; gap:8px; }
+  .feuille h2 svg { width:20px; height:20px; }
+  .feuille p { margin:0 4px; color:var(--doux); font-size:15px; }
+  .ligne-reglage { display:flex; align-items:center; gap:12px; width:100%; border:1px solid var(--trait); border-radius:16px;
+                   background:var(--fond); padding:14px; text-align:left; cursor:pointer; transition:transform .12s; }
+  .ligne-reglage:active { transform:scale(.98); }
+  .ligne-reglage svg { width:22px; height:22px; }
+  .ligne-reglage span { flex:1; }
+  .ligne-reglage.fort { background:var(--texte); color:#fff; border-color:var(--texte); }
+  .ligne-reglage.vert { background:var(--vert); color:#fff; border-color:var(--vert); }
+  .ligne-reglage.danger { color:#a3342a; }
+  .interrupteur { width:44px; height:26px; border-radius:13px; background:var(--trait); position:relative; transition:background .2s; flex:none; }
+  .interrupteur::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%;
+                         background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:left .2s; }
+  .oui .interrupteur { background:var(--vert); }
+  .oui .interrupteur::after { left:21px; }
+  .bloc { border:1px solid var(--trait); border-radius:16px; background:var(--fond); padding:14px; transition:opacity .2s; }
+  .bloc.inactif { opacity:.45; pointer-events:none; }
+  .bloc-titre { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+  .bloc-titre svg { width:22px; height:22px; }
+  .bloc-titre span { flex:1; }
+  .bloc-titre small { color:var(--doux); font-size:14px; }
+  .choix { display:grid; grid-template-columns:repeat(auto-fit, minmax(0, 1fr)); gap:6px; }
+  .choix button { border:1px solid var(--trait); background:var(--carte); border-radius:12px; padding:10px 0; font-weight:500; white-space:nowrap; font-size:14px; letter-spacing:-.2px;
+                  cursor:pointer; transition:background .15s, color .15s, border-color .15s; }
+  .choix button.choisi { background:var(--orange); border-color:var(--orange); color:#fff; }
+  .champ { width:100%; font:inherit; padding:12px 14px; border-radius:12px; border:1px solid var(--trait); background:var(--carte); }
+  .histo { display:flex; flex-direction:column; gap:2px; }
+  .histo .jour { font-size:13px; color:var(--doux); margin:10px 4px 2px; font-weight:600; }
+  .histo .ev { display:flex; gap:10px; align-items:flex-start; padding:8px 4px; border-bottom:1px solid var(--trait); font-size:14px; }
+  .histo .ev svg { width:18px; height:18px; margin-top:1px; color:var(--doux); }
+  .histo .ev .h { color:var(--doux); width:42px; flex:none; }
+  .histo .ev .t { flex:1; min-width:0; }
+  .histo .ev .t small { display:block; color:var(--doux); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vide { color:var(--doux); text-align:center; padding:20px; }
+  .toast { position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translate(-50%, 30px); z-index:9;
+           background:var(--texte); color:#fff; padding:10px 16px; border-radius:12px; font-size:14px; max-width:90%;
+           opacity:0; visibility:hidden; transition:transform .25s, opacity .25s, visibility .25s; }
+  .toast.vu { transform:translate(-50%, 0); opacity:1; visibility:visible; }
+  .fiche { display:flex; flex-direction:column; gap:2px; }
+  .fiche div { display:flex; gap:12px; align-items:flex-start; padding:9px 4px; border-bottom:1px solid var(--trait); font-size:15px; }
+  .fiche div svg { width:19px; height:19px; color:var(--doux); margin-top:1px; }
+  .fiche div span { color:var(--doux); width:92px; flex:none; }
+  .fiche div b { font-weight:500; flex:1; min-width:0; overflow-wrap:anywhere; }
+
+  /* Connexion : le jeton du serveur ou un code d'appairage */
+  #connexion { position:fixed; inset:0; z-index:8; background:var(--fond); display:none; align-items:center; justify-content:center; padding:20px; }
+  body.deconnecte #connexion { display:flex; }
+  #connexion .carte { width:100%; max-width:420px; background:var(--carte); border:1px solid var(--trait); border-radius:22px; padding:22px;
+                      display:flex; flex-direction:column; gap:14px; box-shadow:0 10px 32px rgba(0,0,0,.08); }
+  #connexion h1 { margin:0; font-size:20px; display:flex; align-items:center; gap:10px; }
+  #connexion h1 svg { width:26px; height:26px; color:var(--orange); }
+  #connexion p { margin:0; color:var(--doux); font-size:15px; }
+  #connexion code { font-size:13px; background:var(--fond); padding:1px 5px; border-radius:6px; overflow-wrap:anywhere; }
+  #connexion .erreur { color:#a3342a; font-size:14px; min-height:1.2em; }
+</style>
+</head>
+<body class="eteint">
+<header>
+  <div class="titre">
+    <h1 id="titre">Mon cloud</h1>
+    <div class="etat"><i></i><span id="etat">…</span></div>
+  </div>
+  <button class="rond" id="bouton-reglages">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+  </button>
+</header>
+
+<nav class="appareils" id="appareils">
+  <button id="vue-navigateur" class="choisi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></svg><span data-t="navigateur"></span></button>
+  <button id="vue-telephone" class="bientot" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg><span data-t="telephone"></span><span class="badge" data-t="bientot"></span></button>
+</nav>
+
+<div class="bandeau" id="bandeau">
+  <svg id="bandeau-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+  <div class="txt"><b id="bandeau-titre">…</b><small id="bandeau-sous"></small></div>
+  <button class="petit" id="bandeau-action"></button>
+  <button class="petit clair" id="bandeau-options"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span data-t="options"></span></button>
+</div>
+
+<main id="zone"><div class="piste" id="piste"><div class="diapo">
+  <div class="ecran" id="ecran">
+    <iframe id="vue" allow="fullscreen; clipboard-read; clipboard-write"></iframe>
+    <div class="vitre" id="vitre"></div>
+    <div class="message">
+      <svg class="roue tourne" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+      <div id="texte-message"></div>
+      <button class="grand" id="grand-allumer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span data-t="allumer"></span>
+      </button>
+    </div>
+  </div>
+</div></div></main>
+<div id="defilement"><i></i></div>
+<nav id="barre-bas">
+  <button class="rond" id="bouton-plein"></button>
+  <div id="barre-zoom">
+    <button class="rond" id="zoom-moins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-4-4"/></svg></button>
+    <b id="zoom-niveau">100 %</b>
+    <button class="rond" id="zoom-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M20 20l-4-4"/></svg></button>
+  </div>
+  <button class="rond" id="bouton-main"></button>
+</nav>
+
+<!-- Feuille générique : confirmations, demande de main -->
+<div class="feuille-boite" id="f-question">
+  <div class="voile"></div>
+  <div class="feuille"><h2 id="q-titre"></h2><p id="q-texte"></p><div id="q-boutons" style="display:flex;flex-direction:column;gap:8px"></div></div>
+</div>
+
+<div class="feuille-boite" id="f-info">
+  <div class="voile"></div>
+  <div class="feuille"><h2 id="i-titre"></h2><div class="fiche" id="i-fiche"></div><div id="i-boutons" style="display:flex;flex-direction:column;gap:8px"></div></div>
+</div>
+
+<div class="feuille-boite" id="f-reglages">
+  <div class="voile"></div>
+  <div class="feuille">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-t="reglages"></span></h2>
+    <button class="ligne-reglage" id="r-historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></button>
+    <button class="ligne-reglage" id="bouton-toujours"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/><circle cx="12" cy="12" r="4"/></svg><span data-t="toujours"></span><i class="interrupteur"></i></button>
+    <div class="bloc" id="bloc-delai">
+      <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span data-t="delai"></span><small id="reste"></small></div>
+      <div class="duree" id="d-delai"></div>
+    </div>
+    <div class="bloc">
+      <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/></svg><span data-t="main_page"></span></div>
+      <div class="duree" id="d-main-page"></div>
+    </div>
+    <div class="bloc">
+      <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span data-t="main_ia"></span></div>
+      <div class="duree" id="d-main-ia"></div>
+    </div>
+    <div class="bloc">
+      <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span data-t="ton_nom"></span></div>
+      <input class="champ" id="champ-nom" autocomplete="off" maxlength="40">
+    </div>
+    <div class="bloc">
+      <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span data-t="langue"></span></div>
+      <div class="choix" id="choix-langue"></div>
+    </div>
+    <button class="ligne-reglage danger" id="r-deconnexion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg><span data-t="deconnexion"></span></button>
+  </div>
+</div>
+
+<div class="feuille-boite" id="f-historique">
+  <div class="voile"></div>
+  <div class="feuille">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></h2>
+    <div class="histo" id="histo"></div>
+  </div>
+</div>
+
+<div id="connexion"><form class="carte" id="form-connexion">
+  <h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg><span data-t="titre"></span></h1>
+  <p id="connexion-texte"></p>
+  <input class="champ" id="champ-jeton" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">
+  <div class="erreur" id="connexion-erreur"></div>
+  <button class="ligne-reglage fort" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17l5-5-5-5M15 12H3M14 4h5v16h-5"/></svg><span data-t="se_connecter"></span></button>
+</form></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ----- textes : français, anglais, espagnol (la langue du navigateur, ou celle choisie dans les réglages) -----
+const T = {
+  fr: {
+    titre: 'Mon cloud', navigateur: 'Navigateur', telephone: 'Téléphone', bientot: 'Bientôt', options: 'Options',
+    tel_titre: 'Le téléphone arrive bientôt', compris: 'Compris',
+    tel_texte: 'Un téléphone Android virtuel sur ton serveur, à côté du navigateur. Mon cloud vérifiera d\'abord si cette machine peut le faire tourner.',
+    eteint: 'Éteint', demarrage: 'Démarrage…', allume: 'Allumé', absent: 'Pas installé', arret: 'Arrêt…', toujours_court: 'toujours allumé',
+    eteint_dans: d => 's\'éteint dans ' + d,
+    msg_eteint: 'Le navigateur est éteint.', msg_demarrage: 'Démarrage du navigateur…',
+    msg_absent: 'Le navigateur n\'est pas installé sur ce serveur : relance installer.sh.', allumer: 'Allumer',
+    tu_as: 'Tu as la main', demande_la: q => q + ' demande la main', envoyee: q => 'Demande envoyée à ' + q, a_la_main: q => q + ' a la main',
+    libre: 'Libre', lacher: 'Lâcher', annuler: 'Annuler', demander: 'Demander', prendre: 'Prendre la main',
+    vitre_autre: q => q + ' a la main : demande-la pour toucher', vitre_libre: 'Prends la main pour toucher le navigateur',
+    q_prendre: 'Prendre la main ?', t_prendre: 'Tu seras le seul à pouvoir toucher ce navigateur. Les autres le verront sans pouvoir agir, et pourront te demander la main.',
+    pas_maintenant: 'Pas maintenant',
+    q_demander: 'Demander la main ?', t_demander: (q, t) => q + ' a la main' + (t ? ' (' + t + ')' : '') + '. Ta demande lui est envoyée : s\'il accepte, tu pourras toucher et lui regardera.',
+    envoyer_demande: 'Envoyer la demande',
+    q_lacher: 'Lâcher la main ?', t_lacher: 'Le navigateur devient libre : le prochain qui veut le prendre l\'aura tout de suite. Tu continues de le voir.',
+    garder: 'Garder la main', t_repondre: t => (t ? 'Pour : ' + t + '. ' : '') + 'Si tu acceptes, tu ne pourras plus toucher, tu regarderas.',
+    laisser: 'Lui laisser la main', la_main: 'La main', personne: 'Personne', toi: 'Toi', toi_min: 'toi', depuis: d => ' (depuis ' + d + ')',
+    demande: 'Demande', regardent: 'Regardent', personne_min: 'personne',
+    b_allumer: 'Allumer le navigateur', b_eteindre: 'Éteindre le navigateur', b_redemarrer: 'Redémarrer le navigateur',
+    q_eteindre: 'Éteindre le navigateur ?', t_eteindre: 'Il s\'arrête pour tout le monde, et l\'IA ne peut plus s\'en servir tant qu\'il est éteint. Rien n\'est perdu : onglets et connexions reviennent au prochain allumage.',
+    t_eteindre_toujours: ' « Toujours allumé » sera désactivé.', eteindre: 'Éteindre',
+    q_redemarrer: 'Redémarrer le navigateur ?', t_redemarrer: 'Brave s\'arrête proprement puis se relance (environ 20 s) ; tes connexions aux sites restent. Utile s\'il est figé ou resté noir.',
+    redemarrer: 'Redémarrer', redemarrage: 'Redémarrage du navigateur…',
+    reglages: 'Réglages', historique: 'Historique', toujours: 'Navigateur toujours allumé', delai: 'Navigateur éteint sans usage après',
+    reste: d => 'encore ' + d, main_page: 'Ta main lâchée quand tu quittes la page après', main_ia: 'Main d\'une IA lâchée sans activité après',
+    ton_nom: 'Ton nom, vu par les autres', langue: 'Langue', deconnexion: 'Se déconnecter de cette page',
+    unites: ['min', 'heures', 'jours'], jour: 'jour', jours: 'jours', regle: d => 'Réglé sur ' + d, vu_comme: q => 'Les autres te voient comme « ' + q + ' »',
+    rien: 'Rien depuis 14 jours.', mon_cloud: 'Mon cloud',
+    h: { main_prise: 'main prise', main_demandee: d => 'main demandée à ' + d, main_cedee: d => 'main cédée à ' + d,
+         demande_refusee: d => 'demande de ' + d + ' refusée', demande_annulee: 'demande annulée', main_lachee: 'main lâchée',
+         main_liberee_page_quittee: 'main libérée (page quittée)', main_liberee_page_fermee: 'main libérée (page fermée)',
+         main_liberee_inactivite: d => 'main libérée faute d\'activité (' + d + ' min)', main_cedee_office: d => 'main cédée d\'office à ' + d + ' (plus de signe de vie)',
+         main_liberee_eteint: 'main libérée (navigateur éteint)', allume: 'allumé', eteint: 'éteint', eteint_sans_usage: 'éteint (sans usage)', redemarre: 'redémarré' },
+    connexion_texte: 'Entre le jeton de ton serveur (fichier .env du kit, ligne JETON=), ou un code d\'appairage à 6 chiffres : installer.sh en affiche un ; pour un autre, sur le serveur : ',
+    champ_jeton: 'Jeton ou code à 6 chiffres', se_connecter: 'Se connecter',
+    jeton_refuse: 'Jeton refusé.', code_faux: 'Code faux ou expiré.', pas_de_code: 'Aucun code en cours : demandes-en un nouveau sur le serveur.',
+    trop_d_essais: 'Trop d\'essais faux : réessaie dans 10 minutes.', hors_ligne: 'Le serveur ne répond pas.',
+    occupe: q => (q || 'Quelqu\'un') + ' a la main : demande-la d\'abord', action_en_cours: 'Une action est déjà en cours.',
+    plein: 'Plein écran', sortir_plein: 'Quitter le plein écran', zoomer: 'Zoomer l\'écran', dezoomer: 'Dézoomer l\'écran',
+    defilement: 'Partie de l\'écran montrée : fais glisser', lacher_main: 'Lâcher la main', demander_main: 'Demander la main', ecran: 'Écran du navigateur'
+  },
+  en: {
+    titre: 'My cloud', navigateur: 'Browser', telephone: 'Phone', bientot: 'Soon', options: 'Options',
+    tel_titre: 'The phone is coming soon', compris: 'Got it',
+    tel_texte: 'A virtual Android phone on your server, next to the browser. My cloud will first check whether this machine can run it.',
+    eteint: 'Off', demarrage: 'Starting…', allume: 'On', absent: 'Not installed', arret: 'Stopping…', toujours_court: 'always on',
+    eteint_dans: d => 'turns off in ' + d,
+    msg_eteint: 'The browser is off.', msg_demarrage: 'Starting the browser…',
+    msg_absent: 'The browser is not installed on this server: run installer.sh again.', allumer: 'Turn on',
+    tu_as: 'You have control', demande_la: q => q + ' asks for control', envoyee: q => 'Request sent to ' + q, a_la_main: q => q + ' has control',
+    libre: 'Free', lacher: 'Release', annuler: 'Cancel', demander: 'Ask', prendre: 'Take control',
+    vitre_autre: q => q + ' has control: ask for it to touch', vitre_libre: 'Take control to touch the browser',
+    q_prendre: 'Take control?', t_prendre: 'You will be the only one who can touch this browser. Others will see it without being able to act, and can ask you for control.',
+    pas_maintenant: 'Not now',
+    q_demander: 'Ask for control?', t_demander: (q, t) => q + ' has control' + (t ? ' (' + t + ')' : '') + '. Your request is sent to them: if they accept, you can touch and they will watch.',
+    envoyer_demande: 'Send the request',
+    q_lacher: 'Release control?', t_lacher: 'The browser becomes free: the next one who wants it gets it right away. You keep seeing it.',
+    garder: 'Keep control', t_repondre: t => (t ? 'For: ' + t + '. ' : '') + 'If you accept, you can no longer touch; you will watch.',
+    laisser: 'Let them have control', la_main: 'Control', personne: 'Nobody', toi: 'You', toi_min: 'you', depuis: d => ' (for ' + d + ')',
+    demande: 'Request', regardent: 'Watching', personne_min: 'nobody',
+    b_allumer: 'Turn the browser on', b_eteindre: 'Turn the browser off', b_redemarrer: 'Restart the browser',
+    q_eteindre: 'Turn the browser off?', t_eteindre: 'It stops for everyone, and the AI cannot use it while it is off. Nothing is lost: tabs and sign-ins come back next time it is turned on.',
+    t_eteindre_toujours: ' “Always on” will be turned off.', eteindre: 'Turn off',
+    q_redemarrer: 'Restart the browser?', t_redemarrer: 'Brave stops cleanly then starts again (about 20 s); your sign-ins to sites stay. Useful if it is frozen or stays black.',
+    redemarrer: 'Restart', redemarrage: 'Restarting the browser…',
+    reglages: 'Settings', historique: 'History', toujours: 'Browser always on', delai: 'Browser turned off when unused for',
+    reste: d => d + ' left', main_page: 'Your control released when you leave the page for', main_ia: 'An AI\'s control released when idle for',
+    ton_nom: 'Your name, seen by others', langue: 'Language', deconnexion: 'Sign out of this page',
+    unites: ['min', 'hours', 'days'], jour: 'day', jours: 'days', regle: d => 'Set to ' + d, vu_comme: q => 'Others see you as “' + q + '”',
+    rien: 'Nothing in the last 14 days.', mon_cloud: 'My cloud',
+    h: { main_prise: 'took control', main_demandee: d => 'asked ' + d + ' for control', main_cedee: d => 'gave control to ' + d,
+         demande_refusee: d => 'declined ' + d + '\'s request', demande_annulee: 'cancelled the request', main_lachee: 'released control',
+         main_liberee_page_quittee: 'control released (page left)', main_liberee_page_fermee: 'control released (page closed)',
+         main_liberee_inactivite: d => 'control released after ' + d + ' min idle', main_cedee_office: d => 'control handed to ' + d + ' (no sign of life)',
+         main_liberee_eteint: 'control released (browser off)', allume: 'turned on', eteint: 'turned off', eteint_sans_usage: 'turned off (unused)', redemarre: 'restarted' },
+    connexion_texte: 'Enter your server\'s token (the kit\'s .env file, line JETON=), or a 6-digit pairing code: installer.sh shows one; for another, on the server: ',
+    champ_jeton: 'Token or 6-digit code', se_connecter: 'Sign in',
+    jeton_refuse: 'Token refused.', code_faux: 'Wrong or expired code.', pas_de_code: 'No code in progress: ask the server for a new one.',
+    trop_d_essais: 'Too many wrong tries: try again in 10 minutes.', hors_ligne: 'The server does not answer.',
+    occupe: q => (q || 'Someone') + ' has control: ask for it first', action_en_cours: 'An action is already running.',
+    plein: 'Full screen', sortir_plein: 'Exit full screen', zoomer: 'Zoom in', dezoomer: 'Zoom out',
+    defilement: 'Part of the screen shown: drag it', lacher_main: 'Release control', demander_main: 'Ask for control', ecran: 'Browser screen'
+  },
+  es: {
+    titre: 'Mi nube', navigateur: 'Navegador', telephone: 'Teléfono', bientot: 'Pronto', options: 'Opciones',
+    tel_titre: 'El teléfono llega pronto', compris: 'Entendido',
+    tel_texte: 'Un teléfono Android virtual en tu servidor, junto al navegador. Mi nube comprobará primero si esta máquina puede ejecutarlo.',
+    eteint: 'Apagado', demarrage: 'Arrancando…', allume: 'Encendido', absent: 'No instalado', arret: 'Deteniendo…', toujours_court: 'siempre encendido',
+    eteint_dans: d => 'se apaga en ' + d,
+    msg_eteint: 'El navegador está apagado.', msg_demarrage: 'Arrancando el navegador…',
+    msg_absent: 'El navegador no está instalado en este servidor: vuelve a ejecutar installer.sh.', allumer: 'Encender',
+    tu_as: 'Tienes el control', demande_la: q => q + ' pide el control', envoyee: q => 'Solicitud enviada a ' + q, a_la_main: q => q + ' tiene el control',
+    libre: 'Libre', lacher: 'Soltar', annuler: 'Cancelar', demander: 'Pedir', prendre: 'Tomar el control',
+    vitre_autre: q => q + ' tiene el control: pídelo para tocar', vitre_libre: 'Toma el control para tocar el navegador',
+    q_prendre: '¿Tomar el control?', t_prendre: 'Serás el único que puede tocar este navegador. Los demás lo verán sin poder actuar y podrán pedirte el control.',
+    pas_maintenant: 'Ahora no',
+    q_demander: '¿Pedir el control?', t_demander: (q, t) => q + ' tiene el control' + (t ? ' (' + t + ')' : '') + '. Tu solicitud se le envía: si acepta, podrás tocar y él mirará.',
+    envoyer_demande: 'Enviar la solicitud',
+    q_lacher: '¿Soltar el control?', t_lacher: 'El navegador queda libre: el próximo que lo quiera lo tendrá enseguida. Sigues viéndolo.',
+    garder: 'Mantener el control', t_repondre: t => (t ? 'Para: ' + t + '. ' : '') + 'Si aceptas, ya no podrás tocar; mirarás.',
+    laisser: 'Dejarle el control', la_main: 'Control', personne: 'Nadie', toi: 'Tú', toi_min: 'tú', depuis: d => ' (desde hace ' + d + ')',
+    demande: 'Solicitud', regardent: 'Miran', personne_min: 'nadie',
+    b_allumer: 'Encender el navegador', b_eteindre: 'Apagar el navegador', b_redemarrer: 'Reiniciar el navegador',
+    q_eteindre: '¿Apagar el navegador?', t_eteindre: 'Se detiene para todos, y la IA no puede usarlo mientras está apagado. No se pierde nada: pestañas y sesiones vuelven al encenderlo.',
+    t_eteindre_toujours: ' «Siempre encendido» se desactivará.', eteindre: 'Apagar',
+    q_redemarrer: '¿Reiniciar el navegador?', t_redemarrer: 'Brave se detiene correctamente y vuelve a arrancar (unos 20 s); tus sesiones en los sitios se mantienen. Útil si se ha congelado o se queda en negro.',
+    redemarrer: 'Reiniciar', redemarrage: 'Reiniciando el navegador…',
+    reglages: 'Ajustes', historique: 'Historial', toujours: 'Navegador siempre encendido', delai: 'Navegador apagado sin uso tras',
+    reste: d => 'quedan ' + d, main_page: 'Tu control se suelta al salir de la página tras', main_ia: 'El control de una IA se suelta sin actividad tras',
+    ton_nom: 'Tu nombre, visto por los demás', langue: 'Idioma', deconnexion: 'Cerrar sesión en esta página',
+    unites: ['min', 'horas', 'días'], jour: 'día', jours: 'días', regle: d => 'Ajustado a ' + d, vu_comme: q => 'Los demás te ven como «' + q + '»',
+    rien: 'Nada en los últimos 14 días.', mon_cloud: 'Mi nube',
+    h: { main_prise: 'tomó el control', main_demandee: d => 'pidió el control a ' + d, main_cedee: d => 'cedió el control a ' + d,
+         demande_refusee: d => 'rechazó la solicitud de ' + d, demande_annulee: 'canceló la solicitud', main_lachee: 'soltó el control',
+         main_liberee_page_quittee: 'control liberado (página abandonada)', main_liberee_page_fermee: 'control liberado (página cerrada)',
+         main_liberee_inactivite: d => 'control liberado tras ' + d + ' min sin actividad', main_cedee_office: d => 'control cedido a ' + d + ' (sin señales de vida)',
+         main_liberee_eteint: 'control liberado (navegador apagado)', allume: 'encendido', eteint: 'apagado', eteint_sans_usage: 'apagado (sin uso)', redemarre: 'reiniciado' },
+    connexion_texte: 'Escribe el token de tu servidor (archivo .env del kit, línea JETON=), o un código de emparejamiento de 6 cifras: installer.sh muestra uno; para otro, en el servidor: ',
+    champ_jeton: 'Token o código de 6 cifras', se_connecter: 'Entrar',
+    jeton_refuse: 'Token rechazado.', code_faux: 'Código incorrecto o caducado.', pas_de_code: 'No hay código activo: pide uno nuevo en el servidor.',
+    trop_d_essais: 'Demasiados intentos fallidos: vuelve a intentarlo en 10 minutos.', hors_ligne: 'El servidor no responde.',
+    occupe: q => (q || 'Alguien') + ' tiene el control: pídelo primero', action_en_cours: 'Ya hay una acción en curso.',
+    plein: 'Pantalla completa', sortir_plein: 'Salir de pantalla completa', zoomer: 'Acercar', dezoomer: 'Alejar',
+    defilement: 'Parte de la pantalla mostrada: deslízala', lacher_main: 'Soltar el control', demander_main: 'Pedir el control', ecran: 'Pantalla del navegador'
+  }
+};
+const LANGUES = { fr: 'Français', en: 'English', es: 'Español' };
+let langue = localStorage.getItem('langue') || (navigator.language || 'en').slice(0, 2);
+if (!T[langue]) langue = 'en';
+const t = (cle, ...a) => { const v = T[langue][cle] ?? T.en[cle] ?? cle; return typeof v === 'function' ? v(...a) : v; };
+function traduire() {
+  document.documentElement.lang = langue;
+  document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
+  document.title = t('titre'); $('titre').textContent = t('titre');
+  $('bouton-reglages').title = $('bouton-reglages').ariaLabel = t('reglages');
+  $('zoom-plus').title = $('zoom-plus').ariaLabel = t('zoomer');
+  $('zoom-moins').title = $('zoom-moins').ariaLabel = t('dezoomer');
+  $('defilement').title = t('defilement'); $('vue').title = t('ecran');
+  $('champ-jeton').placeholder = t('champ_jeton');
+  const p = $('connexion-texte'); p.textContent = t('connexion_texte');
+  const c = document.createElement('code'); c.textContent = 'docker compose exec moncloud python serveur.py code'; p.appendChild(c);
+  iconePlein();
+  if (etat) afficher(etat);
+}
+
+// ----- qui suis-je (vu par les autres) : réglé dans la page, sinon le type d'appareil -----
+const $ = id => document.getElementById(id);
+const appareilDefaut = () => /Android/i.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone'
+  : /Windows/i.test(navigator.userAgent) ? 'Windows' : /Mac/i.test(navigator.userAgent) ? 'Mac' : 'Linux';
+let qui = localStorage.getItem('qui') || appareilDefaut();
+let etat = null, occupe = null, vueChargee = false;
+const SUITE = new URLSearchParams(location.search).get('suite');   // revenir à l'écran ouvert directement (appli) après la connexion
+const duree = m => m < 60 ? m + ' min' : m < 1440 ? (Math.round(m / 6) / 10) + ' h' : (Math.round(m / 144) / 10) + ' ' + (m < 2880 ? t('jour') : t('jours'));
+const ICONES = {
+  main: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/>',
+  libre: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+  verrou: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  ok: '<path d="M5 12l5 5L20 7"/>', non: '<path d="M6 6l12 12M18 6L6 18"/>',
+  marche: '<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',
+  oeil: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  redemarrer: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>', point: '<circle cx="12" cy="12" r="3"/>',
+  telephone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/>'
+};
+const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONES[n]}</svg>`;
+
+function toast(x) { const e = $('toast'); e.textContent = x; e.classList.add('vu'); clearTimeout(toast.m); toast.m = setTimeout(() => e.classList.remove('vu'), 3500); }
+function erreur(d) {   // les erreurs de l'API sont des codes, traduits ici (sinon le message tel quel)
+  if (!d || !d.erreur) return;
+  toast(d.erreur === 'occupe' ? t('occupe', d.qui || (d.navigateur && d.navigateur.main && d.navigateur.main.qui))
+    : d.erreur === 'action_en_cours' ? t('action_en_cours') : d.erreur);
+}
+
+// Changer la page du cadre sans ajouter d'étape à l'historique (sinon « retour » recule dans le cadre)
+function changerVue(url) {
+  const v = $('vue');
+  try { if (v.contentWindow && v.getAttribute('src')) { v.contentWindow.location.replace(url); return; } } catch (_) {}
+  v.src = url;
+}
+
+async function api(chemin, corps) {
+  const r = await fetch('api/' + chemin, corps === undefined ? { credentials: 'same-origin' } :
+    { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qui, appareil: 'navigateur', page: true, ...corps }) });
+  if (r.status === 401) { deconnecte(); throw new Error('jeton'); }
+  const d = await r.json();
+  erreur(d);
+  return d;
+}
+
+// ----- taille de l'écran : le plus grand possible dans la zone -----
+let tailleActuelle = 0;
+const RAPPORT = 1280 / 800;   // largeur / hauteur de l'écran du navigateur (kit : 1280 × 800)
+function taille() {
+  const z = $('zone'), plein = document.body.classList.contains('plein');
+  const h = $('piste').clientHeight - (plein ? 0 : 10);
+  const l = Math.floor(Math.min(h * RAPPORT, z.clientWidth - (plein ? 0 : 28)));
+  if (l === tailleActuelle || l <= 0) return;
+  tailleActuelle = l;
+  z.style.setProperty('--l', l + 'px');
+  setTimeout(appliquerZoom, 0);
+}
+window.addEventListener('resize', taille);
+new ResizeObserver(taille).observe($('piste'));
+// spectateur : un toucher sur l'écran explique pourquoi rien ne se passe
+$('vitre').onclick = () => { const a = nav(); toast(a && a.main ? t('vitre_autre', a.main.qui) : t('vitre_libre')); };
+
+const nav = () => etat && etat.navigateur;
+
+let versionPage = null, demandeVue = null;
+function afficher(e) {
+  if (!e || !e.navigateur) return;
+  if (versionPage && e.version && e.version !== versionPage) { location.reload(); return; }
+  versionPage = versionPage || e.version;
+  etat = e;
+  document.body.classList.remove('deconnecte');
+  const a = e.navigateur, r = e.reglages;
+  const vu = occupe === 'allumer' ? 'demarrage' : a.etat;
+  ['eteint', 'demarrage', 'allume', 'absent'].forEach(c => document.body.classList.toggle(c, c === vu));
+  const moi = !!(a.main && a.main.qui === qui);
+  document.body.classList.toggle('spectateur', !moi);
+  let st = occupe === 'eteindre' || e.occupe === 'eteindre' ? t('arret') : t(vu);
+  if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (r.toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
+  $('etat').textContent = st.replace(/ · $/, '');
+  // bandeau : qui a la main
+  const nom = t('navigateur') + (e.nom ? ' · ' + e.nom : '');
+  const band = $('bandeau'), act = $('bandeau-action');
+  band.className = 'bandeau' + (moi ? ' moi' : (a.main ? ' autre' : ''));
+  $('bandeau-titre').textContent = nom;
+  if (moi) {
+    $('bandeau-icone').innerHTML = ICONES.main;
+    $('bandeau-sous').textContent = a.demande ? t('demande_la', a.demande.qui) : t('tu_as');
+    act.innerHTML = svg('libre') + '<span></span>'; act.lastChild.textContent = t('lacher'); act.className = 'petit clair'; act.onclick = confirmerLacher;
+  } else if (a.main) {
+    $('bandeau-icone').innerHTML = ICONES.verrou;
+    const attend = a.demande && a.demande.qui === qui;
+    $('bandeau-sous').textContent = attend ? t('envoyee', a.main.qui) : t('a_la_main', a.main.qui);
+    if (attend) { act.innerHTML = svg('non') + '<span></span>'; act.lastChild.textContent = t('annuler'); act.className = 'petit clair'; act.onclick = async () => afficher(await api('main/annuler', {})); }
+    else { act.innerHTML = svg('main') + '<span></span>'; act.lastChild.textContent = t('demander'); act.className = 'petit'; act.onclick = confirmerDemande; }
+  } else {
+    $('bandeau-icone').innerHTML = ICONES.libre;
+    $('bandeau-sous').textContent = t('libre');
+    act.innerHTML = svg('main') + '<span></span>'; act.lastChild.textContent = t('prendre'); act.className = 'petit'; act.onclick = confirmerPrendre;
+  }
+  // quelqu'un me demande la main
+  if (moi && a.demande && demandeVue !== a.demande.depuis && !$('f-question').classList.contains('ouverte')) {
+    demandeVue = a.demande.depuis; repondreDemande(a);
+  }
+  // réglages
+  $('bouton-toujours').classList.toggle('oui', r.toujours);
+  $('bloc-delai').classList.toggle('inactif', r.toujours);
+  $('reste').textContent = a.eteint_dans_min != null ? t('reste', duree(a.eteint_dans_min)) : '';
+  remplirDuree($('d-delai'), r.delai_min, { min: 5, max: 10080 }, m => ({ delai_min: m }));
+  remplirDuree($('d-main-page'), r.main_page_min, { min: 1, max: 1440 }, m => ({ main_page_min: m }));
+  remplirDuree($('d-main-ia'), r.main_ia_min, { min: 5, max: 10080 }, m => ({ main_ia_min: m }));
+  remplirChoix($('choix-langue'), Object.keys(LANGUES), langue, l => LANGUES[l], null, l => { langue = l; localStorage.setItem('langue', l); traduire(); });
+  // la main : bouton de la barre du bas (comme celui du bandeau)
+  const bm = $('bouton-main');
+  bm.innerHTML = svg(moi ? 'libre' : 'main'); bm.classList.toggle('moi', moi);
+  bm.title = bm.ariaLabel = moi ? t('lacher_main') : a.main ? t('demander_main') : t('prendre');
+  // écran
+  const ecran = $('ecran');
+  if (vu === 'allume') {
+    if (!vueChargee) { changerVue('ecran/'); vueChargee = true; }
+    ecran.classList.add('visible');
+  } else {
+    if (vueChargee) { changerVue('about:blank'); vueChargee = false; }
+    ecran.classList.remove('visible');
+    $('texte-message').textContent = vu === 'demarrage' ? t('msg_demarrage') : vu === 'absent' ? t('msg_absent') : t('msg_eteint');
+  }
+}
+
+// Durée au choix (comme dans un agenda) : un nombre et une unité. Enregistrée en minutes.
+const UNITES = [['min', 1], ['h', 60], ['j', 1440]];
+function remplirDuree(boite, minutes, { min, max }, corps) {
+  if (!boite.dataset.fait) {
+    boite.dataset.fait = 1;
+    boite.innerHTML = '<input type="number" inputmode="numeric" min="1"><div class="choix"></div>';
+    const choix = boite.querySelector('.choix');
+    UNITES.forEach(([u]) => {
+      const b = document.createElement('button'); b.dataset.u = u; choix.appendChild(b);
+      b.onclick = () => { boite.dataset.unite = u; envoyer(); };
+    });
+    const champ = boite.querySelector('input');
+    const envoyer = async () => {
+      const u = boite.dataset.unite;
+      let m = Math.round((parseFloat(champ.value) || 1) * UNITES.find(x => x[0] === u)[1]);
+      m = Math.min(max, Math.max(min, m));
+      afficher(await api('reglages', corps(m)));
+      toast(t('regle', duree(m)));
+    };
+    champ.onchange = envoyer;
+  }
+  boite.querySelectorAll('button').forEach((b, i) => b.textContent = t('unites')[i]);
+  if (document.activeElement === boite.querySelector('input')) return;
+  const champ = boite.querySelector('input');
+  const u = minutes % 1440 === 0 ? 'j' : minutes % 60 === 0 ? 'h' : 'min';
+  boite.dataset.unite = u;
+  champ.value = minutes / UNITES.find(x => x[0] === u)[1];
+  boite.querySelectorAll('button').forEach(b => b.classList.toggle('choisi', b.dataset.u === u));
+}
+function remplirChoix(boite, valeurs, actuel, texte, corps, action) {
+  if (boite.children.length !== valeurs.length) {
+    boite.innerHTML = '';
+    valeurs.forEach(v => {
+      const b = document.createElement('button'); b.dataset.v = v; b.textContent = texte(v);
+      b.onclick = async () => action ? action(v) : afficher(await api('reglages', corps(v)));
+      boite.appendChild(b);
+    });
+  }
+  [...boite.children].forEach(b => b.classList.toggle('choisi', b.dataset.v === String(actuel)));
+}
+
+// ----- feuilles du bas -----
+const FEUILLES = ['f-question', 'f-info', 'f-historique', 'f-reglages'];
+function ouvrir(id) { $(id).classList.add('ouverte'); history.pushState({ feuille: id }, ''); }
+function fermer(id) { $(id).classList.remove('ouverte'); }
+function fermerFeuille() {   // ferme la feuille du dessus, avec le bouton retour d'Android si elle y est
+  if (history.state && history.state.feuille) history.back();
+  else FEUILLES.forEach(fermer);
+}
+document.querySelectorAll('.feuille-boite .voile').forEach(v => v.onclick = fermerFeuille);
+window.addEventListener('popstate', () => {
+  const ouverte = FEUILLES.find(id => $(id).classList.contains('ouverte'));
+  if (ouverte) fermer(ouverte);
+  else if (document.body.classList.contains('plein')) quitterPlein();
+});
+function question(titre, texte, boutons) {
+  $('q-titre').textContent = titre; $('q-texte').textContent = texte;
+  const b = $('q-boutons'); b.innerHTML = '';
+  boutons.forEach(([icone, libelle, classe, action]) => {
+    const x = document.createElement('button'); x.className = 'ligne-reglage ' + (classe || '');
+    x.innerHTML = svg(icone) + '<span></span>'; x.querySelector('span').textContent = libelle;
+    x.onclick = async () => { fermerFeuille(); if (action) setTimeout(action, 250); };
+    b.appendChild(x);
+  });
+  ouvrir('f-question');
+}
+function apres(f) { fermerFeuille(); setTimeout(f, 300); }   // ouvrir une feuille après avoir fermé celle-ci
+
+function depuis(s) { const m = Math.round((Date.now() / 1000 - s) / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+function ouvrirInfo() {   // feuille « Options » du navigateur
+  const a = nav(); if (!a) return;
+  const moi = !!(a.main && a.main.qui === qui);
+  $('i-titre').textContent = $('bandeau-titre').textContent;
+  const lignes = [];
+  lignes.push(['main', t('la_main'), a.main ? (moi ? t('toi') : a.main.qui) + (a.main.tache ? ' — ' + a.main.tache : '') + t('depuis', depuis(a.main.depuis)) : t('personne')]);
+  if (a.demande) lignes.push(['verrou', t('demande'), a.demande.qui + (a.demande.tache ? ' — ' + a.demande.tache : '')]);
+  const vus = a.spectateurs.filter(x => !(a.main && x === a.main.qui));
+  lignes.push(['oeil', t('regardent'), vus.length ? vus.map(x => x === qui ? t('toi_min') : x).join(', ') : t('personne_min')]);
+  const f = $('i-fiche'); f.innerHTML = '';
+  lignes.forEach(([ic, k, v]) => { const d = document.createElement('div'); d.innerHTML = svg(ic) + '<span></span><b></b>'; d.querySelector('span').textContent = k; d.querySelector('b').textContent = v; f.appendChild(d); });
+  const b = $('i-boutons'); b.innerHTML = '';
+  const bouton = (ic, x, cl, fn) => {
+    const e = document.createElement('button'); e.className = 'ligne-reglage ' + cl;
+    e.innerHTML = svg(ic) + '<span></span>'; e.querySelector('span').textContent = x;
+    e.onclick = () => apres(fn); b.appendChild(e);
+  };
+  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? t('b_allumer') : t('b_eteindre'), '', marcheArret);
+  if (a.etat === 'allume' || a.etat === 'demarrage') bouton('redemarrer', t('b_redemarrer'), '', confirmerRedemarrer);
+  ouvrir('f-info');
+}
+$('bandeau').querySelector('.txt').onclick = ouvrirInfo;
+$('bandeau-icone').onclick = ouvrirInfo;
+$('bandeau-options').onclick = ouvrirInfo;
+
+function confirmerPrendre() {
+  question(t('q_prendre'), t('t_prendre'), [['main', t('prendre'), 'fort', async () => afficher(await api('main/prendre', {}))], ['non', t('pas_maintenant')]]);
+}
+function confirmerDemande() {
+  const a = nav();
+  question(t('q_demander'), t('t_demander', a.main.qui, a.main.tache),
+    [['main', t('envoyer_demande'), 'fort', async () => afficher(await api('main/demander', {}))], ['non', t('pas_maintenant')]]);
+}
+function confirmerLacher() {
+  question(t('q_lacher'), t('t_lacher'), [['libre', t('lacher_main'), 'fort', async () => afficher(await api('main/lacher', {}))], ['non', t('garder')]]);
+}
+function repondreDemande(a) {
+  question(t('demande_la', a.demande.qui), t('t_repondre', a.demande.tache),
+    [['ok', t('laisser'), 'vert', async () => afficher(await api('main/repondre', { accepter: true }))],
+     ['verrou', t('garder'), '', async () => afficher(await api('main/repondre', { accepter: false }))]]);
+}
+function confirmerRedemarrer() {
+  question(t('q_redemarrer'), t('t_redemarrer'),
+    [['redemarrer', t('redemarrer'), 'fort', async () => { toast(t('redemarrage')); vueChargee = false; afficher(await api('redemarrer', {})); }], ['non', t('annuler')]]);
+}
+
+// ----- Téléphone : pas encore (étape suivante) -----
+$('vue-telephone').onclick = () => question(t('tel_titre'), t('tel_texte'), [['ok', t('compris'), 'fort']]);
+
+// ----- réglages et historique -----
+$('bouton-reglages').onclick = () => { $('champ-nom').value = qui; ouvrir('f-reglages'); };
+$('bouton-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { toujours: !etat.reglages.toujours })); };
+$('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { partir(); qui = v; localStorage.setItem('qui', qui); toast(t('vu_comme', qui)); envoyerVivant(); } };
+$('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexion', { method: 'POST', credentials: 'same-origin' }); fermerFeuille(); deconnecte(); };
+$('r-historique').onclick = () => apres(async () => {
+  ouvrir('f-historique');
+  const boite = $('histo'); boite.innerHTML = '<div class="vide">…</div>';
+  const d = await api('historique?jours=14');
+  boite.innerHTML = '';
+  if (!d.lignes.length) { boite.innerHTML = '<div class="vide"></div>'; boite.firstChild.textContent = t('rien'); return; }
+  let jour = '';
+  const icone = q => /^main_(prise|cedee)/.test(q) ? 'main' : /lachee|liberee/.test(q) ? 'libre' : /demand/.test(q) ? 'verrou'
+    : /allume|eteint|redemarre/.test(q) ? 'marche' : 'point';
+  d.lignes.forEach(l => {
+    const dt = new Date(l.t * 1000);
+    const j = dt.toLocaleDateString(langue, { weekday: 'long', day: 'numeric', month: 'long' });
+    if (j !== jour) { jour = j; const x = document.createElement('div'); x.className = 'jour'; x.textContent = j; boite.appendChild(x); }
+    const ev = document.createElement('div'); ev.className = 'ev';
+    ev.innerHTML = svg(icone(l.quoi)) + '<span class="h"></span><span class="t"></span>';
+    ev.querySelector('.h').textContent = dt.toLocaleTimeString(langue, { hour: '2-digit', minute: '2-digit' });
+    const h = T[langue].h[l.quoi], quoi = typeof h === 'function' ? h(l.detail) : (h || l.quoi);
+    const qq = l.qui === 'auto' ? t('mon_cloud') : l.qui === qui ? t('toi') : l.qui;
+    const x = ev.querySelector('.t'); x.textContent = qq + ' · ' + quoi;
+    const s = document.createElement('small'); s.textContent = t('navigateur') + (l.detail && typeof h !== 'function' ? ' · ' + l.detail : ''); x.appendChild(s);
+    boite.appendChild(ev);
+  });
+});
+
+// ----- zoom de tout l'écran du navigateur (pas de la page affichée) : − / + ; zoomé, la barre de défilement sous
+// l'écran montre la partie vue, on fait glisser son pouce (ou on touche la barre) pour voir plus à gauche ou à droite -----
+let zoom = 1, decalage = 0;
+function hauteurDispo() { return $('zone').clientHeight - (document.body.classList.contains('plein') ? 150 : 0); }
+function zoomMax() { return Math.max(1, Math.min(4, hauteurDispo() * RAPPORT / (tailleActuelle || 1))); }
+function appliquerZoom() {
+  const ecran = $('ecran');
+  const remettre = () => { ecran.classList.remove('zoome'); ecran.style.left = ecran.style.top = ecran.style.width = ecran.style.height = ''; };
+  if (!tailleActuelle) { remettre(); return; }
+  const zMax = zoomMax();
+  document.body.classList.toggle('sans-zoom', zMax < 1.1);
+  zoom = zMax < 1.1 ? 1 : Math.min(Math.max(1, zoom), zMax);
+  if (zoom > zMax - 0.02) zoom = zMax;
+  $('zoom-plus').disabled = zoom >= zMax - 0.001; $('zoom-moins').disabled = zoom <= 1.001;
+  $('zoom-niveau').textContent = Math.round(zoom * 100) + ' %';
+  const W = $('zone').clientWidth, largeur = tailleActuelle * zoom, hauteur = largeur / RAPPORT;
+  const deborde = largeur > W + 1, zoome = zoom > 1.001;
+  document.body.classList.toggle('zoome', zoome && deborde);
+  if (!zoome) { remettre(); return; }
+  decalage = deborde ? Math.min(1, Math.max(0, decalage)) : 0.5;
+  ecran.classList.add('zoome');
+  ecran.style.width = largeur + 'px'; ecran.style.height = hauteur + 'px';
+  ecran.style.left = (deborde ? -(largeur - W) * decalage : (W - largeur) / 2) + 'px';
+  ecran.style.top = Math.max(0, (hauteurDispo() - hauteur) / 2) + 'px';
+  const pouce = $('defilement').firstElementChild;   // le pouce = la partie vue
+  pouce.style.width = (100 * W / largeur) + '%'; pouce.style.left = (decalage * (100 - 100 * W / largeur)) + '%';
+}
+function changerZoom(sens) {
+  const zMax = zoomMax();
+  const paliers = [1, 1.25, 1.5, 2, 2.5, 3, 4].filter(z => z < zMax - 0.04).concat([zMax]);
+  let i = paliers.findIndex(z => Math.abs(z - zoom) < 0.02);
+  if (i < 0) i = sens > 0 ? paliers.findIndex(z => z > zoom) - 1 : paliers.findIndex(z => z > zoom);
+  zoom = paliers[Math.max(0, Math.min(paliers.length - 1, i + sens))];
+  appliquerZoom();
+}
+$('zoom-plus').onclick = () => changerZoom(1);
+$('zoom-moins').onclick = () => changerZoom(-1);
+(() => {   // glisser le pouce de la barre de défilement
+  const barre = $('defilement');
+  let depart = null;
+  const vers = x => {
+    const r = barre.getBoundingClientRect(), lp = r.width * $('zone').clientWidth / (tailleActuelle * zoom);
+    decalage = (x - r.left - (depart === null ? lp / 2 : depart)) / (r.width - lp);
+    appliquerZoom();
+  };
+  barre.addEventListener('pointerdown', e => {
+    const r = barre.getBoundingClientRect(), p = barre.firstElementChild.getBoundingClientRect();
+    depart = (e.clientX >= p.left && e.clientX <= p.right) ? e.clientX - p.left : null;
+    barre.setPointerCapture(e.pointerId); vers(e.clientX);
+    if (depart === null) depart = r.width * $('zone').clientWidth / (tailleActuelle * zoom) / 2;
+  });
+  barre.addEventListener('pointermove', e => { if (depart !== null && e.buttons) vers(e.clientX); });
+  ['pointerup', 'pointercancel'].forEach(x => barre.addEventListener(x, () => { depart = null; }));
+})();
+$('bouton-main').onclick = () => $('bandeau-action').click();
+
+// ----- marche / arrêt -----
+async function marcheArret() {
+  const a = nav();
+  if (!a || occupe) return;
+  if (a.etat !== 'eteint' && a.main && a.main.qui !== qui) { toast(t('occupe', a.main.qui)); return; }
+  const allumer = a.etat === 'eteint';
+  const go = async () => {
+    occupe = allumer ? 'allumer' : 'eteindre'; afficher(etat);
+    try { afficher(await api(allumer ? 'allumer' : 'eteindre', {})); } catch (_) {} finally { occupe = null; rafraichir(); }
+  };
+  if (allumer) return go();
+  question(t('q_eteindre'), t('t_eteindre') + (etat.reglages.toujours ? t('t_eteindre_toujours') : ''), [['marche', t('eteindre'), 'fort', go], ['non', t('annuler')]]);
+}
+$('grand-allumer').onclick = marcheArret;
+
+// ----- connexion : le jeton, ou un code d'appairage à 6 chiffres -----
+function deconnecte() {
+  etat = null; vueChargee = false; changerVue('about:blank');
+  document.body.classList.add('deconnecte');
+  setTimeout(() => $('champ-jeton').focus(), 100);
+}
+$('form-connexion').onsubmit = async ev => {
+  ev.preventDefault();
+  const v = $('champ-jeton').value.trim(), code = /^\d{3} ?\d{3}$/.test(v);
+  $('connexion-erreur').textContent = '';
+  try {
+    const r = await fetch(code ? 'appairer' : 'api/connexion', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(code ? { code: v.replace(' ', '') } : { jeton: v }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $('connexion-erreur').textContent = code ? t(d.erreur || 'code_faux') : t('jeton_refuse'); return; }
+    $('champ-jeton').value = '';
+    if (SUITE && SUITE.startsWith('/ecran')) { location.replace(SUITE); return; }   // seulement l'écran : jamais une autre adresse
+    await rafraichir(); envoyerVivant();
+  } catch (_) { $('connexion-erreur').textContent = t('hors_ligne'); }
+};
+
+async function rafraichir() { try { afficher(await api('etat')); } catch (_) {} }
+function envoyerVivant() { if (!document.hidden && etat) api('vivant', {}).then(afficher).catch(() => {}); }
+
+// ----- plein écran -----
+async function entrerPlein() {
+  zoom = 1;
+  document.body.classList.add('plein'); setTimeout(taille, 50); setTimeout(appliquerZoom, 120);
+  history.pushState({ plein: 1 }, '');
+  if (matchMedia('(display-mode: standalone)').matches) return;
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (_) {}
+}
+async function quitterPlein() {
+  if (!document.body.classList.contains('plein')) return;
+  zoom = 1;
+  document.body.classList.remove('plein'); setTimeout(taille, 50); setTimeout(appliquerZoom, 120);
+  if (document.fullscreenElement) try { await document.exitFullscreen(); } catch (_) {}
+}
+const ICONE_PLEIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const ICONE_SORTIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+function iconePlein() { const p = document.body.classList.contains('plein'), b = $('bouton-plein');
+  b.innerHTML = p ? ICONE_SORTIR : ICONE_PLEIN; b.title = b.ariaLabel = p ? t('sortir_plein') : t('plein'); }
+$('bouton-plein').onclick = () => document.body.classList.contains('plein')
+  ? ((history.state && history.state.plein) ? history.back() : quitterPlein()) : entrerPlein();
+new MutationObserver(iconePlein).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) quitterPlein(); });
+
+traduire();
+taille();
+rafraichir().then(envoyerVivant);
+setInterval(() => { if (!document.hidden && etat) rafraichir(); }, 3000);
+setInterval(envoyerVivant, 30000);   // page ouverte = je regarde (spectateur ou main) ; sert aussi au délai d'arrêt
+// page quittée (autre appli, écran éteint, appli fermée) : le serveur lâchera la main si on ne revient pas vite
+function partir() { if (etat) navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ qui, appareil: 'navigateur', page: true })], { type: 'application/json' })); }
+window.addEventListener('pagehide', partir);
+document.addEventListener('visibilitychange', () => { if (document.hidden) partir(); else { rafraichir(); envoyerVivant(); } });
+</script>
+</body>
+</html>

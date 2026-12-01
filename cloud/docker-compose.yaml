@@ -1,11 +1,13 @@
-# Pocketgeist : ton navigateur cloud (le navigateur de travail de l'IA, sur ton serveur).
-# Installation : ./installer.sh (crée le jeton, démarre, affiche l'adresse et le jeton à mettre dans Pocketgeist).
+# Pocketgeist : ton cloud (le navigateur de travail de l'IA, sur ton serveur), et sa page « Mon cloud ».
+# Installation : sh installer.sh (crée le jeton, démarre, affiche les adresses, le jeton et un code d'appairage).
+# Mon cloud ne gère que les conteneurs qui portent l'étiquette pocketgeist.cloud=1 de ce projet.
 services:
   navigateur:
     image: lscr.io/linuxserver/brave:1.99.55-ls144
     restart: unless-stopped
+    labels: { pocketgeist.cloud: "1" }
     ports:
-      - "${ECOUTE:-127.0.0.1}:3000:3000"   # l'écran du navigateur, regardé depuis Pocketgeist
+      # l'écran du navigateur (port 3000) n'est plus publié : il passe seulement par Mon cloud, avec le jeton
       - "${ECOUTE:-127.0.0.1}:8043:8043"   # Pocketgeist Distant (protégé par le jeton)
     environment:
       PUID: "1000"
@@ -29,6 +31,7 @@ services:
   distant:
     build: ./distant
     restart: unless-stopped
+    labels: { pocketgeist.cloud: "1" }
     network_mode: "service:navigateur"
     depends_on: [navigateur]
     env_file: .env
@@ -43,6 +46,30 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 1g
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+
+  # Mon cloud : la page et l'API (allumer, éteindre, la main, l'historique, l'écran du navigateur derrière le jeton,
+  # l'appairage par code). ATTENTION : il a la socket de Docker, donc le contrôle de Docker sur cette machine ; son code
+  # ne touche qu'aux conteneurs de ce kit (étiquette pocketgeist.cloud=1, même projet) et seulement pour les démarrer,
+  # les arrêter ou les redémarrer.
+  moncloud:
+    build: ./moncloud
+    restart: unless-stopped
+    ports:
+      - "${ECOUTE:-127.0.0.1}:${PORT_MONCLOUD:-8045}:8045"
+    env_file: .env
+    environment:
+      NOM: ${NOM:-Cloud}
+    group_add: ["${DOCKER_GID:-0}"]   # le groupe de la socket de Docker (installer.sh le lit)
+    volumes:
+      - ${SOCKET_DOCKER:-/var/run/docker.sock}:/var/run/docker.sock
+      - ./moncloud-donnees:/donnees     # réglages, mains, historique, empreinte du code d'appairage en cours
+      - ./donnees:/distant:ro           # le journal de Pocketgeist Distant : quand l'IA s'en sert, le navigateur sert
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 128m
     logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
 
 volumes:

@@ -30,10 +30,9 @@ cp "$ICI/index.html" "$ICI/confidentialite.html" "$ICI/llms.txt" "$ICI/icone.png
 # l'extension du navigateur (facultative, PC) : refaite à chaque publication depuis desktop/
 EXT="$ICI/../desktop/src/windows_mcp/pocketgeist/extension_chrome"
 python3 -c "import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(sys.argv[2],n),n) for n in ('manifest.json','fond.js','icone-128.png')]" "$FICHIERS/pocketgeist-extension.zip" "$EXT"
-# le kit du navigateur cloud : compose, script, notice, et le programme Pocketgeist Distant (source Python)
-T="$(mktemp -d)"; mkdir -p "$T/pocketgeist-cloud/distant"
-cp "$ICI/../cloud/docker-compose.yaml" "$ICI/../cloud/installer.sh" "$ICI/../cloud/LISEZMOI.txt" "$T/pocketgeist-cloud/"
-cp "$ICI/../cloud/distant/Dockerfile" "$ICI/../distant/serveur.py" "$T/pocketgeist-cloud/distant/"
+# le kit cloud : compose, script, notice, et les programmes Pocketgeist Distant et Mon cloud (sources Python)
+T="$(mktemp -d)"
+sh "$ICI/../cloud/assembler-kit.sh" "$T/pocketgeist-cloud"
 python3 -c "import sys,zipfile,os; r=sys.argv[2]; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED)
 for b,_,fs in os.walk(r):
   for n in sorted(fs):
