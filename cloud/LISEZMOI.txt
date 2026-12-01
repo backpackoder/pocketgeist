@@ -2,35 +2,56 @@ Pocketgeist : ton cloud
 =======================
 
 Le navigateur où ton IA travaille sur le web, sur ton propre serveur (VPS, NAS, PC Linux allumé), au lieu de ton
-téléphone ou de ton PC, et la page « Mon cloud » qui le gère : l'allumer, l'éteindre (ou l'éteindre tout seul après un
-temps sans usage), voir son écran, une seule main à la fois (les autres regardent), l'historique. Rien ne passe par
-nos serveurs.
+téléphone ou de ton PC, un téléphone Android virtuel si ce serveur le permet, et la page « Mon cloud » qui les gère :
+les allumer, les éteindre (ou les éteindre tout seuls après un temps sans usage), voir leur écran, une seule main à la
+fois (les autres regardent), l'historique. Rien ne passe par nos serveurs.
 
-Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres, et un moyen sûr de le joindre depuis ton téléphone.
+Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres (le téléphone : 4 Go de mémoire en tout au moins, et
+« binder » dans le noyau, voir plus bas), et un moyen sûr de le joindre depuis ton téléphone.
 
 1. Le plus simple : Tailscale (gratuit), sur ce serveur et sur ton téléphone ou ton PC.
    https://tailscale.com/download
-2. Sur le serveur, dans ce dossier :   sh installer.sh
+2. Sur le serveur, dans ce dossier :   sudo sh installer.sh
 3. Dans Pocketgeist : Réglages → Mon navigateur cloud, colle l'adresse et le jeton affichés.
 4. Dans l'appli Claude, demande une tâche sur le web : la bulle de Pocketgeist propose de la faire dans ton cloud.
 5. La page Mon cloud : ouvre l'adresse « Page Mon cloud » affichée (port 8045) et entre le jeton, ou le code
    d'appairage à 6 chiffres affiché (valable 10 minutes, une fois). Un autre code :
       docker compose exec moncloud python serveur.py code
 
+Téléphone virtuel (Android 14, redroid)
+- installer.sh vérifie si ce serveur peut le faire tourner : Android a besoin de « binder », un pilote du noyau Linux.
+  Si binder manque, il essaie de le charger (sudo). L'onglet Téléphone de Mon cloud dit pourquoi s'il est impossible.
+- Créé éteint : allume-le dans Mon cloud. La première fois, installer.sh télécharge Android (~1,6 Go) et construit son
+  écran (quelques minutes) ; le premier démarrage d'Android prend une à deux minutes.
+- Activer binder :
+    Ubuntu :  sudo apt install linux-modules-extra-$(uname -r)    (Debian : le noyau habituel l'a déjà)
+    puis :    sudo modprobe binder_linux devices=binder,hwbinder,vndbinder    (installer.sh le fait aussi)
+  Pour qu'il reste après un redémarrage du serveur :
+    echo binder_linux | sudo tee /etc/modules-load.d/binder.conf
+    echo 'options binder_linux devices=binder,hwbinder,vndbinder' | sudo tee /etc/modprobe.d/binder.conf
+  Beaucoup de VPS ne le permettent pas : ceux qui sont des conteneurs (OpenVZ, LXC) et ceux dont le noyau n'a pas
+  binder et ne peut pas être changé. Il faut alors un VPS « KVM » avec un noyau qui l'a, un NAS ou un PC sous Linux.
+- Un autre Android (redroid, Waydroid…) tourne déjà sur ce serveur : charge binder avec un jeu d'accès de plus
+  (devices=binder,hwbinder,vndbinder,binder1,hwbinder1,vndbinder1) puis :   sudo POCKETGEIST_BINDER=1 sh installer.sh
+- Pas de téléphone :   sudo POCKETGEIST_TELEPHONE=non sh installer.sh
+- Le conteneur du téléphone est « privilégié » (redroid en a besoin) : il a accès aux pilotes de cette machine.
+
 Sécurité
-- Tout passe par le jeton (fichier .env) : la page Mon cloud, l'écran du navigateur (il n'est plus joignable sans
-  lui : son port 3000 reste dans le réseau Docker du kit) et Pocketgeist Distant (port 8043). Ne partage pas le jeton.
+- Tout passe par le jeton (fichier .env) : la page Mon cloud, l'écran du navigateur et celui du téléphone (ils ne
+  sont pas joignables sans lui : leurs ports restent dans le réseau Docker du kit) et Pocketgeist Distant (port 8043).
+  Ne partage pas le jeton.
 - Mon cloud a la socket de Docker de ce serveur : c'est le contrôle de Docker sur cette machine. Son code ne touche
-  qu'aux conteneurs de ce kit (étiquette pocketgeist.cloud=1, même projet) et seulement pour les démarrer, les arrêter
-  ou les redémarrer. Si tu ne veux pas lui donner cet accès, retire le service « moncloud » du docker-compose.yaml.
+  qu'aux conteneurs de ce kit (étiquette pocketgeist.cloud=1, même projet ; navigateur, distant, telephone,
+  ecran-telephone) et seulement pour les démarrer, les arrêter ou les redémarrer. Si tu ne veux pas lui donner cet
+  accès, retire le service « moncloud » du docker-compose.yaml.
 - Avec Tailscale, tous les appareils de ton réseau Tailscale peuvent joindre ces adresses (avec le jeton) : garde un
   réseau Tailscale à toi seul (ou limite l'accès dans ses règles d'accès).
 - Codes d'appairage faux : 5 au plus par adresse et 20 pour tout le serveur en 10 minutes ; au-delà, tout code est refusé.
 
 Sans Tailscale : mets un proxy HTTPS devant (Caddy, nginx…) qui envoie une adresse vers le port 8043 (Pocketgeist
 Distant) et une autre vers le port 8045 (Mon cloud, WebSocket compris), puis relance avec ces adresses :
-   POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_MONCLOUD=https://… sh installer.sh
+   sudo POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_MONCLOUD=https://… sh installer.sh
 
 Arrêter : docker compose down
-Mettre à jour : télécharge le nouveau kit, puis sh installer.sh
+Mettre à jour : télécharge le nouveau kit, puis sudo sh installer.sh
    https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip

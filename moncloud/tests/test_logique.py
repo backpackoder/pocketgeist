@@ -1,5 +1,6 @@
-"""Tests de la logique pure de Mon cloud : mains, délais, jeton et session, appairage, filtre des conteneurs."""
-import os, sys, tempfile, unittest
+"""Tests de la logique pure de Mon cloud : mains, délais, jeton et session, appairage, filtre des conteneurs, et le
+téléphone (variables d'installer.sh, binder dans le noyau, état de son conteneur, détection par detecter-telephone.sh)."""
+import os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import logique as L  # noqa: E402
@@ -147,7 +148,7 @@ class MainsOubliees(unittest.TestCase):
 class Delais(unittest.TestCase):
     def etat(self, toujours=False, delai=60, usage=0, main=None):
         return {"reglages": dict(L.REGLAGES_DEFAUT, toujours=toujours, delai_min=delai),
-                "appareils": {"navigateur": {"main": main}}, "dernier_usage": usage}
+                "appareils": {"navigateur": {"main": main, "dernier_usage": usage}}}
 
     def test_toujours_allume_rallume(self):
         self.assertEqual(L.decider(self.etat(True), "navigateur", "eteint", 0, 10_000), "allumer")
@@ -174,11 +175,16 @@ class Delais(unittest.TestCase):
         h = Horloge(10_000)
         a, _ = appareils(h)
         a.e["reglages"].update(toujours=False, delai_min=60)
-        a.e["dernier_usage"] = 10_000 - 15 * 60
-        self.assertEqual(a.eteint_dans_min("allume"), 45)
-        self.assertIsNone(a.eteint_dans_min("eteint"))
+        a.info("navigateur")["dernier_usage"] = 10_000 - 15 * 60
+        self.assertEqual(a.eteint_dans_min("navigateur", "allume"), 45)
+        self.assertIsNone(a.eteint_dans_min("navigateur", "eteint"))
         a.e["reglages"]["toujours"] = True
-        self.assertIsNone(a.eteint_dans_min("allume"))
+        self.assertIsNone(a.eteint_dans_min("navigateur", "allume"))
+
+    def test_ancien_dernier_usage_repris(self):
+        a = L.Appareils({"dernier_usage": 1234})   # état écrit par l'étape 1 : un seul dernier usage
+        self.assertEqual(a.info("navigateur")["dernier_usage"], 1234)
+        self.assertNotIn("dernier_usage", a.e)
 
     def test_reglages_bornes(self):
         r = dict(L.REGLAGES_DEFAUT)
@@ -186,6 +192,161 @@ class Delais(unittest.TestCase):
         self.assertEqual(r, L.REGLAGES_DEFAUT)
         self.assertEqual(sorted(L.appliquer_reglages(r, {"delai_min": 120, "toujours": False})), ["delai_min", "toujours"])
         self.assertEqual((r["delai_min"], r["toujours"]), (120, False))
+
+
+class DelaisTelephone(unittest.TestCase):
+    """Le téléphone a ses propres réglages de marche ; regarder le navigateur ne l'empêche pas de s'éteindre."""
+
+    def test_reglages_propres(self):
+        h = Horloge(100_000)
+        a, _ = appareils(h)
+        self.assertEqual(L.marche_reglages(a.e["reglages"], "telephone"), (False, 60))   # à la demande par défaut
+        self.assertEqual(L.marche_reglages(a.e["reglages"], "navigateur"), (True, 60))   # toujours allumé par défaut
+        a.regarder("telephone", "Anne")
+        h.t += 61 * 60
+        a.regarder("navigateur", "Anne")   # on regarde le navigateur, plus le téléphone
+        self.assertEqual(L.decider(a.e, "telephone", "allume", 0, h.t), "eteindre")
+        self.assertIsNone(L.decider(a.e, "navigateur", "allume", 0, h.t))
+        self.assertEqual(a.eteint_dans_min("telephone", "allume"), 0)
+
+    def test_toujours_et_delai_du_telephone(self):
+        r = dict(L.REGLAGES_DEFAUT)
+        self.assertEqual(sorted(L.appliquer_reglages(r, {"tel_toujours": True, "tel_delai_min": 30})), ["tel_delai_min", "tel_toujours"])
+        e = {"reglages": r, "appareils": {}}
+        self.assertEqual(L.decider(e, "telephone", "eteint", 0, 10**7), "allumer")
+        r["tel_toujours"] = False
+        e["appareils"]["telephone"] = {"dernier_usage": 10**7 - 31 * 60}
+        self.assertEqual(L.decider(e, "telephone", "allume", 0, 10**7), "eteindre")
+        e["appareils"]["telephone"]["main"] = {"qui": "Anne"}
+        self.assertIsNone(L.decider(e, "telephone", "allume", 0, 10**7))
+        self.assertEqual(L.appliquer_reglages(r, {"tel_delai_min": 4, "tel_toujours": "oui"}), [])
+
+    def test_mains_separees(self):
+        a, _ = appareils()
+        a.prendre("navigateur", "Anne")
+        self.assertEqual(a.prendre("telephone", "Bob"), (True, ""))
+        a.eteint("telephone")
+        self.assertEqual(a.info("navigateur")["main"]["qui"], "Anne")
+
+
+class Telephone(unittest.TestCase):
+    MISC = "260 binder\n261 hwbinder\n262 vndbinder\n272 binder4\n273 hwbinder4\n274 vndbinder4\n 58 memory_bandwidth\n"
+    FS = "nodev\tsysfs\nnodev\tproc\n\text4\n"
+
+    def test_variables_de_l_installateur(self):
+        self.assertEqual(L.telephone_possible({"TELEPHONE": "oui", "TELEPHONE_RAISON": "binderfs"}), (True, "binderfs"))
+        self.assertEqual(L.telephone_possible({"TELEPHONE": "non", "TELEPHONE_RAISON": "conteneur"}), (False, "conteneur"))
+        self.assertEqual(L.telephone_possible({"TELEPHONE": "non", "TELEPHONE_RAISON": "<script>"}), (False, "pas_de_binder"))
+        self.assertEqual(L.telephone_possible({}), (False, "inconnu"))             # kit d'avant l'étape 2
+        self.assertEqual(L.telephone_possible({"TELEPHONE": "peut-etre"}), (False, "inconnu"))
+
+    def test_suffixe(self):
+        self.assertEqual(L.suffixe_binder("4"), "4")
+        for v in ("", None, "0", "04", "100", "a", "4;rm", " "):
+            self.assertEqual(L.suffixe_binder(v), "", v)
+
+    def test_binder_present(self):
+        self.assertTrue(L.binder_present(self.MISC, self.FS))
+        self.assertTrue(L.binder_present(self.MISC, self.FS, "4"))
+        self.assertFalse(L.binder_present(self.MISC, self.FS, "3"))                # jeu choisi absent
+        self.assertFalse(L.binder_present("260 binder\n", self.FS))               # binder seul (Debian par défaut)
+        self.assertTrue(L.binder_present("", self.FS + "nodev\tbinder\n"))        # binderfs
+        self.assertFalse(L.binder_present("", self.FS + "nodev\tbinder\n", "4"))  # binderfs n'a pas de jeu numéroté
+        self.assertFalse(L.binder_present("", ""))
+        self.assertFalse(L.binder_present(None, None))
+
+    def test_marche_du_conteneur(self):
+        self.assertEqual(L.marche_telephone(None, True), "absent")
+        self.assertEqual(L.marche_telephone({"State": "created"}, True), "eteint")
+        self.assertEqual(L.marche_telephone({"State": "exited", "Status": "Exited (137)"}, True), "eteint")
+        self.assertEqual(L.marche_telephone({"State": "running", "Status": "Up 5 seconds (health: starting)"}, True), "demarrage")
+        self.assertEqual(L.marche_telephone({"State": "running", "Status": "Up 2 minutes (unhealthy)"}, True), "demarrage")
+        self.assertEqual(L.marche_telephone({"State": "running", "Status": "Up 2 minutes (healthy)"}, False), "demarrage")
+        self.assertEqual(L.marche_telephone({"State": "running", "Status": "Up 2 minutes (healthy)"}, True), "allume")
+
+
+SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cloud", "detecter-telephone.sh")
+
+
+class Detection(unittest.TestCase):
+    """detecter-telephone.sh (lancé par installer.sh sur le serveur), avec un faux /proc, un faux /dev, un faux modprobe."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.proc, self.dev = os.path.join(self.d.name, "proc"), os.path.join(self.d.name, "dev")
+        os.makedirs(self.proc)
+        os.makedirs(self.dev)
+        self.ecrire("proc/meminfo", "MemTotal:       16303428 kB\nMemFree: 1 kB\n")
+        self.ecrire("proc/filesystems", "nodev\tsysfs\n\text4\n")
+        self.modprobe = os.path.join(self.d.name, "modprobe")
+        self.ecrire("modprobe", "#!/bin/sh\nexit 1\n")
+        os.chmod(self.modprobe, 0o755)
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def ecrire(self, chemin, texte):
+        with open(os.path.join(self.d.name, chemin), "w") as f:
+            f.write(texte)
+
+    def devices(self, suffixe="", noms=("binder", "hwbinder", "vndbinder")):
+        for n in noms:
+            self.ecrire("dev/" + n + suffixe, "")
+
+    def lancer(self, *args, uid="0", arch="x86_64", **env):
+        e = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PG_PROC": self.proc, "PG_DEV": self.dev,
+             "PG_MODPROBE": self.modprobe, "PG_UID": uid, "PG_ARCH": arch,
+             "PG_CONTENEUR": os.path.join(self.d.name, "pas-de-conteneur"), **env}
+        return subprocess.run(["sh", SCRIPT, *args], env=e, capture_output=True, text=True, timeout=30).stdout.strip()
+
+    def test_binder_deja_la(self):
+        self.devices()
+        self.assertEqual(self.lancer(uid="1000"), "oui binder")
+
+    def test_binderfs(self):
+        self.ecrire("proc/filesystems", "nodev\tsysfs\nnodev\tbinder\n")
+        self.assertEqual(self.lancer(uid="1000"), "oui binderfs")
+
+    def test_binder_incomplet(self):
+        self.devices(noms=("binder",))
+        self.assertEqual(self.lancer(), "non binder_incomplet")
+
+    def test_sans_root(self):
+        self.assertEqual(self.lancer(uid="1000"), "non sans_root")
+
+    def test_module_charge(self):
+        self.ecrire("modprobe", f"#!/bin/sh\n[ \"$2\" = devices=binder,hwbinder,vndbinder ] || exit 1\n"
+                                f"for n in binder hwbinder vndbinder; do : > '{self.dev}'/$n; done\n")
+        self.assertEqual(self.lancer(), "oui module_charge")
+
+    def test_pas_de_binder(self):
+        self.assertEqual(self.lancer(), "non pas_de_binder")
+
+    def test_conteneur(self):
+        os.makedirs(os.path.join(self.proc, "vz"))   # OpenVZ
+        self.assertEqual(self.lancer(), "non conteneur")
+
+    def test_jeu_choisi(self):
+        self.devices()
+        self.assertEqual(self.lancer("4"), "non binder_choisi_absent")
+        self.devices("4")
+        self.assertEqual(self.lancer("4"), "oui binder_choisi")
+
+    def test_architecture_memoire_desactive(self):
+        self.devices()
+        self.assertEqual(self.lancer(arch="armv7l"), "non architecture")
+        self.assertEqual(self.lancer(POCKETGEIST_TELEPHONE="non"), "non desactive")
+        self.ecrire("proc/meminfo", "MemTotal:        2000000 kB\n")
+        self.assertEqual(self.lancer(), "non memoire")
+
+    def test_raisons_connues_de_la_page(self):
+        """Chaque raison que le script peut écrire est connue de logique (et donc traduite par la page)."""
+        with open(SCRIPT) as f:
+            texte = f.read()
+        import re
+        vues = set(re.findall(r'echo "(?:oui|non) ([a-z_]+)"', texte))
+        self.assertTrue(vues)
+        self.assertLessEqual(vues, L.RAISONS_OUI | L.RAISONS_NON)
 
 
 class JetonSession(unittest.TestCase):
@@ -286,6 +447,9 @@ class Conteneurs(unittest.TestCase):
         self.assertFalse(L.autorise(self.c(**bon), "autre-projet"))
         self.assertFalse(L.autorise(self.c(**bon), None))
         self.assertFalse(L.autorise(self.c(**{**bon, L.ETIQUETTE_SERVICE: "moncloud"}), "pg"))
+        for service in ("distant", "telephone", "ecran-telephone"):   # les services du téléphone en sont
+            self.assertTrue(L.autorise(self.c(**{**bon, L.ETIQUETTE_SERVICE: service}), "pg"), service)
+        self.assertFalse(L.autorise(self.c(**{**bon, L.ETIQUETTE_SERVICE: "telephone-virtuel"}), "pg"))
         self.assertFalse(L.autorise({"Labels": None}, "pg"))
         self.assertFalse(L.autorise({}, "pg"))
 

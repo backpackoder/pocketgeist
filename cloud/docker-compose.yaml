@@ -1,5 +1,7 @@
-# Pocketgeist : ton cloud (le navigateur de travail de l'IA, sur ton serveur), et sa page « Mon cloud ».
-# Installation : sh installer.sh (crée le jeton, démarre, affiche les adresses, le jeton et un code d'appairage).
+# Pocketgeist : ton cloud (le navigateur de travail de l'IA et un téléphone Android virtuel, sur ton serveur), et sa
+# page « Mon cloud ».
+# Installation : sh installer.sh (crée le jeton, vérifie si ce serveur peut faire tourner le téléphone, démarre, affiche
+# les adresses, le jeton et un code d'appairage).
 # Mon cloud ne gère que les conteneurs qui portent l'étiquette pocketgeist.cloud=1 de ce projet.
 services:
   navigateur:
@@ -72,6 +74,49 @@ services:
     mem_limit: 128m
     logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
 
+  # Le téléphone virtuel : Android 14 dans un conteneur (redroid). Seulement si installer.sh a trouvé « binder » dans le
+  # noyau de ce serveur (TELEPHONE=oui dans .env, qui active le profil « telephone »). Créé éteint : Mon cloud
+  # l'allume à la demande et l'éteint après un temps sans usage. Aucun port publié : adb ne sert que dans le réseau
+  # du kit, à son écran.
+  telephone:
+    image: redroid/redroid:14.0.0_64only-240527
+    profiles: ["telephone"]
+    restart: unless-stopped
+    labels: { pocketgeist.cloud: "1" }
+    privileged: true   # redroid en a besoin (montages et pilotes d'Android) : il voit donc les accès de cette machine
+    command:
+      - androidboot.redroid_width=1080
+      - androidboot.redroid_height=2400
+      - androidboot.redroid_dpi=420
+      - androidboot.redroid_gpu_mode=${TELEPHONE_GPU:-auto}   # auto : la puce graphique s'il y en a une, sinon le processeur
+      - androidboot.use_memfd=true
+    volumes:
+      - telephone:/data   # tout Android (applis, comptes, fichiers) : gardé d'une mise à jour à l'autre
+    mem_limit: 4g
+    # « démarré » = Android a fini de démarrer (Mon cloud lit ce contrôle, il n'entre jamais dans le conteneur)
+    healthcheck:
+      test: ["CMD", "/system/bin/sh", "-c", "[ \"$$(getprop sys.boot_completed)\" = 1 ]"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
+      start_interval: 3s
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+
+  # L'écran du téléphone dans le navigateur (ws-scrcpy, construit ici : dossier ecran-telephone/). Port 8000 dans le
+  # réseau du kit seulement : il passe par Mon cloud (/ecran-telephone/), avec le jeton.
+  ecran-telephone:
+    build: ./ecran-telephone
+    image: pocketgeist-ecran-telephone:cd6cea6-1
+    profiles: ["telephone"]
+    restart: unless-stopped
+    labels: { pocketgeist.cloud: "1" }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 256m
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+
 volumes:
   profil:
   telechargements:
+  telephone:

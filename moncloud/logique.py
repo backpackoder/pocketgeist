@@ -5,7 +5,8 @@
 - l'allumage et l'arrêt automatiques (toujours allumé, ou éteint après un délai sans usage) ;
 - le jeton (en-tête Authorization) et la session du navigateur (cookie signé avec le jeton) ;
 - l'appairage par code à 6 chiffres (10 minutes, essais limités par adresse et pour tout le serveur) ;
-- le filtre des conteneurs : Mon cloud ne touche qu'aux conteneurs de son propre kit.
+- le filtre des conteneurs : Mon cloud ne touche qu'aux conteneurs de son propre kit ;
+- le téléphone virtuel : ce serveur peut-il le faire tourner (binder du noyau), est-il démarré (Android prêt).
 """
 import hashlib, hmac, json, os, secrets, time
 from urllib.parse import urlparse
@@ -14,12 +15,22 @@ from urllib.parse import urlparse
 
 REGLAGES_DEFAUT = {
     "toujours": True,      # navigateur toujours allumé (l'IA s'en sert sans prévenir) ; sinon éteint après delai_min sans usage
-    "delai_min": 60,       # minutes sans usage avant l'arrêt automatique
+    "delai_min": 60,       # minutes sans usage avant l'arrêt automatique du navigateur
+    "tel_toujours": False, # téléphone : allumé à la demande (il prend de 1 à 4 Go de mémoire), éteint après tel_delai_min sans usage
+    "tel_delai_min": 60,
     "main_page_min": 1,    # main prise depuis la page, lâchée après avoir quitté la page
     "main_ia_min": 15,     # main d'une IA (ou d'une appli) lâchée sans activité
 }
 # bornes des réglages en minutes (une semaine au plus pour les délais longs)
-BORNES = {"delai_min": (5, 10080), "main_page_min": (1, 1440), "main_ia_min": (5, 10080)}
+BORNES = {"delai_min": (5, 10080), "tel_delai_min": (5, 10080), "main_page_min": (1, 1440), "main_ia_min": (5, 10080)}
+# les réglages de marche propres à chaque appareil : (toujours allumé, délai sans usage) ; les délais des mains sont communs
+REGLAGES_MARCHE = {"navigateur": ("toujours", "delai_min"), "telephone": ("tel_toujours", "tel_delai_min")}
+
+
+def marche_reglages(reglages, appareil):
+    """(toujours allumé, délai en minutes) de cet appareil."""
+    t, d = REGLAGES_MARCHE.get(appareil, REGLAGES_MARCHE["navigateur"])
+    return bool(reglages.get(t, REGLAGES_DEFAUT[t])), int(reglages.get(d, REGLAGES_DEFAUT[d]))
 PAGE_SILENCE = 120          # main prise depuis la page : libérée après 2 min sans signe de vie (appli tuée sans prévenir)
 ABSENT_DEMANDE_PAGE = 60    # une demande est accordée d'office si celui qui a la main ne donne plus signe de vie
 ABSENT_DEMANDE_IA = 3 * 60
@@ -29,9 +40,10 @@ SPECTATEUR_VU = 150         # un spectateur sans signe de vie depuis 2 min 30 ne
 def appliquer_reglages(reglages, demande):
     """Change les réglages permis par une demande de la page ; ignore les valeurs hors bornes. Renvoie les clés changées."""
     changes = []
-    if isinstance(demande.get("toujours"), bool):
-        reglages["toujours"] = demande["toujours"]
-        changes.append("toujours")
+    for cle in ("toujours", "tel_toujours"):
+        if isinstance(demande.get(cle), bool):
+            reglages[cle] = demande[cle]
+            changes.append(cle)
     for cle, (bas, haut) in BORNES.items():
         v = demande.get(cle)
         if isinstance(v, int) and not isinstance(v, bool) and bas <= v <= haut:
@@ -49,8 +61,8 @@ def nom_valide(q):
 # ---------- les mains ----------
 
 class Appareils:
-    """L'état partagé des appareils (pour l'instant le navigateur ; le téléphone viendra) : qui a la main, qui la demande,
-    qui regarde. `noter(appareil, qui, quoi, detail)` écrit l'historique ; `horloge` est remplaçable pour les essais.
+    """L'état partagé des appareils (le navigateur, le téléphone) : qui a la main, qui la demande, qui regarde, le
+    dernier usage de chacun (regarder le navigateur n'empêche pas le téléphone de s'éteindre). `noter(appareil, qui, quoi, detail)` écrit l'historique ; `horloge` est remplaçable pour les essais.
     Les « quoi » de l'historique sont des codes, traduits par la page."""
 
     def __init__(self, etat, noter=None, horloge=time.time):
@@ -59,7 +71,9 @@ class Appareils:
         self.e.setdefault("reglages", dict(REGLAGES_DEFAUT))
         for k, v in REGLAGES_DEFAUT.items():
             self.e["reglages"].setdefault(k, v)
-        self.e.setdefault("dernier_usage", 0)
+        ancien = self.e.pop("dernier_usage", None)   # étape 1 : un seul dernier usage, celui du navigateur
+        if ancien:
+            self.info("navigateur").setdefault("dernier_usage", ancien)
         self.noter = noter or (lambda *a: None)
         self.horloge = horloge
 
@@ -73,7 +87,7 @@ class Appareils:
         a = self.info(appareil)
         t = self.maintenant()
         a["activite"] = t
-        self.e["dernier_usage"] = t
+        a["dernier_usage"] = t
         m = a.get("main")
         if qui and m and m["qui"] == qui:
             m["vu"] = t
@@ -188,27 +202,27 @@ class Appareils:
             if a.get("spectateurs"):
                 a["spectateurs"] = {k: v for k, v in a["spectateurs"].items() if t - v < SPECTATEUR_VU}
 
-    def eteint_dans_min(self, marche, usage=0):
-        """Minutes avant l'arrêt automatique (None : toujours allumé ou déjà éteint ; une main prise le retarde)."""
-        r = self.e["reglages"]
-        if r["toujours"] or marche == "eteint":
+    def eteint_dans_min(self, appareil, marche, usage=0):
+        """Minutes avant l'arrêt automatique (None : toujours allumé, éteint ou absent ; une main prise le retarde)."""
+        toujours, delai = marche_reglages(self.e["reglages"], appareil)
+        if toujours or marche in ("eteint", "absent"):
             return None
-        dernier = max(self.e.get("dernier_usage", 0), usage or 0)
-        return max(0, int((dernier + r["delai_min"] * 60 - self.maintenant()) / 60))
+        dernier = max(self.info(appareil).get("dernier_usage", 0), usage or 0)
+        return max(0, int((dernier + delai * 60 - self.maintenant()) / 60))
 
 
 def decider(etat, appareil, marche, usage=0, maintenant=None):
     """Ce que la surveillance doit faire de l'appareil : 'allumer', 'eteindre' ou None.
     usage : dernier usage vu ailleurs (journal de Pocketgeist Distant), en secondes depuis 1970."""
     maintenant = time.time() if maintenant is None else maintenant
-    r = etat["reglages"]
+    toujours, delai = marche_reglages(etat["reglages"], appareil)
     a = etat["appareils"].get(appareil, {})
     if marche == "absent":
         return None
-    if r["toujours"]:
+    if toujours:
         return "allumer" if marche == "eteint" else None
-    dernier = max(etat.get("dernier_usage", 0), usage or 0)
-    if marche != "eteint" and not a.get("main") and maintenant - dernier > r["delai_min"] * 60:
+    dernier = max(a.get("dernier_usage", 0), usage or 0)
+    if marche != "eteint" and not a.get("main") and maintenant - dernier > delai * 60:
         return "eteindre"
     return None
 
@@ -332,7 +346,9 @@ class Appairage:
 ETIQUETTE = "pocketgeist.cloud"
 ETIQUETTE_PROJET = "com.docker.compose.project"
 ETIQUETTE_SERVICE = "com.docker.compose.service"
-SERVICES = {"navigateur", "distant"}   # les seuls conteneurs que Mon cloud démarre, arrête ou redémarre
+# les seuls conteneurs que Mon cloud démarre, arrête ou redémarre (le navigateur et son Pocketgeist Distant, le
+# téléphone et son écran)
+SERVICES = {"navigateur", "distant", "telephone", "ecran-telephone"}
 
 
 def etiquettes(c):
@@ -346,3 +362,54 @@ def autorise(c, projet):
     e = etiquettes(c)
     return (bool(projet) and e.get(ETIQUETTE) == "1" and e.get(ETIQUETTE_PROJET) == projet
             and e.get(ETIQUETTE_SERVICE) in SERVICES)
+
+
+# ---------- le téléphone virtuel ----------
+
+# Raisons écrites par installer.sh (detecter-telephone.sh) dans .env, et celles vues ici en marche ; la page les traduit.
+RAISONS_OUI = {"binder", "binderfs", "module_charge", "binder_choisi"}
+RAISONS_NON = {"desactive", "architecture", "memoire", "binder_incomplet", "binder_choisi_absent", "sans_root",
+               "conteneur", "pas_de_binder", "binder_disparu", "inconnu"}
+
+
+def telephone_possible(env):
+    """(possible, raison) d'après les variables écrites par installer.sh. Sans elles (kit d'avant), « inconnu »."""
+    v = str(env.get("TELEPHONE", "")).strip().lower()
+    raison = str(env.get("TELEPHONE_RAISON", "")).strip()
+    if v == "oui":
+        return True, raison if raison in RAISONS_OUI else "binder"
+    if v == "non":
+        return False, raison if raison in RAISONS_NON else "pas_de_binder"
+    return False, "inconnu"
+
+
+def suffixe_binder(v):
+    """Le jeu d'accès binder choisi (TELEPHONE_BINDER : un nombre de 1 à 99, pour un serveur où un autre Android
+    tourne déjà), ou "" (les noms habituels). Toute autre valeur est ignorée."""
+    v = str(v or "").strip()
+    return v if v.isdigit() and 1 <= int(v) <= 99 and not v.startswith("0") else ""
+
+
+def binder_present(misc, filesystems, suffixe=""):
+    """binder est-il là, en ce moment, dans le noyau ? misc : le texte de /proc/misc (les pilotes binder, binder_linux
+    chargé avec devices=…) ; filesystems : celui de /proc/filesystems (binderfs : chaque Android monte le sien).
+    Avec un suffixe (jeu choisi), il faut ses trois accès. Les deux fichiers sont ceux du noyau, vus pareils depuis
+    un conteneur."""
+    noms = {l.split()[1] for l in (misc or "").splitlines() if len(l.split()) == 2}
+    jeu = {"binder" + suffixe, "hwbinder" + suffixe, "vndbinder" + suffixe}
+    if jeu <= noms:
+        return True
+    if suffixe:
+        return False
+    return any(l.split()[-1] == "binder" for l in (filesystems or "").splitlines() if l.split())
+
+
+def marche_telephone(conteneur, ecran_repond):
+    """L'état du téléphone d'après son conteneur (liste de l'API Docker) : 'absent', 'eteint', 'demarrage' ou 'allume'.
+    Allumé = Android a fini de démarrer (contrôle de santé du compose : sys.boot_completed = 1) et son écran répond."""
+    if not conteneur:
+        return "absent"
+    if conteneur.get("State") != "running":
+        return "eteint"
+    sante = str(conteneur.get("Status", ""))
+    return "allume" if "(healthy)" in sante and ecran_repond else "demarrage"
