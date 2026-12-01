@@ -19,6 +19,7 @@ import com.backpackoder.pocketgeist.events.model.EventType
 import com.backpackoder.pocketgeist.pocketgeist.AccesClient
 import com.backpackoder.pocketgeist.pocketgeist.Appairage
 import com.backpackoder.pocketgeist.pocketgeist.Ecran
+import com.backpackoder.pocketgeist.pocketgeist.Feuille
 
 /** Pocketgeist : réglages, sans cloud. Les autorisations système s'ouvrent dans Android. */
 class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
@@ -62,6 +63,8 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                     else androidx.core.os.LocaleListCompat.forLanguageTags(code))
             }
         }
+
+        val apparence = carteApparence()
 
         val appareils = e.carte(getString(R.string.pg_section_appareils), getString(R.string.pg_appareils_detail))
         listeAppareils = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
@@ -223,7 +226,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val entete = e.colonne.getChildAt(0)
         // l'essentiel d'abord ; les autorisations Android seulement s'il en manque une, sinon dans « Avancé » (05/11/2026)
         val manque = !sansRestrictionBatterie() || !notifsAutorisees()
-        val principales = listOf(vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue)) + (if (manque) listOf(vue(perms)) else emptyList())
+        val principales = listOf(vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue), vue(apparence)) + (if (manque) listOf(vue(perms)) else emptyList())
         val cloud = carteCloud()
         val ajout = e.carte(getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail))
         e.bouton(ajout, "➕  " + getString(R.string.pg_appareil_ajouter)) { ajouterAppareil() }
@@ -250,44 +253,56 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         carteMiseAJour(apropos)
         e.bouton(apropos, "📄  " + getString(R.string.pg_licences_titre)) { startActivity(Intent(this, LicencesActivity::class.java)) }
 
-        setContentView(e.racine)
+        // l'onglet Réglages de la barre du bas ; un identifiant fixe : la position dans la page revient après un
+        // changement de thème (l'écran est refait)
+        e.racine.id = R.id.pg_defilement_reglages
+        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
+        val barre = O.barre(this, O.REGLAGES) { o -> if (o == O.REGLAGES) e.racine.smoothScrollTo(0, 0) else O.revenir(this, o) }
+        setContentView(O.habiller(this, e.racine, barre))
+        // retour : la feuille ouverte se ferme d'elle-même ; ici, retour au premier onglet (Accueil)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { O.revenir(this@SettingsActivity, O.ACCUEIL) }
+        })
+    }
+
+    /** Apparence : le thème (Système, Clair, Sombre, Nuit), choisi dans une feuille. */
+    private fun carteApparence(): android.widget.LinearLayout {
+        val A = com.backpackoder.pocketgeist.pocketgeist.Apparence
+        val carte = e.carte(getString(R.string.pg_section_apparence))
+        val noms = mapOf(A.SYSTEME to R.string.pg_theme_systeme, A.CLAIR to R.string.pg_theme_clair,
+            A.SOMBRE to R.string.pg_theme_sombre, A.NUIT to R.string.pg_theme_nuit)
+        val icones = mapOf(A.SYSTEME to "📱", A.CLAIR to "☀", A.SOMBRE to "🌙", A.NUIT to "🌑")
+        val actuel = A.choix(this)
+        e.bouton(carte, icones.getValue(actuel) + "  " + getString(R.string.pg_theme) + " : " + getString(noms.getValue(actuel))) {
+            Feuille.ouvrir(this, getString(R.string.pg_theme), getString(R.string.pg_theme_detail),
+                actions = A.CHOIX.map { t ->
+                    val oui = t == A.choix(this)
+                    Feuille.Action(icones.getValue(t), getString(noms.getValue(t)) + if (oui) "  ✓" else "",
+                        if (oui) Feuille.Genre.PRINCIPAL else Feuille.Genre.SECONDAIRE) { A.changer(this, t) }
+                })
+        }
+        return carte
     }
 
     private var majApropos: (() -> Unit)? = null
 
-    /** Mon navigateur cloud : le navigateur de l'IA installé sur mon VPS ou mon NAS (kit de la page de téléchargement). */
+    /** Mon cloud : le serveur de la personne (kit de la page de téléchargement), relié par la même feuille que l'onglet. */
     private fun carteCloud(): android.widget.LinearLayout {
         val D = com.backpackoder.pocketgeist.pocketgeist.Distant
-        val F = com.backpackoder.pocketgeist.pocketgeist.Feuille
+        val M = com.backpackoder.pocketgeist.pocketgeist.MonCloud
         val carte = e.carte(getString(R.string.pg_cloud_titre), getString(R.string.pg_cloud_detail))
         val etat = e.note(carte, "")
         fun maj() {
-            val a = D.adresseReglee(this)
+            val a = M.adresse(this).ifBlank { D.adresseReglee(this) }
             etat.text = when {
                 a.isBlank() -> getString(R.string.pg_cloud_aucun)
-                D.pret() -> "● " + getString(R.string.pg_cloud_relie, D.nom.ifBlank { a })
+                M.relie(this) || D.pret() -> "● " + getString(R.string.pg_cloud_relie, M.nom(this).ifBlank { a })
                 else -> getString(R.string.pg_cloud_attente, a)
             }
         }
         maj()
         e.bouton(carte, "⚙  " + getString(R.string.pg_cloud_regler)) {
-            val adresse = F.champ(this, getString(R.string.pg_cloud_adresse_indice), D.adresseReglee(this),
-                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
-            val jeton = F.champ(this, getString(R.string.pg_cloud_jeton_indice), "",
-                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
-            lateinit var feuille: com.backpackoder.pocketgeist.pocketgeist.Feuille.Ouverte
-            // la feuille reste ouverte tant que la saisie est refusée : rien de ce qui a été tapé n'est perdu
-            val actions = mutableListOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("💾", getString(R.string.pg_enregistrer), fermer = false) {
-                val a = adresse.text.toString().trim(); val j = jeton.text.toString().trim()
-                // https, ou http seulement vers une adresse privée (Tailscale, réseau de la maison)
-                if (!a.startsWith("https://") && !Regex("^http://(100|10|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\.").containsMatchIn(a)) {
-                    android.widget.Toast.makeText(this, R.string.pg_cloud_adresse_invalide, android.widget.Toast.LENGTH_LONG).show()
-                } else if (j.length < 16) {
-                    android.widget.Toast.makeText(this, R.string.pg_cloud_jeton_invalide, android.widget.Toast.LENGTH_LONG).show()
-                } else { D.regler(this, a, j); feuille.fermer(); maj(); etat.postDelayed({ maj() }, 4000) }
-            })
-            if (D.adresseReglee(this).isNotBlank()) actions += com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🗑", getString(R.string.pg_cloud_oublier), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) { D.oublier(this); maj() }
-            feuille = F.ouvrir(this, getString(R.string.pg_cloud_titre), getString(R.string.pg_cloud_feuille), F.champs(this, adresse, jeton), actions)
+            com.backpackoder.pocketgeist.ui.RelierCloud.ouvrir(this) { maj(); etat.postDelayed({ maj() }, 4000) }
         }
         return carte
     }
@@ -330,7 +345,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
             val plein = maj.disponible != null
             boutonMaj.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 if (plein) couleur(R.color.pg_accent) else android.graphics.Color.TRANSPARENT)
-            boutonMaj.setTextColor(couleur(if (plein) R.color.pg_fond else R.color.pg_accent))
+            boutonMaj.setTextColor(couleur(if (plein) R.color.pg_sur_bouton else R.color.pg_accent))
         }
         majApropos = maj2
         maj2()

@@ -226,13 +226,13 @@ def _etapes(s, panneau) -> None:
     _bravo(s)
     # 7) la fenêtre de Pocketgeist et ses réglages
     panneau.ouvrir_fenetre("accueil")
-    s.consigner(_t("Voici la fenêtre de Pocketgeist (toujours dans le menu Démarrer). Clique sur la "
-                   "roue dentée, en haut à droite : c'est là que tu choisis l'accord, la pause, les sons, les "
+    s.consigner(_t("Voici la fenêtre de Pocketgeist (toujours dans le menu Démarrer). Clique sur "
+                   "Réglages, en bas à droite : c'est là que tu choisis l'accord, la pause, les sons, les "
                    "protections et les applis interdites à l'IA",
-                   "Here is the Pocketgeist window (always in the Start menu). Click the gear at the "
-                   "top right: that's where you choose consent, pause, sounds, protections and the apps the AI may not "
+                   "Here is the Pocketgeist window (always in the Start menu). Click Settings at the "
+                   "bottom right: that's where you choose consent, pause, sounds, protections and the apps the AI may not "
                    "use", "Esta es la ventana de Pocketgeist (siempre en el menú Inicio). Haz clic en "
-                   "la rueda dentada, arriba a la derecha: ahí eliges el permiso, la pausa, los sonidos, las "
+                   "Ajustes, abajo a la derecha: ahí eliges el permiso, la pausa, los sonidos, las "
                    "protecciones y las apps prohibidas a la IA"))
     time.sleep(0.6)
     from windows_mcp.pocketgeist import fenetre

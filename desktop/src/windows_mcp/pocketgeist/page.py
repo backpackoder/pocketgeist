@@ -1,5 +1,9 @@
 """Pocketgeist Desktop : la page de la fenêtre de l'appli (HTML, CSS et JavaScript d'un seul tenant), servie par
-fenetre.py. Même style que l'appli du téléphone (couleurs, cartes, boutons). Textes en français, anglais, espagnol."""
+fenetre.py. Même style que l'appli du téléphone (couleurs, cartes, boutons). Textes en français, anglais, espagnol.
+
+Thèmes (01/12/2026) : réglage « theme » (systeme, clair, sombre, nuit). Toutes les couleurs sont dans THEMES, plus bas,
+et nulle part ailleurs : les changer là suffit. « Système » suit Windows (clair ou sombre). Clair et Nuit sont des
+couleurs d'attente, pas encore choisies par le propriétaire. La bulle (panneau.py, Tk) garde ses propres couleurs."""
 
 PAGE = r"""<!doctype html>
 <html lang="fr">
@@ -9,18 +13,19 @@ PAGE = r"""<!doctype html>
 <link rel="icon" href="/pocketgeist/icone.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{--fond:#13101E;--carte:#1E1830;--carte2:#251E3B;--bord:#2E2645;--texte:#EEE9FF;--doux:#A69DC4;--accent:#B39DFF;
---violet:#7C5CFA;--ok:#5EE6A0;--alerte:#FFB45E;--erreur:#FF7A85;--rayon:18px}
+:root{--rayon:18px}
+/*THEMES*/
+html.fondu body,html.fondu .carte,html.fondu .rond,html.fondu button.b,html.fondu input,html.fondu textarea,html.fondu .choix label{transition:background-color .3s,color .3s,border-color .3s}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
 -webkit-font-smoothing:antialiased;user-select:none}
 body{display:flex;flex-direction:column;height:100vh;overflow:hidden}
 main{flex:1;overflow-y:auto;padding:22px 20px 28px;scroll-behavior:smooth}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:#3A3158;border-radius:10px;border:3px solid transparent;background-clip:padding-box}
-::-webkit-scrollbar-thumb:hover{background:#4E4378;background-clip:padding-box;border:3px solid transparent}
+::-webkit-scrollbar-thumb{background:var(--bord);border-radius:10px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--violet) 45%,var(--bord));background-clip:padding-box;border:3px solid transparent}
 ::-webkit-scrollbar-button{display:none;height:0}
-.perdu{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#3A2A1A;border:1px solid #FFB45E66;color:var(--alerte);
+.perdu{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:color-mix(in srgb,var(--alerte) 14%,var(--carte));border:1px solid color-mix(in srgb,var(--alerte) 40%,transparent);color:var(--alerte);
 padding:8px 16px;border-radius:12px;font-size:13.5px;z-index:9;animation:apparait .2s}
 .entete{display:flex;align-items:center;gap:12px;margin:2px 0 18px}
 .entete img{width:42px;height:42px;filter:drop-shadow(0 4px 12px #7C5CFA55)}
@@ -41,10 +46,10 @@ padding:8px 16px;border-radius:12px;font-size:13.5px;z-index:9;animation:apparai
 .echange .rep{color:var(--accent);margin-top:3px}
 .question-ia{border:1px solid var(--accent)}.etiquette{font-size:12px;font-weight:600;color:var(--accent);margin-bottom:6px;letter-spacing:.02em}
 .fil-bulles{display:flex;flex-direction:column;gap:8px}.bul{max-width:85%;padding:9px 12px;border-radius:14px;line-height:1.4;animation:apparait .18s ease}
-.bul.ia{align-self:flex-start;background:var(--fond);border:1px solid var(--bord)}.bul.moi{align-self:flex-end;background:var(--accent);color:#14111f}
-.danger-texte{color:#ff8a8f}.licence{white-space:pre-wrap;font-size:11.5px;color:var(--doux);max-height:320px;overflow:auto;margin:8px 0 4px}.repli{padding:8px 0;border-top:1px solid var(--bord)}.repli:first-child{border-top:0}.repli>summary{display:block;cursor:pointer;line-height:1.45}@keyframes apparait{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.voile{position:fixed;top:92px;left:50%;transform:translateX(-50%);background:rgba(20,17,31,.94);color:#f2eeff;border:1px solid var(--violet);border-radius:16px;padding:8px 10px 8px 16px;font-size:14px;z-index:6;max-width:90%;text-align:center;display:flex;align-items:center;gap:6px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
-.cmd{font:13px Consolas,'Cascadia Mono',monospace;white-space:pre-wrap;word-break:break-all;background:#0b0914;border:1px solid var(--bord);border-radius:12px;padding:12px;margin:0;max-height:55vh;overflow:auto;color:#fff;user-select:text}
+.bul.ia{align-self:flex-start;background:var(--fond);border:1px solid var(--bord)}.bul.moi{align-self:flex-end;background:var(--bouton);color:var(--sur-bouton)}
+.danger-texte{color:var(--erreur)}.licence{white-space:pre-wrap;font-size:11.5px;color:var(--doux);max-height:320px;overflow:auto;margin:8px 0 4px}.repli{padding:8px 0;border-top:1px solid var(--bord)}.repli:first-child{border-top:0}.repli>summary{display:block;cursor:pointer;line-height:1.45}@keyframes apparait{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.voile{position:fixed;top:92px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--carte) 94%,transparent);color:var(--texte);border:1px solid var(--violet);border-radius:16px;padding:8px 10px 8px 16px;font-size:14px;z-index:6;max-width:90%;text-align:center;display:flex;align-items:center;gap:6px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.cmd{font:13px Consolas,'Cascadia Mono',monospace;white-space:pre-wrap;word-break:break-all;background:var(--fond);border:1px solid var(--bord);border-radius:12px;padding:12px;margin:0;max-height:55vh;overflow:auto;color:var(--texte);user-select:text}
 .halo{position:fixed;left:0;right:0;bottom:0;top:78px;pointer-events:none;border-radius:14px;border:4px solid transparent;display:none}
 .halo.ia{display:block;border-color:#7c5cfa;box-shadow:inset 0 0 22px #7c5cfa88;animation:halo 2.4s ease-in-out infinite}
 .halo.moi{display:block;border-color:#ffb45e;box-shadow:inset 0 0 22px #ffb45e88}
@@ -59,33 +64,35 @@ display:grid;place-items:center;cursor:pointer;transition:transform .15s,backgro
 @keyframes monte{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .section{font:700 11.5px "Segoe UI",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin:22px 4px 10px}
 .etat{display:flex;gap:14px;align-items:flex-start}
-.pastille{width:14px;height:14px;border-radius:50%;margin-top:7px;flex:none;background:var(--doux);box-shadow:0 0 0 5px #A69DC41a}
-.pastille.ok{background:var(--ok);box-shadow:0 0 0 5px #5EE6A01f}.pastille.attention{background:var(--alerte);box-shadow:0 0 0 5px #FFB45E22}
+.pastille{width:14px;height:14px;border-radius:50%;margin-top:7px;flex:none;background:var(--doux);box-shadow:0 0 0 5px color-mix(in srgb,var(--doux) 10%,transparent)}
+.pastille.ok{background:var(--ok);box-shadow:0 0 0 5px color-mix(in srgb,var(--ok) 12%,transparent)}.pastille.attention{background:var(--alerte);box-shadow:0 0 0 5px color-mix(in srgb,var(--alerte) 13%,transparent)}
+.pastille.erreur{background:var(--erreur);box-shadow:0 0 0 5px color-mix(in srgb,var(--erreur) 12%,transparent)}
 .pastille.vit{animation:pouls 1.6s ease-in-out infinite}
-@keyframes pouls{50%{box-shadow:0 0 0 10px #5EE6A000}}
+@keyframes pouls{50%{box-shadow:0 0 0 10px transparent}}
 .etat h2{font:700 21px "Segoe UI Variable Display","Segoe UI",sans-serif;margin:0}
 .doux{color:var(--doux)}.petit{font-size:13px}
 .boutons{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-button.b{border:0;border-radius:14px;padding:11px 18px;font:600 14.5px "Segoe UI",sans-serif;color:#fff;cursor:pointer;
-background:var(--violet);transition:transform .12s,filter .15s,box-shadow .15s;box-shadow:0 6px 18px #7C5CFA40}
+button.b{border:0;border-radius:14px;padding:11px 18px;font:600 14.5px "Segoe UI",sans-serif;color:var(--sur-bouton);cursor:pointer;
+background:var(--bouton);transition:transform .12s,filter .15s,box-shadow .15s;box-shadow:0 6px 18px color-mix(in srgb,var(--bouton) 25%,transparent)}
 button.b:hover{filter:brightness(1.12);transform:translateY(-1px)}button.b:active{transform:scale(.97)}
-button.b.second{background:var(--carte2);box-shadow:none;border:1px solid var(--bord)}
-button.b.danger{background:#E5484D;box-shadow:0 6px 18px #E5484D40}
+button.b.second{background:var(--carte2);color:var(--texte);box-shadow:none;border:1px solid var(--bord)}
+button.b.danger{background:var(--danger);color:var(--sur-bouton);box-shadow:0 6px 18px color-mix(in srgb,var(--danger) 25%,transparent)}
+button.b.second.danger-texte{color:var(--erreur)}
 button.b:disabled{opacity:.45;cursor:default;transform:none}
 .ligne{display:flex;align-items:center;gap:12px;padding:13px 4px;border-top:1px solid var(--bord);cursor:pointer;border-radius:10px}
-.ligne:first-of-type{border-top:0}.ligne:hover{background:#ffffff05}
+.ligne:first-of-type{border-top:0}.ligne:hover{background:color-mix(in srgb,var(--texte) 3%,transparent)}
 .ligne .t{flex:1}.ligne .t b{display:block;font-weight:500;font-size:15.5px}.ligne .t span{color:var(--doux);font-size:13px}
 .chev{color:var(--doux);font-size:18px}
 .inter{position:relative;width:46px;height:26px;flex:none;cursor:pointer}
-.inter input{display:none}.inter i{position:absolute;inset:0;border-radius:20px;background:#3A3355;transition:.2s}
+.inter input{display:none}.inter i{position:absolute;inset:0;border-radius:20px;background:color-mix(in srgb,var(--doux) 40%,var(--carte));transition:.2s}
 .inter i:after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
-.inter input:checked+i{background:var(--violet)}.inter input:checked+i:after{left:23px}
+.inter input:checked+i{background:var(--bouton)}.inter input:checked+i:after{left:23px}
 .choix{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .choix label{display:flex;gap:12px;padding:12px 14px;border:1px solid var(--bord);border-radius:14px;cursor:pointer;
 transition:border-color .15s,background .15s}
-.choix label:hover{border-color:#4A3F70}
+.choix label:hover{border-color:color-mix(in srgb,var(--violet) 50%,var(--bord))}
 .choix input{accent-color:var(--violet);margin-top:3px}
-.choix label.on{border-color:var(--violet);background:#7C5CFA14}
+.choix label.on{border-color:var(--violet);background:color-mix(in srgb,var(--violet) 8%,transparent)}
 .choix b{font-weight:500}.choix span{display:block;color:var(--doux);font-size:13px}
 .titre-r{font-weight:600;margin:16px 2px 0}
 textarea,input[type=text],input[type=password],select{width:100%;background:var(--fond);border:1px solid var(--bord);border-radius:14px;
@@ -94,33 +101,69 @@ textarea:focus,input:focus,select:focus{border-color:var(--violet)}
 textarea{min-height:110px;resize:vertical}
 .fil{display:flex;flex-direction:column;gap:10px;margin-top:4px}
 .msg{max-width:88%;padding:11px 14px;border-radius:16px;white-space:pre-wrap;user-select:text;animation:monte .25s ease both}
-.msg.moi{align-self:flex-end;background:var(--violet);border-bottom-right-radius:6px}
+.msg.moi{align-self:flex-end;background:var(--bouton);color:var(--sur-bouton);border-bottom-right-radius:6px}
 .msg.ia{align-self:flex-start;background:var(--carte2);border:1px solid var(--bord);border-bottom-left-radius:6px}
 .statut{display:flex;align-items:center;gap:10px;color:var(--accent);font-size:14px;margin-top:12px}
 .statut i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:clign 1s infinite}
 @keyframes clign{50%{opacity:.25}}
 .histo{display:flex;align-items:center;gap:10px;padding:12px 4px;border-top:1px solid var(--bord)}
 .histo:first-child{border-top:0}.histo .t{flex:1;cursor:pointer}.histo .x{color:var(--doux);cursor:pointer;padding:4px 8px;border-radius:8px}
-.histo .x:hover{color:var(--erreur);background:#FF7A8514}
+.histo .x:hover{color:var(--erreur);background:color-mix(in srgb,var(--erreur) 8%,transparent)}
 .vide{color:var(--doux);text-align:center;padding:16px}
 .appli{display:flex;align-items:center;gap:12px;padding:9px 4px;border-top:1px solid var(--bord)}
 .appli:first-child{border-top:0}.appli span{flex:1}
-.pied{color:#6f6894;font-size:12.5px;text-align:center;margin-top:18px}
+.pied{color:var(--doux);opacity:.8;font-size:12.5px;text-align:center;margin-top:18px}
 details.plus summary{cursor:pointer;color:var(--accent);padding:16px 6px;font-size:15px;list-style-position:inside}
 .lien{color:var(--accent);cursor:pointer;text-decoration:none;font-size:13.5px}.lien:hover{text-decoration:underline}
 .annonces{margin:12px 0 0;padding:0;list-style:none;max-height:150px;overflow:auto}
 .annonces li{padding:3px 0;color:var(--doux);font-size:13.5px}.annonces li:last-child{color:var(--texte)}
-.annonces b{color:#9d8fd0;margin-right:6px;font-weight:600}
+.annonces b{color:var(--accent);margin-right:6px;font-weight:600}
 .etapes{margin:12px 0 10px;padding-left:22px}.etapes li{margin:0 0 10px;line-height:1.5}
 button.b.mini{padding:6px 12px;font-size:13px;margin-left:6px}
 .fond-modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;animation:apparait .2s}
 @keyframes apparait{from{opacity:0}}
 .modal{background:var(--carte);border:1px solid var(--bord);border-radius:22px;padding:22px;width:min(420px,88vw);animation:monte .25s}
 .modal h3{margin:0 0 8px;font-size:19px}
+/* la barre d'onglets du bas : Accueil, Mon cloud, Réglages (comme l'appli du téléphone, 01/12/2026) */
+.onglets{display:flex;background:var(--carte);border-top:1px solid var(--bord);padding:6px 6px 8px;flex:none}
+.onglets.cache{display:none}
+.onglet{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:transparent;color:var(--doux);cursor:pointer;
+font:500 12.5px "Segoe UI",sans-serif;padding:2px 0;border-radius:14px;min-height:52px;justify-content:center}
+.onglet .pas{width:60px;height:32px;border-radius:16px;display:grid;place-items:center;transition:background .18s,transform .18s}
+.onglet svg{width:22px;height:22px}.onglet:hover .pas{background:color-mix(in srgb,var(--texte) 5%,transparent)}
+.onglet.actif{color:var(--texte);font-weight:700}.onglet.actif svg{color:var(--accent)}.onglet.actif .pas{background:var(--carte2);animation:pastille .18s ease}
+@keyframes pastille{from{transform:scaleX(.6);opacity:.4}}
+/* état vide : rien de relié */
+.vide-etat{text-align:center;padding:30px 22px}.vide-etat h2{font:700 20px "Segoe UI Variable Display","Segoe UI",sans-serif;margin:10px 0 6px}
+.grand-icone{width:64px;height:64px;margin:0 auto;border-radius:20px;display:grid;place-items:center;color:var(--accent);
+background:color-mix(in srgb,var(--violet) 12%,transparent)}.grand-icone svg{width:34px;height:34px}
+.appareil-mc{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid var(--bord)}.appareil-mc:first-of-type{border-top:0}
+.appareil-mc .pastille{margin-top:0}.appareil-mc .t{flex:1}.appareil-mc .t b{display:block;font-weight:500}.appareil-mc .t span{color:var(--doux);font-size:13px}
+.adresse{font:13px Consolas,"Cascadia Mono",monospace;color:var(--doux);overflow-wrap:anywhere;user-select:text}
+/* la feuille du bas (choix, liaison) : monte du bas, se ferme en touchant le fond */
+.fond-feuille{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-end;justify-content:center;background:transparent;transition:background .22s}
+.fond-feuille.ouverte{background:#0009}
+.feuille{background:var(--carte);border:1px solid var(--bord);border-bottom:0;border-radius:24px 24px 0 0;padding:10px 20px 20px;
+width:min(560px,100%);max-height:90vh;overflow-y:auto;transform:translateY(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);box-shadow:0 -10px 40px #0005}
+.fond-feuille.ouverte .feuille{transform:none}
+.poignee{width:42px;height:4px;border-radius:4px;background:var(--bord);margin:0 auto 14px}
+.feuille h3{margin:0 0 6px;font-size:19px}.feuille .titre-champ{font-weight:600;font-size:13.5px;margin:14px 2px 6px}
+.feuille .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.feuille .actions .b{min-width:120px;justify-content:center}
+.feuille .erreur{color:var(--erreur);font-size:13.5px;min-height:1.3em;margin-top:8px}
+.feuille .erreur:empty{min-height:0;margin:0}.feuille .adresse{margin-bottom:6px}
+.feuille .ligne-choix{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;text-align:left}
+input.code{font:700 26px Consolas,"Cascadia Mono",monospace;letter-spacing:6px;text-align:center}
+.volet{animation:monte .22s ease both}
+.lien-b{background:transparent;border:1px solid var(--bord);color:var(--accent);border-radius:12px;padding:8px 12px;font:600 13.5px "Segoe UI",sans-serif;cursor:pointer;margin-top:14px;transition:background .15s}
+.lien-b:hover{background:color-mix(in srgb,var(--violet) 8%,transparent)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--carte2);border:1px solid var(--bord);color:var(--texte);
+padding:10px 16px;border-radius:14px;font-size:14px;z-index:30;max-width:90%;box-shadow:0 8px 24px #0006;animation:monte .2s ease both}
 </style>
 </head>
 <body>
 <main id="m"></main>
+<nav id="onglets" class="onglets cache"></nav>
 <script>
 const P=new URLSearchParams(location.hash.slice(1)),J=P.get('t')||'';let page=P.get('p')||'accueil',E=null,L='fr';
 history.replaceState(null,'',location.pathname); // le jeton ne reste pas dans l'adresse
@@ -129,12 +172,16 @@ const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']
 let LIC=null,MAJ=null,MAJ_SUIVI=0;
 /* première utilisation : aucune IA reliée (ni compte Claude, ni assistant réglé) → l'accueil guide (28/11/2026) */
 function aRelier(){const c=(E&&E.connecteur)||{},a=(E&&E.assistant)||{};return c.comptes===0&&!a.configure}
-/* mon navigateur cloud (27/11/2026) : adresse et jeton donnés par le kit ; le jeton n'est jamais réaffiché */
-async function reglerCloud(){const a=($('#cloud_adresse').value||'').trim().replace(/\/+$/,''),j=($('#cloud_jeton').value||'').trim();
- if(!/^https:\/\//.test(a)&&!/^http:\/\/(100|10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\./.test(a)){bandeau(T('L\'adresse doit commencer par https:// (ou être une adresse Tailscale).','The address must start with https:// (or be a Tailscale address).','La dirección debe empezar por https:// (o ser una dirección Tailscale).'));return}
- if(j.length<16&&!R().distant_jeton){bandeau(T('Le jeton est trop court : copie-le en entier.','The token is too short: copy it entirely.','El token es demasiado corto: cópialo entero.'));return}
- const r=await api('regler',j?{distant_adresse:a,distant_jeton:j}:{distant_adresse:a});if(r.erreur){bandeau(r.erreur);return}await rafraichir(true)}
-async function oublierCloud(){await api('regler',{distant_adresse:'',distant_jeton:''});await rafraichir(true)}
+/* thèmes (01/12/2026) : une classe sur <html> (couleurs dans THEMES, page.py) ; gardé aussi dans la page pour que la
+   fenêtre s'ouvre tout de suite dans le bon thème, avant la première réponse de Pocketgeist */
+const THEMES_PG=['systeme','clair','sombre','nuit'];
+function appliquerTheme(t,anime){if(!THEMES_PG.includes(t))t='systeme';const h=document.documentElement;if(h.classList.contains('theme-'+t))return;
+ if(anime){h.classList.add('fondu');setTimeout(()=>h.classList.remove('fondu'),400)}
+ THEMES_PG.forEach(x=>h.classList.toggle('theme-'+x,x===t));try{localStorage.setItem('pg_theme',t)}catch(e){}}
+appliquerTheme((()=>{try{return localStorage.getItem('pg_theme')}catch(e){return ''}})()||'systeme');
+/* un message court en bas de la fenêtre (erreur, confirmation), qui s'efface seul */
+let toastT=0;function toast(txt,ms){let d=$('#toast');if(!d){d=document.createElement('div');d.id='toast';d.className='toast';document.body.append(d)}
+ d.textContent=txt;d.style.animation='none';d.offsetHeight;d.style.animation='';clearTimeout(toastT);toastT=setTimeout(()=>d.remove(),ms||4000)}
 /* « 0.8.8+pocketgeist.138 » → « 138 » : le numéro que voit la personne (page de téléchargement, mises à jour) */
 function versionCourte(){return String((E||{}).version||'').replace(/^.*pocketgeist\./,'')}
 /* mises à jour depuis le site de Pocketgeist (27/11/2026) */
@@ -154,7 +201,15 @@ async function majAction(quoi){MAJ=await api('maj',{quoi});dessiner(true);clearI
 async function api(nom,d){const r=await fetch('/pocketgeist/api/'+nom,{method:d?'POST':'GET',headers:{'X-Pocketgeist-Jeton':J,'Content-Type':'application/json'},body:d?JSON.stringify(d):undefined});return r.json()}
 const R=()=>E.reglages, A=()=>E.assistant;
 const ROUE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
-function entete(titre,sous,retour){return `<div class="entete">${retour?`<div class="rond retour" onclick="aller('${retour}')">←</div>`:'<img src="/pocketgeist/icone.png" alt="">'}<div><h1>${titre}</h1>${sous?`<div class="sous">${sous}</div>`:''}</div><div class="esp"></div>${retour?'':`<div class="rond" id="roue" title="${T('Réglages','Settings','Ajustes')}" onclick="aller('reglages')">${ROUE}</div>`}</div>`}
+const NUAGE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7.5 19h9.25a4.25 4.25 0 0 0 .6-8.46A6 6 0 0 0 5.7 9.4 4.8 4.8 0 0 0 7.5 19z"/></svg>';
+const MAISON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>';
+/* les onglets ont remplacé la roue dentée de l'en-tête (comme sur le téléphone) : seules les pages du dessous ont ← */
+function entete(titre,sous,retour){return `<div class="entete">${retour?`<div class="rond retour" onclick="aller('${retour}')">←</div>`:page==='accueil'?'<img src="/pocketgeist/icone.png" alt="">':''}<div><h1>${titre}</h1>${sous?`<div class="sous">${sous}</div>`:''}</div></div>`}
+const ONGLETS=[['accueil',MAISON,()=>T('Accueil','Home','Inicio')],['moncloud',NUAGE,()=>T('Mon cloud','My cloud','Mi nube')],['reglages',ROUE,()=>T('Réglages','Settings','Ajustes')]];
+function dessinerOnglets(){const n=$('#onglets');if(!n)return;const vu=ONGLETS.some(o=>o[0]===page);n.classList.toggle('cache',!vu);if(!vu)return;
+ const cle=L+'|'+page;if(n.dataset.cle===cle)return;n.dataset.cle=cle;
+ /* la roue garde son id « roue » : le tutoriel l'entoure (fenetre.cible("reglages")) */
+ n.innerHTML=ONGLETS.map(([p,ic,t])=>`<button class="onglet ${p===page?'actif':''}" ${p==='reglages'?'id="roue"':''} onclick="aller('${p}')"><span class="pas">${ic}</span>${t()}</button>`).join('')}
 function aller(p){page=p;const m=$('#m');m.classList.add('anime');dessiner(true);m.scrollTop=0;setTimeout(()=>m.classList.remove('anime'),450)}
 function inter(cle,titre,detail){return `<div class="ligne" onclick="basculer('${cle}')"><div class="t"><b>${titre}</b>${detail?`<span>${detail}</span>`:''}</div><label class="inter" onclick="event.preventDefault()"><input type="checkbox" ${(cle==='_connecteur'?E.connecteur.actif:R()[cle])?'checked':''}><i></i></label></div>`}
 const AVERT={console_ia:T('L\'IA pourra lancer du code dans une page où tu es connecté : ce code agit avec ton compte (supprimer, envoyer, payer…). Active-le seulement si tu fais confiance à l\'IA que tu utilises, et lis ce qu\'elle annonce avant de l\'autoriser.','The AI will be able to run code in a page where you are signed in: that code acts with your account (delete, send, pay…). Only turn this on if you trust the AI you use, and read what it announces before allowing it.','La IA podrá ejecutar código en una página donde has iniciado sesión: ese código actúa con tu cuenta (borrar, enviar, pagar…). Actívalo solo si confías en la IA que usas y lee lo que anuncia antes de permitirlo.'),install_ia:T('L\'IA pourra agir dans les installations sans te demander. Un programme peut lire tes données ou coûter de l\'argent : active-le seulement si tu fais confiance à l\'IA que tu utilises.','The AI will be able to act in installers without asking you. A program can read your data or cost money: only turn this on if you trust the AI you use.','La IA podrá actuar en las instalaciones sin preguntarte. Un programa puede leer tus datos o costar dinero: actívalo solo si confías en la IA que usas.'),
@@ -180,7 +235,7 @@ async function montrerCode(){const d=document.createElement('div');d.className='
  catch(e){d.querySelector('#reste').textContent=T('Pas de code : ','No code: ','Sin código: ')+e.message}}
 function choix(cle,opts){return `<div class="choix">${opts.map(([v,t,d])=>`<label class="${R()[cle]==v?'on':''}"><input type="radio" name="${cle}" ${R()[cle]==v?'checked':''} onchange="regler('${cle}','${v}')"><div><b>${t}</b>${d?`<span>${d}</span>`:''}</div></label>`).join('')}</div>`}
 const AVERT_CHOIX={accord_rien:T('L\'IA pourra commencer sans te demander ton accord, dès qu\'elle le décide. Active-le seulement si tu lui fais confiance.','The AI will be able to start without asking you, whenever it decides. Only turn this on if you trust it.','La IA podrá empezar sin preguntarte, cuando lo decida. Actívalo solo si confías en ella.'),quand_je_touche_rien:T('Tes gestes n\'arrêteront plus l\'IA : pour la couper, il restera ■ et Ctrl+Alt+S.','Your moves will no longer stop the AI: to stop it, only ■ and Ctrl+Alt+S remain.','Tus gestos ya no detendrán la IA: para pararla quedan ■ y Ctrl+Alt+S.')};
-async function regler(cle,v){const k=cle+'_'+v;if(AVERT_CHOIX[k]){AVERT[k]=AVERT_CHOIX[k];if(!(await avertir(k)))return rafraichir(true)}await api('regler',{[cle]:v});await rafraichir(true)}
+async function regler(cle,v){if(cle==='theme')appliquerTheme(v,true);const k=cle+'_'+v;if(AVERT_CHOIX[k]){AVERT[k]=AVERT_CHOIX[k];if(!(await avertir(k)))return rafraichir(true)}await api('regler',{[cle]:v});await rafraichir(true)}
 async function action(q){await api('action',{quoi:q});setTimeout(()=>rafraichir(true),300)}
 async function executer(){const p=$('#cmd');await api('action',{quoi:'executer',id:p?p.dataset.id:''});setTimeout(()=>rafraichir(true),300)} /* ▶ vaut pour la commande affichée */
 async function asst(d){const r=await api('assistant',d);if(r.erreur==='cle')aller('assistant');await rafraichir(true);return r}
@@ -194,7 +249,7 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  else{titre=T('Prêt','Ready','Listo');det=T('Aucune IA ne pilote ce PC. Quand une IA voudra la main, la bulle te demandera ton accord.','No AI is controlling this PC. When one wants control, the bubble will ask for your consent.','Ninguna IA controla este PC. Cuando una quiera el control, la burbuja te pedirá permiso.')}
  if(s.active&&s.distant&&s.pause==='a_toi'){p='attention vit';titre=T('À toi','Your turn','Te toca');det=T('Va sur le navigateur de l\'IA. Quand c\'est fait : « J\'ai fini ».','Go to the AI\'s browser. When done: “I\'m done”.','Ve al navegador de la IA. Cuando acabes: «He terminado».')}
  else if(s.active&&s.distant&&!s.pause){p='ok vit';const N=esc((E.ecran&&E.ecran.nom)||T('appareil distant','remote device','dispositivo remoto'));titre=T(`${q} travaille ailleurs`,`${q} is working elsewhere`,`${q} trabaja en otro sitio`);det=T(`Sur : ${N}. Tu peux aller sur son navigateur à tout moment.`,`On: ${N}. You can go to its browser at any time.`,`En: ${N}. Puedes ir a su navegador en cualquier momento.`)}
- const vueB=E.ecran&&E.ecran.adresse?`<button class="b" onclick="aller('ecran')">🌐 ${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}</button>`:'';
+ const vueB=(E.ecran&&E.ecran.adresse)||(E.moncloud||{}).relie?`<button class="b" onclick="ouvrirVue()">🌐 ${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}</button>`:'';
  if(s.active&&s.distant&&s.pause==='a_toi')btn=`<div class="boutons">${vueB}<button class="b second" onclick="action('fini')">✓ ${T('J\'ai fini','I\'m done','He terminado')}</button></div>`;
  else if(s.active)btn=`<div class="boutons">${vueB}<button class="b second" onclick="action('pause')">${s.pause?T('▶ Reprendre','▶ Resume','▶ Reanudar'):T('⏸ Pause','⏸ Pause','⏸ Pausa')}</button><button class="b danger" onclick="action('arreter')">${T('■ Arrêter l\'IA','■ Stop the AI','■ Detener la IA')}</button></div>`;
  else if(vueB)btn=`<div class="boutons">${vueB}</div>`; // le navigateur de l'IA, toujours à portée, même sans séance
@@ -208,6 +263,7 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  <li>${T('Demande à Claude : « regarde mon écran ». La bulle te demandera ton accord.','Ask Claude: “look at my screen”. The bubble will ask for your consent.','Pide a Claude: «mira mi pantalla». La burbuja te pedirá permiso.')}</li></ol>
  <div class="doux petit" style="margin-top:8px">${T('Une autre IA (clé d\'API, ton serveur) : Avancé → Assistant.','Another AI (API key, your server): Advanced → Assistant.','Otra IA (clave de API, tu servidor): Avanzado → Asistente.')}</div></div>`:''}
  <div class="section">${T('Langue','Language','Idioma')}</div><div class="carte">${choix('langue',[['auto',T('Celle de Windows','Windows language','La de Windows'),''],['fr','Français',''],['en','English',''],['es','Español','']])}</div>
+ <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),''],['nuit','⚫ '+T('Nuit','Night','Noche'),T('Noir, pour le soir','Black, for the evening','Negro, para la noche')]])}</div>
  <details class="plus" ${window.plusOuvert?'open':''} ontoggle="window.plusOuvert=this.open"><summary>${T('Avancé','Advanced','Avanzado')}</summary>
  <div class="section">${T('Assistant','Assistant','Asistente')}</div>
  <div class="carte"><div class="ligne" onclick="aller('assistant')"><div class="t"><b>${T('Donner un ordre à ton IA','Give your AI an order','Dar una orden a tu IA')}</b><span>${a.configure?T('Marche avec ','Runs on ','Funciona con ')+(a.moteur==='serveur'?T('mon serveur','my server','mi servidor'):esc(a.modeles[a.modele]||a.modele)):T('Pas encore réglé : une clé d\'API ou ton serveur','Not set up yet: an API key or your server','Aún sin configurar: una clave de API o tu servidor')}</span></div><div class="chev">›</div></div></div>
@@ -235,7 +291,7 @@ historique(){const a=A();return entete(T('Historique','History','Historial'),'',
  ${a.sessions.length?`<div class="boutons"><button class="b second" onclick="confirmer(T('Effacer tout l\\'historique de l\\'assistant ?','Delete the whole assistant history?','¿Borrar todo el historial del asistente?'),()=>asst({quoi:'tout_effacer'}))">${T('Tout effacer','Delete all','Borrar todo')}</button></div>`:''}`},
 reglages(){const r=R(),a=A(),n=(r.applis_liste||[]).length;
  const resume=r.applis_mode==='sauf'&&!n?T('Toutes les applis sont permises','All apps are allowed','Todas las apps están permitidas'):r.applis_mode==='sauf'?T(`Toutes sauf ${n}`,`All except ${n}`,`Todas menos ${n}`):T(`Seulement ${n}`,`Only ${n}`,`Solo ${n}`);
- return entete(T('Réglages','Settings','Ajustes'),'','accueil')+
+ return entete(T('Réglages','Settings','Ajustes'),'','')+
  `<div class="section">${T('Pendant le pilotage','While an AI is in control','Mientras una IA controla')}</div><div class="carte">
  <div class="titre-r">${T('Quand je touche la souris ou le clavier','When I touch the mouse or keyboard','Cuando toco el ratón o el teclado')}</div>${choix('quand_je_touche',[['pause',T('Je reprends la main (conseillé)','I take over (recommended)','Retomo el control (recomendado)'),T('Un clic ou une touche met l\'IA en pause : ce premier clic ne touche à rien, et ▶ dans la bulle la relance. Bouger la souris ne fait rien : l\'IA attend juste qu\'elle soit immobile pour agir.','A click or a key pauses the AI: that first click does nothing else, and ▶ in the bubble resumes it. Moving the mouse does nothing: the AI just waits until it is still to act.','Un clic o una tecla pausa la IA: ese primer clic no toca nada, y ▶ en la burbuja la reanuda. Mover el ratón no hace nada: la IA solo espera a que esté quieto para actuar.')],['a_deux',T('À deux','Together','A dos'),T('Souris et clavier libres, l\'IA continue. Il n\'y a qu\'une souris : vos gestes peuvent se croiser.','Mouse and keyboard free, the AI carries on. There is only one mouse: your moves may cross.','Ratón y teclado libres, la IA sigue. Solo hay un ratón: vuestros gestos pueden cruzarse.')]])}
  <div class="titre-r">${T('Avant que l\'IA commence','Before the AI starts','Antes de que la IA empiece')}</div>${choix('accord',[['demander',T('Me demander (conseillé)','Ask me (recommended)','Preguntarme (recomendado)'),T('La bulle demande ✓ Autoriser ou ✕ Refuser.','The bubble asks ✓ Allow or ✕ Decline.','La burbuja pregunta ✓ Permitir o ✕ Rechazar.')],['rebours',T('Compte à rebours de 3 s','3-second countdown','Cuenta atrás de 3 s'),T('Elle commence seule si tu ne refuses pas.','It starts by itself unless you decline.','Empieza sola si no rechazas.')],['rien',T('Tout de suite','Right away','Enseguida'),'']])}
@@ -249,11 +305,6 @@ reglages(){const r=R(),a=A(),n=(r.applis_liste||[]).length;
  ${inter('fichiers_lire',T('L\'IA peut lire tes fichiers sans te demander','The AI may read your files without asking','La IA puede leer tus archivos sin preguntarte'),T('Désactivé : avant de lire le contenu d\'un fichier par une commande, l\'IA attend ton ▶.','Off: before reading a file\'s content with a command, the AI waits for your ▶.','Desactivado: antes de leer el contenido de un archivo con un comando, la IA espera tu ▶.'))}
  ${inter('install_ia',T('L\'IA peut agir dans les installations','The AI may act in installers','La IA puede actuar en las instalaciones'),T('Désactivé : dans un programme d\'installation, l\'IA te demande de cliquer toi-même.','Off: in an installer, the AI asks you to click yourself.','Desactivado: en un instalador, la IA te pide que hagas clic tú.'))}
  <div class="ligne" onclick="aller('applis')"><div class="t"><b>${T('Applis : ne pas déranger, interdites','Apps: do not disturb, forbidden','Apps: no molestar, prohibidas')}</b><span>${resume}</span></div><div class="chev">›</div></div></div>
- <div class="section">${T('Mon navigateur cloud','My cloud browser','Mi navegador en la nube')}</div><div class="carte">
- <div class="ligne"><div class="t"><b>☁ ${R().distant_adresse?esc(R().distant_adresse):T('Aucun réglé','None set','Ninguno configurado')}</b><span>${T('Le navigateur de l\'IA installé sur ton propre serveur (VPS, NAS) : les tâches sur le web s\'y font, pas sur ce PC.','The AI\'s browser installed on your own server (VPS, NAS): web tasks run there, not on this PC.','El navegador de la IA instalado en tu propio servidor (VPS, NAS): las tareas web se hacen allí, no en este PC.')}</span></div></div>
- <input type="text" id="cloud_adresse" placeholder="${T('Adresse (https://…)','Address (https://…)','Dirección (https://…)')}" value="${esc(R().distant_adresse||'')}" autocomplete="off" style="margin-bottom:8px">
- <input type="password" id="cloud_jeton" placeholder="${T('Jeton donné par l\'installation','Token given by the installation','Token dado por la instalación')}" autocomplete="off" style="margin-bottom:10px">
- <button class="b" onclick="reglerCloud()">💾 ${T('Enregistrer','Save','Guardar')}</button>${R().distant_adresse?` <button class="b second" onclick="oublierCloud()">🗑 ${T('Retirer ce cloud','Remove this cloud','Quitar esta nube')}</button>`:''}</div>
  <div class="section">${T('Extension du navigateur','Browser extension','Extensión del navegador')}</div><div class="carte">
  <div class="ligne"><div class="t"><b>🧩 ${(E.extension||{}).reliee?T('Reliée','Connected','Conectada')+' · '+esc((E.extension||{}).navigateur||'Chrome'):T('Pas installée','Not installed','No instalada')}</b><span>${T('Facultative : l\'IA lit et remplit les pages web directement, plus vite et plus juste. Sans elle, Pocketgeist marche aussi.','Optional: the AI reads and fills web pages directly, faster and more accurately. Pocketgeist also works without it.','Opcional: la IA lee y rellena las páginas web directamente, más rápido y con más precisión. Pocketgeist también funciona sin ella.')}</span></div></div>
  ${(E.extension||{}).reliee?'':`<ol class="etapes">
@@ -311,6 +362,27 @@ commande(){const c=E.commande||{};
  return entete(T('Commande à autoriser','Command to allow','Comando por autorizar'),T(`${esc(E.seance.qui)} veut lancer cette commande sur ce PC. Elle peut modifier ou effacer quelque chose : lis-la en entier.`,`${esc(E.seance.qui)} wants to run this command on this PC. It may change or delete something: read all of it.`,`${esc(E.seance.qui)} quiere ejecutar este comando en este PC. Puede modificar o borrar algo: léelo entero.`),'accueil')+
  `<div class="carte"><pre class="cmd" id="cmd" data-id="${esc(c.id||'')}">${esc(c.texte)}</pre><div class="doux" style="margin-top:6px">${c.texte.length} ${T('caractères','characters','caracteres')}</div>
  <div class="boutons"><button class="b" onclick="executer()">▶ ${T('Exécuter','Run','Ejecutar')}</button><button class="b danger" onclick="action('arreter')">■ ${T('Arrêter l\'IA','Stop the AI','Detener la IA')}</button></div></div>`},
+moncloud(){const m=E.moncloud||{};
+ /* rien de relié : l'état vide, un seul bouton */
+ if(!m.relie&&!m.distant)return entete(T('Mon cloud','My cloud','Mi nube'),'','')+
+ `<div class="carte vide-etat"><div class="grand-icone">${NUAGE}</div><h2>${T('Aucun cloud relié','No cloud linked','Ninguna nube vinculada')}</h2>
+ <div class="doux">${T('Ton navigateur et ton téléphone virtuel, sur ton propre serveur. L\'IA s\'en sert sans toucher à ce PC.','Your browser and virtual phone, on your own server. The AI uses them without touching this PC.','Tu navegador y tu teléfono virtual, en tu propio servidor. La IA los usa sin tocar este PC.')}</div>
+ <div class="boutons" style="justify-content:center;margin-top:18px"><button class="b" onclick="feuilleRelier()">🔗 ${T('Relier mon cloud','Link my cloud','Vincular mi nube')}</button></div></div>`;
+ /* un kit plus ancien, sans Mon cloud : seulement le navigateur de l'IA, dans cette fenêtre */
+ if(!m.relie)return entete(esc(nomCloud()),'','')+
+ `<div class="carte"><div class="appareil-mc"><div class="pastille ${E.ecran&&E.ecran.adresse?'ok':''}"></div><div class="t"><b>🌐 ${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}</b><span class="adresse">${esc(m.distant)}</span></div></div>
+ <div class="boutons">${E.ecran&&E.ecran.adresse?`<button class="b" onclick="aller('ecran')">🌐 ${T('Ouvrir','Open','Abrir')}</button>`:''}<button class="b second" onclick="feuilleCloud()">⚙ ${T('Changer','Change','Cambiar')}</button></div></div>`;
+ if(!MC.d&&!MC.en_cours||Date.now()-MC.t>10000)lireMC(); /* l'état du serveur, relu toutes les 10 s tant que la page est ouverte */
+ const d=MC.d||{},err=d.erreur;
+ const ETAT={allume:[T('Allumé','On','Encendido'),'ok'],demarrage:[T('Démarrage…','Starting…','Arrancando…'),'attention vit'],eteint:[T('Éteint','Off','Apagado'),''],absent:[T('Pas installé','Not installed','No instalado'),'']};
+ const ligne=(icone,nom,x)=>{x=x||{};const [txt,cl]=!MC.d?['…','']:err?[T('Inconnu','Unknown','Desconocido'),'']:!x.disponible?[T('Pas possible sur ce serveur','Not possible on this server','No es posible en este servidor'),'']:(ETAT[x.etat]||[esc(x.etat||'?'),'']);
+  return `<div class="appareil-mc"><div class="pastille ${cl}"></div><div class="t"><b>${icone} ${nom}</b><span>${txt}${x.main?' · '+T('main : ','in hand: ','mano: ')+esc(x.main):''}</span></div></div>`};
+ const msgErr=err==='jeton'?T('Jeton refusé : relie ce cloud de nouveau.','Token refused: link this cloud again.','Token rechazado: vincula esta nube de nuevo.'):err?T('Mon cloud ne répond pas en ce moment.','Mon cloud is not answering right now.','Mon cloud no responde ahora.'):'';
+ return entete(esc(nomCloud()),`<span class="adresse">${esc(m.adresse)}</span>`,'')+
+ `<div class="carte">${ligne('🌐',T('Navigateur','Browser','Navegador'),d.navigateur)}${ligne('📱',T('Téléphone','Phone','Teléfono'),d.telephone)}
+ ${msgErr?`<div class="doux petit" style="color:var(--alerte);margin-top:6px">⚠ ${msgErr}</div>`:''}
+ <div class="boutons"><button class="b" onclick="ouvrirMC()">↗ ${T('Ouvrir Mon cloud','Open Mon cloud','Abrir Mon cloud')}</button><button class="b second" onclick="feuilleCloud()">⚙ ${T('Changer','Change','Cambiar')}</button></div>
+ <div class="doux petit" style="margin-top:12px">${T('S\'ouvre dans sa propre fenêtre : allumer, éteindre, prendre la main, historique.','Opens in its own window: turn on, turn off, take control, history.','Se abre en su propia ventana: encender, apagar, tomar el control, historial.')}</div></div>`},
 ecran(){const v=E.ecran||{};const haloC=v=>!v.occupe?'':E.seance.pause?'moi':'ia'; /* comme sur mes appareils : violet quand l'IA s'en sert, orange quand c'est à moi */const s0=E.seance;const sous=s0.distant&&s0.pause==='a_toi'?T('À toi : quand c\'est fait, « J\'ai fini »','Your turn: when done, “I\'m done”','Te toca: cuando acabes, «He terminado»'):verrouV?(v.occupe&&!s0.pause?T('🔒 L\'IA s\'en sert · cadenas fermé : tes clics ne passent pas','🔒 The AI is using it · locked: your clicks do not go through','🔒 La IA lo está usando · candado cerrado: tus clics no pasan'):T('🔒 Cadenas fermé : tes clics ne passent pas','🔒 Locked: your clicks do not go through','🔒 Candado cerrado: tus clics no pasan'))
   :v.occupe&&!s0.pause?T('🔓 L\'IA s\'en sert · cadenas ouvert : tes clics passent','🔓 The AI is using it · unlocked: your clicks go through','🔓 La IA lo está usando · candado abierto: tus clics pasan'):T('🔓 Libre : tu peux t\'en servir','🔓 Free: you can use it','🔓 Libre: puedes usarlo');
  return `<div class="entete"><div class="rond retour" onclick="aller('accueil')">←</div><div><h1>${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}${v.nom?` <span class="doux" style="font-size:15px;font-weight:400">· ${esc(v.nom)}</span>`:''}</h1><div class="sous" id="sous-ecran">${sous}</div></div><div class="esp"></div><button class="b" id="fini-ecran" style="display:${s0.distant&&s0.pause==='a_toi'?'':'none'}" onclick="action('fini')">✓ ${T('J\'ai fini','I\'m done','He terminado')}</button><button class="b second" id="cadenas" onclick="basculerVerrou()" style="margin-left:8px">🔓</button></div>`+
@@ -332,6 +404,49 @@ async function envoyer(){const t=$('#ordre').value.trim();if(!t)return;$('#ordre
 function confirmer(q,f){const d=document.createElement('div');d.className='fond-modal';d.innerHTML=`<div class="modal"><h3>${q}</h3><div class="boutons" style="justify-content:flex-end"><button class="b second" id="non">${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="oui">${T('Effacer','Delete','Borrar')}</button></div></div>`;document.body.append(d);d.querySelector('#non').onclick=()=>d.remove();d.querySelector('#oui').onclick=()=>{d.remove();f()}}
 function proposerTuto(){const d=document.createElement('div');d.className='fond-modal';d.innerHTML=`<div class="modal"><h3>${T('Découvrir Pocketgeist ?','Discover Pocketgeist?','¿Descubrir Pocketgeist?')}</h3><div class="doux">${T('Veux-tu découvrir Pocketgeist en deux minutes ? Il te guide lui-même, étape par étape, par le texte sous la bulle. Tu pourras le refaire depuis l\'accueil.','Would you like to discover Pocketgeist in two minutes? It guides you step by step with the text under the bubble. You can replay it from the home page.','¿Quieres descubrir Pocketgeist en dos minutos? Te guía paso a paso con el texto bajo la burbuja.')}</div><div class="boutons" style="justify-content:flex-end"><button class="b second" id="non">${T('Plus tard','Later','Más tarde')}</button><button class="b" id="oui">${T('Lancer le tutoriel','Start the tutorial','Iniciar el tutorial')}</button></div></div>`;document.body.append(d);d.querySelector('#non').onclick=()=>d.remove();d.querySelector('#oui').onclick=()=>{d.remove();action('tutoriel')}}
 
+// ---- Mon cloud (01/12/2026) : relier par code, ouvrir, changer ----
+const MC={d:null,t:0,en_cours:false};
+function nomCloud(){const m=(E&&E.moncloud)||{};return m.nom||T('Mon cloud','My cloud','Mi nube')}
+async function lireMC(){MC.en_cours=true;MC.t=Date.now();try{MC.d=await api('moncloud',{quoi:'etat'})}catch(e){MC.d={erreur:'injoignable'}}MC.en_cours=false;MC.t=Date.now();if(page==='moncloud')dessiner(true)}
+async function ouvrirMC(){const r=await api('moncloud',{quoi:'ouvrir'});if(r&&r.erreur)toast(T('Mon cloud ne s\'ouvre pas : ','Mon cloud does not open: ','Mon cloud no se abre: ')+r.erreur);else toast('↗ '+T('Mon cloud s\'ouvre…','Mon cloud is opening…','Mon cloud se abre…'),2500)}
+function ouvrirVue(){(E.moncloud||{}).relie?ouvrirMC():aller('ecran')}
+/* la feuille du bas : monte avec une courte animation, se ferme par ✕ ou en touchant le fond */
+function feuille(html){const vieille=$('#feuille');if(vieille){vieille.querySelector('.feuille').innerHTML='<div class="poignee"></div>'+html;return vieille}
+ const f=document.createElement('div');f.className='fond-feuille';f.id='feuille';f.innerHTML=`<div class="feuille"><div class="poignee"></div>${html}</div>`;
+ f.addEventListener('mousedown',e=>{if(e.target===f)fermerFeuille()});document.body.append(f);f.offsetHeight;f.classList.add('ouverte');return f}
+function fermerFeuille(){const f=$('#feuille');if(!f)return;f.id='';f.classList.remove('ouverte');setTimeout(()=>f.remove(),260)}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#feuille'))fermerFeuille()});
+function feuilleRelier(autre){const m=E.moncloud||{};
+ feuille(`<h3>🔗 ${T('Relier mon cloud','Link my cloud','Vincular mi nube')}</h3>
+ ${autre?`<div class="volet"><div class="doux petit">${T('L\'adresse du navigateur de l\'IA et le jeton (fichier .env du kit, ligne JETON=).','The AI browser\'s address and the token (the kit\'s .env file, line JETON=).','La dirección del navegador de la IA y el token (archivo .env del kit, línea JETON=).')}</div>
+  <div class="titre-champ">${T('Adresse du navigateur de l\'IA','AI browser address','Dirección del navegador de la IA')}</div><input type="text" id="mc_distant" placeholder="http://100.64.0.1:8043" value="${esc(m.distant||'')}" autocomplete="off" spellcheck="false">
+  <div class="titre-champ">${T('Jeton','Token','Token')}</div><input type="password" id="mc_jeton" placeholder="${m.distant?T('Inchangé si vide','Unchanged if empty','Sin cambios si está vacío'):T('Jeton donné par l\'installation','Token given by the installation','Token dado por la instalación')}" autocomplete="off" onkeydown="if(event.key==='Enter')enregistrerMain()"></div>`
+ :`<div class="volet"><div class="doux petit">${T('Sur ton serveur, l\'installation du kit affiche l\'adresse de Mon cloud et un code à 6 chiffres.','On your server, the kit\'s installation shows the Mon cloud address and a 6-digit code.','En tu servidor, la instalación del kit muestra la dirección de Mon cloud y un código de 6 cifras.')}</div>
+  <div class="titre-champ">${T('Adresse de Mon cloud','Mon cloud address','Dirección de Mon cloud')}</div><input type="text" id="mc_adresse" placeholder="http://100.64.0.1:8045" value="${esc(m.adresse||'')}" autocomplete="off" spellcheck="false">
+  <div class="titre-champ">${T('Code','Code','Código')}</div><input type="text" id="mc_code" class="code" placeholder="000 000" inputmode="numeric" maxlength="7" autocomplete="one-time-code" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6).replace(/^(\\d{3})(\\d)/,'$1 $2')" onkeydown="if(event.key==='Enter')relierCloud()"></div>`}
+ <div class="erreur" id="mc_err"></div>
+ <button class="lien-b" onclick="feuilleRelier(${!autre})">${autre?'🔢 '+T('Avec un code','With a code','Con un código'):'⌨ '+T('Autre façon : adresse et jeton','Other way: address and token','Otra forma: dirección y token')}</button>
+ <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button>${autre?`<button class="b" id="mc_ok" onclick="enregistrerMain()">💾 ${T('Enregistrer','Save','Guardar')}</button>`:`<button class="b" id="mc_ok" onclick="relierCloud()">🔗 ${T('Relier','Link','Vincular')}</button>`}</div>`);
+ setTimeout(()=>{const c=$(autre?'#mc_distant':((E.moncloud||{}).adresse?'#mc_code':'#mc_adresse'));c&&c.focus()},260)}
+async function envoyerMC(d){const b=$('#mc_ok'),e=$('#mc_err');if(b)b.disabled=true;if(e)e.textContent='';
+ let r;try{r=await api('moncloud',d)}catch(x){r={erreur:T('Pocketgeist ne répond pas.','Pocketgeist is not answering.','Pocketgeist no responde.')}}
+ if(b)b.disabled=false;if(!r||r.erreur){if(e)e.textContent=(r&&r.erreur)||'?';return}
+ MC.d=null;MC.t=0;await rafraichir(true);
+ feuille(`<div style="text-align:center;padding:10px 0 4px"><div class="grand-icone" style="color:var(--ok);font:700 32px 'Segoe UI',sans-serif">✓</div><h3 style="margin-top:12px">${T('Cloud relié','Cloud linked','Nube vinculada')}</h3>${r.avertissement?`<div class="doux" style="margin-top:6px">⚠ ${esc(r.avertissement)}</div>`:''}</div><div class="actions" style="justify-content:center"><button class="b" onclick="fermerFeuille()">✓ OK</button></div>`);
+ if(!r.avertissement)setTimeout(fermerFeuille,1400)}
+function relierCloud(){const a=($('#mc_adresse').value||'').trim(),c=($('#mc_code').value||'').replace(/\s/g,'');
+ if(!a){$('#mc_err').textContent=T('Il manque l\'adresse.','The address is missing.','Falta la dirección.');$('#mc_adresse').focus();return}
+ if(!/^\d{6}$/.test(c)){$('#mc_err').textContent=T('Le code a 6 chiffres.','The code has 6 digits.','El código tiene 6 cifras.');$('#mc_code').focus();return}
+ envoyerMC({quoi:'appairer',adresse:a,code:c})}
+function enregistrerMain(){envoyerMC({quoi:'a_la_main',adresse:($('#mc_distant').value||'').trim(),jeton:($('#mc_jeton').value||'').trim()})}
+function feuilleCloud(){const m=E.moncloud||{};
+ feuille(`<h3>☁ ${esc(nomCloud())}</h3><div class="adresse">${esc(m.adresse||m.distant||'')}</div>
+ <button class="b second ligne-choix" onclick="feuilleRelier()">🔗 ${T('Relier de nouveau, ou un autre cloud','Link again, or another cloud','Vincular de nuevo, u otra nube')}</button>
+ <button class="b second ligne-choix danger-texte" onclick="feuilleRetirer()">🗑 ${T('Retirer ce cloud de ce PC','Remove this cloud from this PC','Quitar esta nube de este PC')}</button>
+ <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Fermer','Close','Cerrar')}</button></div>`)}
+function feuilleRetirer(){feuille(`<h3>🗑 ${T('Retirer ce cloud ?','Remove this cloud?','¿Quitar esta nube?')}</h3><div class="doux">${T('L\'IA ne pourra plus s\'en servir depuis ce PC. Rien n\'est effacé sur ton serveur : tu pourras le relier de nouveau avec un code.','The AI will no longer be able to use it from this PC. Nothing is erased on your server: you can link it again with a code.','La IA ya no podrá usarla desde este PC. No se borra nada en tu servidor: podrás vincularla de nuevo con un código.')}</div>
+ <div class="erreur" id="mc_err"></div><div class="actions"><button class="b second" onclick="feuilleCloud()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="mc_ok" onclick="retirerCloud()">🗑 ${T('Retirer','Remove','Quitar')}</button></div>`)}
+async function retirerCloud(){const r=await api('moncloud',{quoi:'oublier'});if(r&&r.erreur){$('#mc_err').textContent=r.erreur;return}MC.d=null;fermerFeuille();await rafraichir(true)}
 // ---- dessin et nouvelles ----
 let derniere='',verrouV=false,travV=null;
 function travaille(){const v=E.ecran||{};return !!(v.occupe&&!(E.seance&&E.seance.pause))}
@@ -354,7 +469,7 @@ function signalerVerrou(){bandeau(travaille()?T('🔒 Cadenas fermé : l\'IA tra
 function basculerVerrou(){verrouV=!verrouV;const libre=majVerrou();if(libre)$('#vue')&&$('#vue').focus();
  bandeau(libre?T('🔓 Cadenas ouvert : tes clics et ton clavier passent','🔓 Unlocked: your clicks go through','🔓 Candado abierto: tus clics pasan'):T('🔒 Cadenas fermé : tes clics et ton clavier ne passent plus','🔒 Locked: your clicks no longer go through','🔒 Candado cerrado: tus clics ya no pasan'),false,2000);
  const n=$('#sous-ecran');if(n){const t=document.createElement('div');t.innerHTML=PAGES.ecran();const x=t.querySelector('#sous-ecran');if(x)n.textContent=x.textContent}}
-function dessiner(force){const html=(PAGES[page]||PAGES.accueil)();if(!force&&html===derniere)return;
+function dessiner(force){dessinerOnglets();const html=(PAGES[page]||PAGES.accueil)();if(!force&&html===derniere)return;
  if(page==='ecran'&&$('#vue')&&E.ecran&&E.ecran.adresse){const f=$('#vue'),v=E.ecran;derniere=html; // même vue : on change seulement le mode
   if(f.dataset.src!==v.adresse){f.dataset.src=v.adresse;f.src=v.adresse}const libre=majVerrou(); // cadenas fermé : ni clics ni clavier
   const t=document.createElement('div');t.innerHTML=html;const n=t.querySelector('#sous-ecran');if(n)$('#sous-ecran').textContent=n.textContent;$('#halo')&&($('#halo').className='halo '+(!v.occupe?'':E.seance.pause?'moi':'ia'));$('#fini-ecran').style.display=E.seance.distant&&E.seance.pause==='a_toi'?'':'none';
@@ -370,7 +485,7 @@ function connexion(ok){const b=$('#perdu');if(ok){const revenue=perdu>=3||!!b;pe
  if(++perdu<3||b)return;const d=document.createElement('div');d.id='perdu';d.className='perdu';
  d.textContent=T('Connexion à Pocketgeist perdue : nouvelle tentative…','Connection to Pocketgeist lost: retrying…','Conexión con Pocketgeist perdida: reintentando…');document.body.append(d)}
 async function rafraichir(force){let n;try{n=await api('etat')}catch(e){connexion(false);return}
- if(n.erreur){connexion(false);return}connexion(true);E=n;L=E.langue||'fr';document.documentElement.lang=L;
+ if(n.erreur){connexion(false);return}connexion(true);E=n;L=E.langue||'fr';document.documentElement.lang=L;appliquerTheme((E.reglages||{}).theme,true);
  if(E.aller_a){const a=E.aller_a;
   if(a.startsWith('approuver|')){const [,d,n]=a.split('|');page='accueil';force=true;setTimeout(()=>demanderApprobation(d,n),50)}
   else if(a==='code'){page='reglages';force=true;setTimeout(montrerCode,50)}
@@ -387,3 +502,39 @@ addEventListener('beforeunload',()=>navigator.sendBeacon&&0);
 </body>
 </html>
 """
+
+# ---- les thèmes : les seules couleurs de la page ------------------------------------------------------------------
+# bouton = fond des boutons principaux, sur-bouton = leur texte ; danger = fond du bouton d'arrêt ou d'effacement ;
+# schema = « light » ou « dark » (champs, barres de défilement du moteur web).
+THEMES = {
+    "sombre": {"fond": "#13101E", "carte": "#1E1830", "carte2": "#251E3B", "bord": "#2E2645", "texte": "#EEE9FF",
+               "doux": "#A69DC4", "accent": "#B39DFF", "violet": "#7C5CFA", "ok": "#5EE6A0", "alerte": "#FFB45E",
+               "erreur": "#FF7A85", "bouton": "#7C5CFA", "sur-bouton": "#FFFFFF", "danger": "#E5484D", "schema": "dark"},
+    # couleurs d'attente (à choisir par le propriétaire)
+    "clair": {"fond": "#F6F3FF", "carte": "#FFFFFF", "carte2": "#EFEAFF", "bord": "#DDD5F5", "texte": "#1C1630",
+              "doux": "#5E5680", "accent": "#6A4BE8", "violet": "#7C5CFA", "ok": "#0E9F62", "alerte": "#B86A00",
+              "erreur": "#C62F3C", "bouton": "#6A4BE8", "sur-bouton": "#FFFFFF", "danger": "#C62F3C", "schema": "light"},
+    # couleurs d'attente ; noir pur (écrans OLED). Texte noir sur les boutons : leur fond est l'accent, plus clair que
+    # le violet (noir sur #5E48B8 se lirait mal)
+    "nuit": {"fond": "#000000", "carte": "#0D0B14", "carte2": "#141020", "bord": "#1E1830", "texte": "#CFC8E6",
+             "doux": "#7D7699", "accent": "#8E7AD6", "violet": "#5E48B8", "ok": "#3FAF78", "alerte": "#C98A3E",
+             "erreur": "#C25A64", "bouton": "#8E7AD6", "sur-bouton": "#000000", "danger": "#C25A64", "schema": "dark"},
+}
+THEME_SYSTEME_CLAIR, THEME_SYSTEME_SOMBRE = "clair", "sombre"  # « Système » : Windows en clair, en sombre
+
+
+def _variables(nom: str) -> str:
+    t = THEMES[nom]
+    return "".join(f"--{k}:{v};" for k, v in t.items() if k != "schema") + f"color-scheme:{t['schema']}"
+
+
+def css_themes() -> str:
+    """Une classe par thème sur <html> (theme-clair…) ; « theme-systeme » suit Windows ; sans classe : sombre."""
+    css = [f":root,html.theme-systeme{{{_variables(THEME_SYSTEME_SOMBRE)}}}"]
+    css += [f"html.theme-{n}{{{_variables(n)}}}" for n in THEMES]
+    css.append(f"@media (prefers-color-scheme: light){{html.theme-systeme{{{_variables(THEME_SYSTEME_CLAIR)}}}}}")
+    return "\n".join(css)
+
+
+PAGE = PAGE.replace("/*THEMES*/", css_themes())
+

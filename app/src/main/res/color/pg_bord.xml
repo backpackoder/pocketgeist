@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocketgeist : couleur « bord » du thème choisi (la valeur est dans la palette du thème, values/pocketgeist.xml). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="?attr/pgBord" />
+</selector>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pocketgeist : la page des Réglages garde sa position quand l'écran est refait (changement de thème) -->
+    <item name="pg_defilement_reglages" type="id" />
+</resources>

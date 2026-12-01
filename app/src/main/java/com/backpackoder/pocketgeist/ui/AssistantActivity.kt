@@ -88,7 +88,7 @@ class AssistantActivity : AppCompatActivity() {
         val envoyerB = com.google.android.material.button.MaterialButton(this).apply {
             text = "➤  " + getString(R.string.pg_assistant_envoyer); isAllCaps = false; textSize = 15f; letterSpacing = 0f; cornerRadius = e.dp(14)
             backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this@AssistantActivity, R.color.pg_accent))
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@AssistantActivity, R.color.pg_fond))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@AssistantActivity, R.color.pg_sur_bouton))
             setOnClickListener { envoyer() }
         }
         ligne.addView(envoyerB, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, e.dp(48)))

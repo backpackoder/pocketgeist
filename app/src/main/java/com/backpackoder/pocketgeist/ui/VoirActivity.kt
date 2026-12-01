@@ -276,10 +276,23 @@ class VoirActivity : Activity() {
         // toujours l'adresse de l'appareil distant relié, jamais une adresse donnée par une autre appli (la vue est ouvrable
         // par le lien pocketgeist://navigateur, depuis la page d'accueil du NAS)
         val distant = com.backpackoder.pocketgeist.pocketgeist.Distant
-        if (distant.pret()) { page.loadUrl(distant.voir(this)); return }
+        if (distant.pret()) { chargerVoir(); return }
         // Pas encore relié (Pocketgeist vient de démarrer, ou le lien au NAS est coupé) : on attend le lien au lieu de se fermer
         // (avant, la vue se refermait aussitôt et on retombait sur l'appli d'avant : 24/11/2026)
         attendreLien(cadre, page)
+    }
+
+    /** L'écran sous Mon cloud (<Mon cloud>/ecran) veut la session de la page : l'appli l'ouvre avec le jeton avant de
+     *  charger, la page de connexion ne s'affiche plus (étape 3, 01/12/2026). Un autre appareil distant : chargé tel quel. */
+    private fun chargerVoir() {
+        val M = com.backpackoder.pocketgeist.pocketgeist.MonCloud
+        val adresse = com.backpackoder.pocketgeist.pocketgeist.Distant.voir(this)
+        val base = M.depuisVoir(com.backpackoder.pocketgeist.pocketgeist.Distant.adresseVoir())
+        if (base.isBlank()) { page.loadUrl(adresse); return }
+        Thread {
+            M.ouvrirSession(this, base) // refusée ou injoignable : la page le dira elle-même
+            runOnUiThread { if (!isDestroyed) page.loadUrl(adresse) }
+        }.start()
     }
 
     private fun attendreLien(cadre: FrameLayout, page: android.webkit.WebView) {
@@ -306,7 +319,7 @@ class VoirActivity : Activity() {
         var debut = System.currentTimeMillis()
         val essai = object : Runnable { override fun run() {
             if (isFinishing) return
-            if (distant.pret()) { cadre.removeView(boite); page.loadUrl(distant.voir(this@VoirActivity)); return }
+            if (distant.pret()) { cadre.removeView(boite); chargerVoir(); return }
             if (System.currentTimeMillis() - debut > 20_000) {
                 texte.text = getString(com.backpackoder.pocketgeist.R.string.pg_vue_sans_lien); reessayer.visibility = View.VISIBLE; return
             }

@@ -13,9 +13,9 @@ import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.config.ConfigManager
 import com.backpackoder.pocketgeist.pocketgeist.Ecran
 import com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService
-import com.backpackoder.pocketgeist.ui.settings.SettingsActivity
 
-/** Pocketgeist : écran d'accueil, l'état en un coup d'œil. */
+/** Pocketgeist : écran d'accueil, l'état en un coup d'œil ; avec la barre d'onglets, il porte aussi l'onglet Mon cloud
+ *  (les Réglages sont un écran à part, ouvert par le même onglet : pocketgeist/Onglets.kt). */
 class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
 
     private lateinit var config: ConfigManager
@@ -30,12 +30,16 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     private lateinit var etatAssistant: android.widget.TextView
     private lateinit var navigateur: android.widget.LinearLayout
     private lateinit var etatNavigateur: android.widget.TextView
+    private lateinit var monCloud: MonCloudPage
+    private lateinit var barre: com.backpackoder.pocketgeist.pocketgeist.Onglets.Barre
+    private var onglet = com.backpackoder.pocketgeist.pocketgeist.Onglets.ACCUEIL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = ConfigManager.getInstance(this)
         e = Ecran(this)
-        e.entete(getString(R.string.app_name), getString(R.string.pg_slogan)) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // les Réglages ont leur onglet : plus de roue dentée dans l'en-tête
+        e.entete(getString(R.string.app_name), getString(R.string.pg_slogan))
 
         etat = e.EtatVue(e.carte())
         guide = e.carte(getString(R.string.pg_guide_titre), getString(R.string.pg_guide_detail))
@@ -44,6 +48,8 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         navigateur = e.carte(getString(R.string.pg_navigateur_titre))
         etatNavigateur = e.note(navigateur, "")
         e.bouton(navigateur, "🖥  " + getString(R.string.pg_navigateur_ouvrir), plein = true) {
+            // un cloud du kit : sa page Mon cloud (onglet) ; un autre appareil distant : la vue de son écran, comme avant
+            if (com.backpackoder.pocketgeist.pocketgeist.MonCloud.relie(this)) { choisir(com.backpackoder.pocketgeist.pocketgeist.Onglets.MONCLOUD); return@bouton }
             startActivity(Intent(this, VoirActivity::class.java).putExtra(VoirActivity.ADRESSE, com.backpackoder.pocketgeist.pocketgeist.Distant.voir(this)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
 
@@ -67,7 +73,69 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         }
 
         e.piedDePage(getString(R.string.pg_version, BuildConfig.VERSION_NAME))
-        setContentView(e.racine)
+
+        // les onglets : Accueil et Mon cloud ici (fondu de l'un à l'autre), Réglages à part
+        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
+        monCloud = MonCloudPage(this)
+        val contenu = android.widget.FrameLayout(this)
+        contenu.addView(e.racine)
+        contenu.addView(monCloud.vue.apply { visibility = android.view.View.GONE })
+        barre = O.barre(this, O.ACCUEIL) { o ->
+            when {
+                o == O.REGLAGES -> O.ouvrirReglages(this)
+                o == onglet && o == O.ACCUEIL -> e.racine.smoothScrollTo(0, 0) // l'onglet déjà ouvert : retour en haut
+                else -> choisir(o)
+            }
+        }
+        setContentView(O.habiller(this, contenu, barre))
+        choisir(savedInstanceState?.getInt(O.EXTRA) ?: intent.getIntExtra(O.EXTRA, O.ACCUEIL), anime = false)
+        // retour : dans la page Mon cloud d'abord, puis vers Accueil ; sur Accueil, l'appli passe derrière (sans se fermer)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    onglet == O.MONCLOUD && monCloud.retour() -> Unit
+                    onglet != O.ACCUEIL -> choisir(O.ACCUEIL)
+                    else -> moveTaskToBack(true)
+                }
+            }
+        })
+    }
+
+    /** Affiche l'onglet [o] (Accueil ou Mon cloud), en fondu. */
+    private fun choisir(o: Int, anime: Boolean = true) {
+        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
+        if (o != O.ACCUEIL && o != O.MONCLOUD) return
+        val avant = onglet
+        onglet = o
+        barre.choisir(o, anime)
+        val entre = if (o == O.MONCLOUD) monCloud.vue else e.racine
+        val sort = if (o == O.MONCLOUD) e.racine else monCloud.vue
+        if (o == O.MONCLOUD) monCloud.montrer() else monCloud.cacher()
+        if (!anime || avant == o) {
+            sort.animate().cancel(); entre.animate().cancel()
+            sort.visibility = android.view.View.GONE; entre.alpha = 1f; entre.visibility = android.view.View.VISIBLE; return
+        }
+        entre.animate().cancel(); sort.animate().cancel()
+        entre.alpha = 0f; entre.visibility = android.view.View.VISIBLE; entre.bringToFront()
+        entre.animate().alpha(1f).setDuration(180).start()
+        sort.animate().alpha(0f).setDuration(180).withEndAction { sort.visibility = android.view.View.GONE; sort.alpha = 1f }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
+        if (intent.hasExtra(O.EXTRA)) choisir(intent.getIntExtra(O.EXTRA, O.ACCUEIL), anime = false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(com.backpackoder.pocketgeist.pocketgeist.Onglets.EXTRA, onglet)
+    }
+
+    override fun onDestroy() {
+        monCloud.detruire()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -84,6 +152,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         rafraichir()
         etatAssistant.text = AssistantActivity.resumeMoteur(this)
         majNavigateur()
+        if (onglet == com.backpackoder.pocketgeist.pocketgeist.Onglets.MONCLOUD) monCloud.montrer()
     }
 
     private fun majNavigateur() {
@@ -97,6 +166,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     }
 
     override fun onPause() {
+        monCloud.cacher()
         config.removeListener(this)
         super.onPause()
     }
@@ -145,7 +215,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         if (!com.backpackoder.pocketgeist.pocketgeist.FournisseurIA.lire(this).configure && com.backpackoder.pocketgeist.pocketgeist.AccesClient.liste().isEmpty()
             && !com.backpackoder.pocketgeist.pocketgeist.Connecteur.actif(this))
             etapes.add(Triple(getString(R.string.pg_guide_ia), getString(R.string.pg_guide_ia_bouton)) {
-                startActivity(Intent(this, SettingsActivity::class.java)) }) // le connecteur (ou l'assistant) se règle là
+                com.backpackoder.pocketgeist.pocketgeist.Onglets.ouvrirReglages(this) }) // le connecteur (ou l'assistant) se règle là
         guide.visibility = if (etapes.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
         etapes.forEachIndexed { i, (texte, bouton, action) ->
             guide.addView(android.widget.TextView(this).apply {

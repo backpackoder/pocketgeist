@@ -53,6 +53,12 @@ object Distant {
     /** L'adresse réglée (affichée dans les Réglages ; le jeton, jamais). */
     fun adresseReglee(c: Context) = adresse(c)
 
+    /** Le jeton du cloud : le même ouvre la page Mon cloud (MonCloud.kt) ; jamais affiché. */
+    internal fun jetonRegle(c: Context) = jeton(c)
+
+    /** L'adresse de l'écran annoncée par l'appareil (« voir »), telle quelle : sous Mon cloud, c'est <Mon cloud>/ecran. */
+    fun adresseVoir() = bureau.split("#")[0].trimEnd('/')
+
     /** Plus de navigateur cloud : adresse et jeton oubliés. */
     fun oublier(c: Context) {
         prefs(c).edit().remove("adresse").remove("jeton").apply()

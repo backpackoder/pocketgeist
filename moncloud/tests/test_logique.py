@@ -456,3 +456,26 @@ class Conteneurs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLiensDeConnexion(unittest.TestCase):
+    def test_un_lien_sert_une_fois_et_expire(self):
+        liens = {}
+        c = L.nouveau_lien(liens, 1000.0, "/?vue=telephone")
+        self.assertGreaterEqual(len(c), 32)
+        self.assertEqual(L.utiliser_lien(liens, c, 1010.0), "/?vue=telephone")
+        self.assertIsNone(L.utiliser_lien(liens, c, 1011.0), "déjà utilisé")
+        c2 = L.nouveau_lien(liens, 1000.0)
+        self.assertIsNone(L.utiliser_lien(liens, c2, 1000.0 + L.LIEN_DUREE + 1), "expiré")
+        self.assertIsNone(L.utiliser_lien(liens, "faux", 1000.0))
+
+    def test_suite_jamais_ailleurs(self):
+        for s in ("https://evil.example", "//evil.example", "/ecran/../../x", "/\\\\evil", None, "/autre"):
+            self.assertIn(L.suite_permise(s), L.SUITES_PERMISES, s)
+        self.assertEqual(L.suite_permise("/ecran/"), "/ecran/")
+
+    def test_pas_plus_de_cinq_liens(self):
+        liens = {}
+        for i in range(12):
+            L.nouveau_lien(liens, 1000.0 + i)
+        self.assertLessEqual(len(liens), L.LIENS_MAX)

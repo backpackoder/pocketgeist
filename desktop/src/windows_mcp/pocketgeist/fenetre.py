@@ -180,6 +180,13 @@ def _devant() -> None:
 def ouvrir(page_voulue: str = "accueil") -> None:
     """Ouvre la fenêtre (ou la met devant, sur la page voulue ; « approuver|… » et « code » : une fenêtre par-dessus)."""
     global _processus, _aller_a, _lance_a
+    if page_voulue == "ecran":
+        from windows_mcp.pocketgeist import moncloud
+
+        if moncloud.relie():  # Mon cloud refuse d'être affiché dans un cadre : il a sa propre fenêtre (01/12/2026)
+            # à côté : demander le lien de connexion peut prendre quelques secondes (la bulle ne doit pas attendre)
+            threading.Thread(target=moncloud.ouvrir_fenetre, daemon=True).start()
+            return
     _aller_a = page_voulue
     if ouverte() or fenetre_appli(visible_seulement=True):
         _devant()
@@ -240,7 +247,8 @@ def _oublier_taille() -> None:
 # ---- échanges avec la page -----------------------------------------------------------------------------------
 REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
-                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto"}
+                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme"}
+# (moncloud_adresse et moncloud_nom ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
 
 
 def _ecran() -> dict:
@@ -295,7 +303,7 @@ def _ouvrir_extensions_chrome() -> None:
 
 
 def etat() -> dict:
-    from windows_mcp.pocketgeist import assistant, connecteur, tutoriel
+    from windows_mcp.pocketgeist import assistant, connecteur, moncloud, tutoriel
 
     global _aller_a
     s = _pg.seance
@@ -304,7 +312,8 @@ def etat() -> dict:
         "langue": _pg.langue(), "version": version(), "aller_a": aller, "tutoriel": tutoriel.en_cours,
         "seance": {"active": s.active(), "demande": s.demande_en_cours(), "pause": s.pause, "qui": s.qui(), "distant": s.distant,
                    "pilote": s.pilote, "annonces": s.annonces[-30:], "premier": s.total - len(s.annonces) + 1},
-        "reglages": {k: v for k, v in _pg.R.items() if k in REGLAGES_PERMIS},
+        "reglages": {k: v for k, v in _pg.R.items() if k in REGLAGES_PERMIS and k != "distant_jeton"},
+        "moncloud": moncloud.resume(),
         "assistant": assistant.etat(),
         "ecran": _ecran(),
         "commande": {"texte": s.commande_a_autoriser, "id": s.commande_id,
@@ -517,7 +526,7 @@ def routes(mcp) -> None:
     """Branche la page et ses échanges sur le serveur (127.0.0.1 seulement)."""
     from starlette.responses import HTMLResponse, JSONResponse, Response
 
-    from windows_mcp.pocketgeist import assistant
+    from windows_mcp.pocketgeist import assistant, moncloud
     from windows_mcp.pocketgeist.page import PAGE
 
     def autorise(request) -> bool:
@@ -554,10 +563,15 @@ def routes(mcp) -> None:
             "assistant": lambda: assistant.commande(d), "connecteur": lambda: commande_connecteur(d),
             "licences": lambda: {"composants": licences()},
             "maj": lambda: _maj(d),
+            "moncloud": lambda: moncloud.commande(d),
         }.get(nom)
         if not traitement:
             return JSONResponse({"erreur": "inconnu"}, status_code=404)
         try:
+            if nom == "moncloud":  # appels au serveur (jusqu'à 10 s) : hors de la boucle du serveur, qui ne doit pas attendre
+                import asyncio
+
+                return JSONResponse(await asyncio.to_thread(traitement))
             return JSONResponse(traitement())
         except Exception as exc:
             return JSONResponse({"erreur": str(exc)[:300]}, status_code=500)
