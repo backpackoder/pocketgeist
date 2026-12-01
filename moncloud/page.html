@@ -135,6 +135,8 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   body.plein .piste { padding:0; }
   body.plein .ecran { border-radius:0; border:0; box-shadow:none; }
 
+
+
   /* Feuilles du bas (réglages, confirmations, historique) */
   .feuille-boite .voile { position:fixed; inset:0; background:rgba(0,0,0,.35); opacity:0; pointer-events:none; transition:opacity .2s; z-index:5; }
   .feuille { position:fixed; left:0; right:0; bottom:0; z-index:6; background:var(--carte); border-radius:22px 22px 0 0;
@@ -151,7 +153,7 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   .ligne-reglage:active { transform:scale(.98); }
   .ligne-reglage svg { width:22px; height:22px; }
   .ligne-reglage span { flex:1; }
-  .ligne-reglage.fort { background:var(--bouton); color:var(--sur-bouton); border-color:var(--texte); }
+  .ligne-reglage.fort { background:var(--bouton); color:var(--sur-bouton); border-color:var(--bouton); }
   .ligne-reglage.vert { background:var(--vert); color:var(--sur-vert); border-color:var(--vert); }
   .ligne-reglage.danger { color:var(--erreur); }
   .interrupteur { width:44px; height:26px; border-radius:13px; background:var(--trait); position:relative; transition:background .2s; flex:none; }
@@ -168,7 +170,7 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   .choix { display:grid; grid-template-columns:repeat(auto-fit, minmax(0, 1fr)); gap:6px; }
   .choix button { border:1px solid var(--trait); background:var(--carte); border-radius:12px; padding:10px 0; font-weight:500; white-space:nowrap; font-size:14px; letter-spacing:-.2px;
                   cursor:pointer; transition:background .15s, color .15s, border-color .15s; }
-  .choix button.choisi { background:var(--orange); border-color:var(--orange); color:var(--sur-orange); }
+  .choix button.choisi { background:var(--bouton); border-color:var(--bouton); color:var(--sur-bouton); }
   .champ { width:100%; font:inherit; padding:12px 14px; border-radius:12px; border:1px solid var(--trait); background:var(--carte); }
   .histo { display:flex; flex-direction:column; gap:2px; }
   .histo .jour { font-size:13px; color:var(--doux); margin:10px 4px 2px; font-weight:600; }
@@ -198,6 +200,18 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   #connexion p { margin:0; color:var(--doux); font-size:15px; }
   #connexion code { font-size:13px; background:var(--fond); padding:1px 5px; border-radius:6px; overflow-wrap:anywhere; }
   #connexion .erreur { color:var(--erreur); font-size:14px; min-height:1.2em; }
+  /* Sur ordinateur (01/12/2026, remarque de Thibaut : « beaucoup trop mode téléphone ») : contenu centré et limité en
+     largeur, choix Navigateur / Téléphone compact, feuilles en fenêtre au centre, texte un peu plus petit. */
+  @media (min-width: 900px) and (hover: hover) {
+    html, body { font-size:15px; }
+    body:not(.plein) { max-width:1280px; margin:0 auto; }
+    body:not(.plein) .appareils { max-width:420px; margin-left:18px; }
+    .feuille { top:50%; bottom:auto; left:50%; right:auto; width:min(520px, 92vw); margin:0; border-radius:22px;
+               padding:18px 20px 20px; max-height:80dvh; transform:translate(-50%, -46%) scale(.98); opacity:0;
+               pointer-events:none; transition:transform .2s, opacity .2s; }
+    .feuille::before { display:none; }
+    .ouverte .feuille { transform:translate(-50%, -50%); opacity:1; pointer-events:auto; }
+  }
 </style>
 </head>
 <body class="eteint">
@@ -378,8 +392,8 @@ const T = {
          main_liberee_inactivite: d => 'main libérée faute d\'activité (' + d + ' min)', main_cedee_office: d => 'main cédée d\'office à ' + d + ' (plus de signe de vie)',
          main_liberee_eteint: 'main libérée (éteint)', allume: 'allumé', eteint: 'éteint', eteint_sans_usage: 'éteint (sans usage)', redemarre: 'redémarré',
          binder_disparu: '« toujours allumé » retiré : binder manque dans le noyau' },
-    connexion_texte: 'Entre le jeton de ton serveur (fichier .env du kit, ligne JETON=), ou un code d\'appairage à 6 chiffres : installer.sh en affiche un ; pour un autre, sur le serveur : ',
-    champ_jeton: 'Jeton ou code à 6 chiffres', se_connecter: 'Se connecter',
+    connexion_texte: 'Tape le code à 6 chiffres affiché à l\'installation de ton cloud.',
+    champ_jeton: 'Code à 6 chiffres', se_connecter: 'Se connecter',
     jeton_refuse: 'Jeton refusé.', code_faux: 'Code faux ou expiré.', pas_de_code: 'Aucun code en cours : demandes-en un nouveau sur le serveur.',
     trop_d_essais: 'Trop d\'essais faux : réessaie dans 10 minutes.', hors_ligne: 'Le serveur ne répond pas.',
     occupe: q => (q || 'Quelqu\'un') + ' a la main : demande-la d\'abord', action_en_cours: 'Une action est déjà en cours.',
@@ -448,8 +462,8 @@ const T = {
          main_liberee_inactivite: d => 'control released after ' + d + ' min idle', main_cedee_office: d => 'control handed to ' + d + ' (no sign of life)',
          main_liberee_eteint: 'control released (turned off)', allume: 'turned on', eteint: 'turned off', eteint_sans_usage: 'turned off (unused)', redemarre: 'restarted',
          binder_disparu: '“always on” removed: binder is missing from the kernel' },
-    connexion_texte: 'Enter your server\'s token (the kit\'s .env file, line JETON=), or a 6-digit pairing code: installer.sh shows one; for another, on the server: ',
-    champ_jeton: 'Token or 6-digit code', se_connecter: 'Sign in',
+    connexion_texte: 'Type the 6-digit code shown when your cloud was installed.',
+    champ_jeton: '6-digit code', se_connecter: 'Sign in',
     jeton_refuse: 'Token refused.', code_faux: 'Wrong or expired code.', pas_de_code: 'No code in progress: ask the server for a new one.',
     trop_d_essais: 'Too many wrong tries: try again in 10 minutes.', hors_ligne: 'The server does not answer.',
     occupe: q => (q || 'Someone') + ' has control: ask for it first', action_en_cours: 'An action is already running.',
@@ -518,8 +532,8 @@ const T = {
          main_liberee_inactivite: d => 'control liberado tras ' + d + ' min sin actividad', main_cedee_office: d => 'control cedido a ' + d + ' (sin señales de vida)',
          main_liberee_eteint: 'control liberado (apagado)', allume: 'encendido', eteint: 'apagado', eteint_sans_usage: 'apagado (sin uso)', redemarre: 'reiniciado',
          binder_disparu: '«siempre encendido» quitado: falta binder en el núcleo' },
-    connexion_texte: 'Escribe el token de tu servidor (archivo .env del kit, línea JETON=), o un código de emparejamiento de 6 cifras: installer.sh muestra uno; para otro, en el servidor: ',
-    champ_jeton: 'Token o código de 6 cifras', se_connecter: 'Entrar',
+    connexion_texte: 'Escribe el código de 6 cifras que se mostró al instalar tu nube.',
+    champ_jeton: 'Código de 6 cifras', se_connecter: 'Entrar',
     jeton_refuse: 'Token rechazado.', code_faux: 'Código incorrecto o caducado.', pas_de_code: 'No hay código activo: pide uno nuevo en el servidor.',
     trop_d_essais: 'Demasiados intentos fallidos: vuelve a intentarlo en 10 minutos.', hors_ligne: 'El servidor no responde.',
     occupe: q => (q || 'Alguien') + ' tiene el control: pídelo primero', action_en_cours: 'Ya hay una acción en curso.',
@@ -544,7 +558,6 @@ function traduire() {
   $('defilement').title = t('defilement'); $('vue').title = td('ecran');
   $('champ-jeton').placeholder = t('champ_jeton');
   const p = $('connexion-texte'); p.textContent = t('connexion_texte');
-  const c = document.createElement('code'); c.textContent = 'docker compose exec moncloud python serveur.py code'; p.appendChild(c);
   iconePlein();
   if (etat) afficher(etat);
 }
