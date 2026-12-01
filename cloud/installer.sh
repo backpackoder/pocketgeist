@@ -3,7 +3,7 @@
 # Android virtuel (si le noyau de ce serveur le permet : voir LISEZMOI.txt) et la page « Mon cloud » qui les gère.
 #   sudo sh installer.sh
 # Crée le jeton (une seule fois), démarre tout, puis affiche les adresses, le jeton et un code d'appairage à mettre dans
-# Pocketgeist (téléphone ou PC : Réglages → Mon navigateur cloud). Sans risque à relancer : rien n'est effacé.
+# Pocketgeist (téléphone ou PC : onglet Mon cloud → Relier mon cloud). Sans risque à relancer : rien n'est effacé.
 set -e
 cd "$(dirname "$0")"
 command -v docker >/dev/null 2>&1 || { echo "Docker est nécessaire : https://docs.docker.com/engine/install/"; exit 1; }
@@ -104,10 +104,10 @@ case "$TELEPHONE_RAISON" in
   desactive) echo "Téléphone virtuel : non (POCKETGEIST_TELEPHONE=non)." ;;
   *) echo "Téléphone virtuel : impossible sur ce serveur ($TELEPHONE_RAISON) ; pourquoi et que faire : LISEZMOI.txt, ou l'onglet Téléphone de Mon cloud." ;;
 esac
-echo "Dans Pocketgeist (téléphone ou PC) : Réglages → Mon navigateur cloud"
-echo "  Adresse : $ADRESSE"
-echo "  Jeton   : $JETON"
-[ -n "$CODE" ] && echo "Code d'appairage (pour la page Mon cloud, et bientôt les applis) : $CODE (10 minutes, une fois ; un autre : docker compose exec moncloud python serveur.py code)"
+echo "Dans Pocketgeist (téléphone ou PC) : onglet Mon cloud → Relier mon cloud"
+echo "  Adresse : $MONCLOUD"
+[ -n "$CODE" ] && echo "  Code    : $CODE (10 minutes, une fois ; un autre : docker compose exec moncloud python serveur.py code)"
+echo "Autre façon (Relier mon cloud → Autre façon) : adresse $ADRESSE, jeton $JETON"
 echo
 echo "Attention : Mon cloud a accès à Docker sur cette machine (pour allumer et éteindre le navigateur et le téléphone). Son"
 echo "code ne touche qu'aux conteneurs de ce kit, mais quiconque a ton jeton peut allumer, éteindre, voir et toucher ton"

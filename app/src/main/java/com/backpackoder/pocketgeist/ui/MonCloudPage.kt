@@ -190,7 +190,7 @@ class MonCloudPage(private val a: Activity) {
             val r = MonCloud.ouvrirSession(a, adresse)
             a.runOnUiThread {
                 if (n != essai || a.isDestroyed) return@runOnUiThread
-                if (r == MonCloud.Resultat.OK) page?.loadUrl("$adresse/") else montrerErreur(r)
+                if (r == MonCloud.Resultat.OK) page?.loadUrl("$adresse/?theme=" + com.backpackoder.pocketgeist.pocketgeist.Apparence.choix(a)) else montrerErreur(r)
             }
         }.start()
     }

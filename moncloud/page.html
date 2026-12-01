@@ -6,9 +6,24 @@
 <meta name="referrer" content="no-referrer">
 <title>Mon cloud</title>
 <meta name="theme-color" content="#f6f4f0">
+<script>(function(){try{var q=new URLSearchParams(location.search).get('theme');
+if(q&&/^(clair|sombre|nuit|systeme)$/.test(q))localStorage.setItem('pg-theme',q);
+var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElement.classList.add('theme-'+t);}catch(e){}})();</script>
 <style>
-  :root { --fond:#f6f4f0; --carte:#fff; --texte:#1f1d1a; --doux:#6b665e; --trait:#e4dfd6;
-          --vert:#2f8f5b; --orange:#c8623f; --orange-doux:#f6e3da; --gris:#8a857c; }
+  /* Thèmes de Pocketgeist (01/12/2026) : la page suit le thème de l'appli (?theme=clair|sombre|nuit, gardé ensuite),
+     sinon celui de l'appareil. Couleurs du clair et de la nuit provisoires : elles attendent le choix du propriétaire. */
+  :root, html.theme-sombre { --fond:#13101E; --carte:#1E1830; --texte:#EEE9FF; --doux:#A69DC4; --trait:#2E2645;
+          --vert:#5EE6A0; --orange:#FFB45E; --orange-doux:#3A2A1A; --gris:#6F6790; --bouton:#B39DFF; --sur-bouton:#13101E;
+          --vert-doux:#183428; --vert-trait:#2A5C44; --orange-trait:#5A4020; --erreur:#FF7A85; --sur-vert:#13101E; --sur-orange:#13101E; }
+  html.theme-clair { --fond:#F6F3FF; --carte:#FFFFFF; --texte:#1C1630; --doux:#5E5680; --trait:#DDD5F5;
+          --vert:#0E9F62; --orange:#B86A00; --orange-doux:#FBEBD6; --gris:#8A82A8; --bouton:#6A4BE8; --sur-bouton:#FFFFFF;
+          --vert-doux:#E3F5EC; --vert-trait:#B5E2CB; --orange-trait:#EDCB9C; --erreur:#C62F3C; --sur-vert:#FFFFFF; --sur-orange:#FFFFFF; }
+  html.theme-nuit { --fond:#000000; --carte:#0D0B14; --texte:#CFC8E6; --doux:#7D7699; --trait:#1E1830;
+          --vert:#3FAF78; --orange:#C98A3E; --orange-doux:#24190D; --gris:#5D5778; --bouton:#8E7AD6; --sur-bouton:#000000;
+          --vert-doux:#0E2219; --vert-trait:#1D4632; --orange-trait:#4A3418; --erreur:#C25A64; --sur-vert:#000000; --sur-orange:#000000; }
+  @media (prefers-color-scheme: light) { html:not(.theme-sombre):not(.theme-nuit) { --fond:#F6F3FF; --carte:#FFFFFF; --texte:#1C1630; --doux:#5E5680; --trait:#DDD5F5;
+          --vert:#0E9F62; --orange:#B86A00; --orange-doux:#FBEBD6; --gris:#8A82A8; --bouton:#6A4BE8; --sur-bouton:#FFFFFF;
+          --vert-doux:#E3F5EC; --vert-trait:#B5E2CB; --orange-trait:#EDCB9C; --erreur:#C62F3C; --sur-vert:#FFFFFF; --sur-orange:#FFFFFF; } }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--fond); color:var(--texte);
               font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
@@ -39,10 +54,10 @@
   .bandeau .txt { flex:1; min-width:0; font-size:14px; line-height:1.3; cursor:pointer; }
   .bandeau .txt b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .bandeau .txt small { color:var(--doux); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .bandeau.moi { background:#e8f3ec; border-color:#bfe0cb; }
-  .bandeau.autre { background:var(--orange-doux); border-color:#efc9b8; }
+  .bandeau.moi { background:var(--vert-doux); border-color:var(--vert-trait); }
+  .bandeau.autre { background:var(--orange-doux); border-color:var(--orange-trait); }
   .petit { display:inline-flex; align-items:center; gap:6px; border:0; border-radius:999px; padding:9px 13px; cursor:pointer;
-           background:var(--texte); color:#fff; font-size:14px; font-weight:600; white-space:nowrap; transition:transform .12s; }
+           background:var(--bouton); color:var(--sur-bouton); font-size:14px; font-weight:600; white-space:nowrap; transition:transform .12s; }
   .petit:active { transform:scale(.95); }
   .petit svg { width:17px; height:17px; }
   .petit.clair { background:var(--carte); color:var(--texte); border:1px solid var(--trait); }
@@ -66,7 +81,7 @@
   .tourne { animation:tourner 1s linear infinite; }
   @keyframes tourner { to { transform:rotate(360deg); } }
   .grand { display:none; align-items:center; gap:10px; border:0; border-radius:999px; padding:14px 24px; cursor:pointer;
-           background:var(--vert); color:#fff; font:600 17px system-ui,sans-serif; transition:transform .12s; }
+           background:var(--vert); color:var(--sur-vert); font:600 17px system-ui,sans-serif; transition:transform .12s; }
   .grand:active { transform:scale(.95); }
   .grand svg { width:22px; height:22px; }
   body.vue-telephone .ecran { aspect-ratio:1080/2400; border-radius:22px; }
@@ -97,7 +112,7 @@
   #barre-zoom b { min-width:58px; text-align:center; font-size:16px; font-weight:600; }
   body.sans-zoom #barre-zoom { visibility:hidden; }
   #bandeau-action { display:none; }   /* la main se prend avec le bouton de la barre du bas, au même endroit partout */
-  #bouton-main { background:var(--texte); border-color:var(--texte); color:#fff; }
+  #bouton-main { background:var(--bouton); border-color:var(--bouton); color:var(--sur-bouton); }
   #bouton-main.moi { background:var(--vert); border-color:var(--vert); }
   body.plein #barre-bas { position:fixed; left:0; right:0; bottom:0; z-index:4; background:linear-gradient(transparent, rgba(0,0,0,.55)); }
   body.plein #barre-bas .rond { background:rgba(30,30,30,.85); border-color:rgba(255,255,255,.25); color:#fff; }
@@ -136,9 +151,9 @@
   .ligne-reglage:active { transform:scale(.98); }
   .ligne-reglage svg { width:22px; height:22px; }
   .ligne-reglage span { flex:1; }
-  .ligne-reglage.fort { background:var(--texte); color:#fff; border-color:var(--texte); }
-  .ligne-reglage.vert { background:var(--vert); color:#fff; border-color:var(--vert); }
-  .ligne-reglage.danger { color:#a3342a; }
+  .ligne-reglage.fort { background:var(--bouton); color:var(--sur-bouton); border-color:var(--texte); }
+  .ligne-reglage.vert { background:var(--vert); color:var(--sur-vert); border-color:var(--vert); }
+  .ligne-reglage.danger { color:var(--erreur); }
   .interrupteur { width:44px; height:26px; border-radius:13px; background:var(--trait); position:relative; transition:background .2s; flex:none; }
   .interrupteur::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%;
                          background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:left .2s; }
@@ -153,7 +168,7 @@
   .choix { display:grid; grid-template-columns:repeat(auto-fit, minmax(0, 1fr)); gap:6px; }
   .choix button { border:1px solid var(--trait); background:var(--carte); border-radius:12px; padding:10px 0; font-weight:500; white-space:nowrap; font-size:14px; letter-spacing:-.2px;
                   cursor:pointer; transition:background .15s, color .15s, border-color .15s; }
-  .choix button.choisi { background:var(--orange); border-color:var(--orange); color:#fff; }
+  .choix button.choisi { background:var(--orange); border-color:var(--orange); color:var(--sur-orange); }
   .champ { width:100%; font:inherit; padding:12px 14px; border-radius:12px; border:1px solid var(--trait); background:var(--carte); }
   .histo { display:flex; flex-direction:column; gap:2px; }
   .histo .jour { font-size:13px; color:var(--doux); margin:10px 4px 2px; font-weight:600; }
@@ -164,7 +179,7 @@
   .histo .ev .t small { display:block; color:var(--doux); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .vide { color:var(--doux); text-align:center; padding:20px; }
   .toast { position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translate(-50%, 30px); z-index:9;
-           background:var(--texte); color:#fff; padding:10px 16px; border-radius:12px; font-size:14px; max-width:90%;
+           background:var(--bouton); color:var(--sur-bouton); padding:10px 16px; border-radius:12px; font-size:14px; max-width:90%;
            opacity:0; visibility:hidden; transition:transform .25s, opacity .25s, visibility .25s; }
   .toast.vu { transform:translate(-50%, 0); opacity:1; visibility:visible; }
   .fiche { display:flex; flex-direction:column; gap:2px; }
@@ -182,7 +197,7 @@
   #connexion h1 svg { width:26px; height:26px; color:var(--orange); }
   #connexion p { margin:0; color:var(--doux); font-size:15px; }
   #connexion code { font-size:13px; background:var(--fond); padding:1px 5px; border-radius:6px; overflow-wrap:anywhere; }
-  #connexion .erreur { color:#a3342a; font-size:14px; min-height:1.2em; }
+  #connexion .erreur { color:var(--erreur); font-size:14px; min-height:1.2em; }
 </style>
 </head>
 <body class="eteint">

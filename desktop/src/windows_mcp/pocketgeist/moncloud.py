@@ -255,7 +255,9 @@ def etat_serveur() -> dict:
     return {"nom": str(r.get("nom") or "")[:40], "navigateur": app(r.get("navigateur")), "telephone": app(r.get("telephone"))}
 
 
-def lien_connexion(suite: str = "/?vue=navigateur") -> str:
+def lien_connexion(suite: str = "") -> str:
+    # la page suit le thème choisi dans Pocketgeist Desktop (« systeme » : celui de Windows)
+    suite = suite or "/?vue=navigateur&theme=" + str(_pg.R.get("theme") or "systeme")
     """L'adresse à ouvrir dans la fenêtre : un lien à usage unique qui ouvre la session de la page
     (POST /api/lien-connexion, avec le jeton) ; un serveur qui ne le connaît pas : la page elle-même."""
     a = adresse()
