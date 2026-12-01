@@ -15,7 +15,9 @@ Il faut : un serveur Linux avec Docker, 2 Go de mémoire libres, et un moyen sû
 Sans Tailscale : mets un proxy HTTPS devant (Caddy, nginx…) qui envoie ton adresse vers le port 8043 (Pocketgeist)
 et une autre vers le port 3000 (l'écran), puis relance avec ces adresses :
    POCKETGEIST_ECOUTE=127.0.0.1 POCKETGEIST_ADRESSE=https://… POCKETGEIST_VOIR=https://… sh installer.sh
-L'écran (port 3000) n'a pas de mot de passe : ne l'ouvre jamais à tout Internet sans protection devant.
+L'écran (port 3000) n'a pas de mot de passe : ne l'ouvre jamais à tout Internet sans protection devant. Avec Tailscale,
+tous les appareils de ton réseau Tailscale peuvent le voir : garde un réseau Tailscale à toi seul (ou limite l'accès
+au port 3000 dans ses règles d'accès).
 
 Arrêter : docker compose down
 Mettre à jour : télécharge le nouveau kit, puis sh installer.sh

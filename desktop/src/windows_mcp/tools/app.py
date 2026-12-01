@@ -96,7 +96,8 @@ def register(mcp, *, get_desktop, get_analytics):
             "Open/start/launch applications and manage windows. Keywords: open, start, launch, program, "
             "application, window, foreground, focus, resize. Four modes: 'launch' (opens an application "
             "by Start Menu name), 'launch_executable' (strictly launches one executable path with separated "
-            "argv and optional cwd), 'resize' (adjusts a named or active window), and 'switch' (brings a "
+            "argv and optional cwd; Pocketgeist shows the full program and arguments to the user and waits for their "
+            "▶ first, like a Commande), 'resize' (adjusts a named or active window), and 'switch' (brings a "
             "specific window into focus)."
         ),
         annotations=ToolAnnotations(
@@ -130,6 +131,13 @@ def register(mcp, *, get_desktop, get_analytics):
                     "name, window_loc, and window_size are not supported for "
                     'mode="launch_executable"'
                 )
+            # Pocketgeist : seulement ce que la personne a autorisé par ▶ (le contrôle d'avant l'outil l'a montré en
+            # entier : control_notifications.py) ; une fois, pour exactement ce programme, ces arguments, ce dossier
+            from windows_mcp import pocketgeist as _pg
+
+            autorise, _pg.seance.lancement_autorise = _pg.seance.lancement_autorise, None
+            if autorise != (executable, tuple(_as_args(args)), cwd):
+                raise ValueError("REFUSED: ce lancement n'a pas été autorisé par la personne (▶) : rappelle App.")
             # Pocketgeist : la fenêtre de l'appli lancée passe devant (sinon elle s'ouvre derrière : vu le 05/11/2026)
             import time as _time
             import win32gui
@@ -165,6 +173,14 @@ def register(mcp, *, get_desktop, get_analytics):
         # le menu Démarrer ne connaît pas ce nom, ou Windows a répondu par une erreur : on essaie le programme lui-même
         if mode == "launch" and name and isinstance(resultat, str) and ("not found" in resultat or "Invalid app" in resultat):
             for essai in (name, {"bloc-notes": "notepad", "calculatrice": "calc", "paint": "mspaint"}.get(name.strip().lower(), "")):
+                # par son nom seulement : un chemin, ou un interpréteur de commandes, passe par launch_executable (▶)
+                from windows_mcp.pocketgeist import actions as _pg_actions
+
+                if essai and (any(c in essai for c in "\\/:%$~") or _pg_actions.hote_de_script(essai)
+                              or _pg_actions.touche_pocketgeist(essai)):
+                    return (f"{name} : introuvable dans le menu Démarrer. Pour lancer un programme par son chemin ou un "
+                            "interpréteur (PowerShell, cmd…), utilise mode=\"launch_executable\" (la personne le voit et "
+                            "l'autorise par ▶), ou l'outil Commande.")
                 if essai:
                     try:
                         return _launch_executable(essai, None, None)

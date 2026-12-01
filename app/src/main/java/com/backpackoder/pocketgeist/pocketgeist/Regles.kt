@@ -5,18 +5,87 @@ package com.backpackoder.pocketgeist.pocketgeist
  * Les temps sont en millisecondes (horloge du téléphone).
  */
 object Regles {
-    val MOTS_SENSIBLES = Regex("^(envoyer|envoi|send|enviar|répondre et envoyer|payer|pay|pagar|paiement|payment|pago|" +
-        "payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order|place order|" +
-        "passer (la )?commande|confirmer (la )?commande|confirmer (le )?paiement|valider (le )?paiement|confirm (order|payment|purchase)|" +
-        "confirmar (pedido|pago|compra)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|" +
-        "send money|enviar dinero|supprimer|delete|eliminar|borrar|effacer|supprimer définitivement|delete forever|delete permanently|" +
-        "eliminar (definitivamente|para siempre)|vider la corbeille|empty trash|vaciar papelera|publier|publish|post|publicar|tweet|" +
-        "poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)$", RegexOption.IGNORE_CASE)
+    /** Les verbes (ou phrases) d'un bouton d'envoi, de paiement, de suppression ou de publication. Un libellé est sensible
+     *  s'il COMMENCE par l'un d'eux, suivi de rien ou d'autres mots (« Payer 12,00 € », « Send message », « Supprimer le
+     *  compte ») : ^(VERBE)( .*)?$ après avoir retiré la ponctuation finale. Mêmes phrases sur le PC et dans le cloud.
+     *  Pas de mot nu « envoi » ni « order » (« Envoi gratuit », « Order history » : des liens, pas des envois). */
+    val VERBES_SENSIBLES = listOf("envoyer", "send", "enviar", "répondre et envoyer", "payer", "pay", "pagar", "paiement", "payment", "pago",
+        "payer maintenant", "pay now", "pagar ahora", "acheter", "buy", "buy now", "comprar", "acheter maintenant", "commander",
+        "order now", "place order", "place your order",
+        "passer (la )?commande", "confirmer (la )?commande", "confirmer (le )?paiement", "valider (le )?paiement", "confirm (order|payment|purchase)",
+        "confirmar (pedido|pago|compra)", "réaliser la commande", "virement", "faire un virement", "transf[eé]rer", "transfer", "transferir", "envoyer l'argent",
+        "send money", "enviar dinero", "supprimer", "delete", "eliminar", "borrar", "effacer", "supprimer définitivement", "delete forever", "delete permanently",
+        "eliminar (definitivamente|para siempre)", "vider la corbeille", "empty trash", "vaciar papelera", "publier", "publish", "post", "publicar", "tweet",
+        "poster", "partager maintenant", "share now", "compartir ahora", "s'abonner", "subscribe", "suscribirse", "souscrire",
+        // 01/12/2026 : les confirmations qui paient ou virent de l'argent
+        "confirmer et payer", "confirmer (le )?virement", "valider (le )?virement", "valider (la )?commande", "confirm (and pay|transfer)",
+        "confirmar (y pagar|transferencia)")
+    val MOTS_SENSIBLES = Regex("^(" + VERBES_SENSIBLES.joinToString("|") + ")( .*)?$", RegexOption.IGNORE_CASE)
+
+    /** Le libellé tel qu'on le compare : espaces resserrés, apostrophe droite, sans ponctuation finale. */
+    fun normaliser(texte: String): String = texte.replace('\u2019', '\'').replace(Regex("[\\s\\u00a0\\u202f]+"), " ").trim()
+        .trimEnd('.', '…', '!', '?', ':', ' ', '\u00a0').trim()
 
     /** Le libellé (texte ou description d'une icône) est un bouton d'envoi, de paiement, de suppression ou de publication
      *  (01/12/2026 : ces boutons demandent l'accord de la personne, droit envoi_ia). Mêmes mots sur le PC et dans le cloud. */
-    fun libelleSensible(texte: String?): Boolean = texte != null && MOTS_SENSIBLES.matches(texte.trim().trimEnd('.', '…', '!', ' ').trim())
+    fun libelleSensible(texte: String?): Boolean = texte != null && MOTS_SENSIBLES.matches(normaliser(texte))
 
+    /** « Confirmer », « Valider »… : sensibles seulement sur un écran de paiement ou de virement (voir ecranDePaiement). */
+    private val MOTS_CONFIRMER = Regex("^(confirmer|valider|confirm|validate|confirmar|validar)( .*)?$", RegexOption.IGNORE_CASE)
+    private val ECRAN_PAIEMENT = Regex("(\\d[\\s\\u00a0\\u202f]?(€|\\$|£))|((€|\\$|£)[\\s\\u00a0\\u202f]?\\d)|\\b(\\d+([.,]\\d{2})?[\\s\\u00a0\\u202f]?(eur|usd|gbp|chf))\\b|" +
+        "\\b(paiement|payment|virement|transfer|pago|transferencia|iban|checkout)\\b", RegexOption.IGNORE_CASE)
+    fun confirmationSensible(texte: String?): Boolean = texte != null && MOTS_CONFIRMER.matches(normaliser(texte))
+    /** Le texte de l'écran parle d'argent : un montant (12,00 €, $5, 3 EUR) ou les mots paiement, virement, transfer… */
+    fun ecranDePaiement(texteEcran: String): Boolean = ECRAN_PAIEMENT.containsMatchIn(texteEcran)
+
+    /** Une icône sans libellé : son identifiant dit-il ce qu'elle fait (send_button, btnPay, delete) ? */
+    private val MOTS_ID = setOf("send", "envoyer", "pay", "payer", "payment", "buy", "purchase", "checkout", "delete", "supprimer",
+        "trash", "publish", "publier", "tweet", "transfer")
+    fun idSensible(id: String?): Boolean {
+        val nom = id?.substringAfter('/')?.takeIf { it.isNotBlank() } ?: return false
+        val mots = nom.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+        return mots.any { it in MOTS_ID }
+    }
+
+    // ---- La touche Entrée (01/12/2026) : dans un champ, elle peut envoyer le message ou valider le formulaire ----
+    const val IME_INCONNUE = 0 // EditorInfo.IME_ACTION_UNSPECIFIED (ou clavier de Pocketgeist pas actif)
+    const val IME_AUCUNE = 1
+    const val IME_ALLER = 2
+    const val IME_CHERCHER = 3
+    const val IME_ENVOYER = 4
+    const val IME_SUIVANT = 5
+    const val IME_TERMINE = 6
+    const val IME_PRECEDENT = 7
+
+    /** Entrée dans un champ de texte enverrait-elle quelque chose ? Envoyer (action du clavier) : oui ; recherche ou adresse : non ;
+     *  un bouton d'envoi, de paiement… à l'écran : oui ; champ de plusieurs lignes (notes) : non ; Aller ou Terminé : oui ;
+     *  Suivant ou Précédent : non ; sinon oui dans une appli, non dans un navigateur. */
+    fun entreeEnvoie(actionIme: Int, multiLigne: Boolean, rechercheOuAdresse: Boolean, boutonSensibleVisible: Boolean, navigateur: Boolean): Boolean = when {
+        actionIme == IME_ENVOYER -> true
+        actionIme == IME_CHERCHER || rechercheOuAdresse -> false
+        boutonSensibleVisible -> true
+        multiLigne -> false
+        actionIme == IME_ALLER || actionIme == IME_TERMINE -> true
+        actionIme == IME_SUIVANT || actionIme == IME_PRECEDENT -> false
+        else -> !navigateur
+    }
+
+    private val CHAMP_RECHERCHE = Regex("search|recherch|buscar|busqueda|búsqueda|query|omnibox|url|address|adresse|location_bar", RegexOption.IGNORE_CASE)
+    /** Le champ est une barre de recherche ou d'adresse (identifiant, indice ou description). */
+    fun champDeRecherche(vararg indices: String?): Boolean = indices.any { !it.isNullOrBlank() && CHAMP_RECHERCHE.containsMatchIn(it) }
+
+    // ---- La bulle traversable (01/12/2026) : un geste de l'IA sur la bulle la rend traversable au plus 1,5 s, jamais prolongé ;
+    // ensuite elle reste touchable au moins 3 s, et jamais si la personne vient de la toucher : ■ et ⏸ marchent toujours ----
+    const val BULLE_TRAVERSABLE_MS = 1_500L
+    const val BULLE_TOUCHABLE_MS = 3_000L
+    const val BULLE_TOUCHEE_MS = 2_000L
+    /** La fin du passage à travers la bulle (déjà en cours ou nouveau), ou null : le geste de l'IA est refusé. */
+    fun traverserBulle(maintenant: Long, traversableJusqua: Long, toucheBulle: Long): Long? = when {
+        maintenant < traversableJusqua -> traversableJusqua
+        toucheBulle > 0 && maintenant - toucheBulle < BULLE_TOUCHEE_MS -> null
+        traversableJusqua > 0 && maintenant - traversableJusqua < BULLE_TOUCHABLE_MS -> null
+        else -> maintenant + BULLE_TRAVERSABLE_MS
+    }
 
     /** L'IA tient l'écran pendant 5 s après sa dernière action à l'écran (elle enchaîne souvent geste, lecture, geste). */
     const val ECRAN_TENU_MS = 5_000L

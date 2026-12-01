@@ -455,4 +455,14 @@
     <string name="pg_cloud_oublier">Remove this cloud</string>
     <string name="pg_cloud_adresse_invalide">The address must start with https:// (or be a Tailscale address).</string>
     <string name="pg_cloud_jeton_invalide">The token is too short: copy it entirely.</string>
+    <!-- Relecture de sécurité du 01/12/2026 -->
+    <string name="pg_approuver_attention">Only tap Allow if you yourself just connected Pocketgeist in your AI app. Otherwise, tap Refuse.</string>
+    <string name="pg_maj_err_abime">Damaged APK (different fingerprint)</string>
+    <string name="pg_maj_err_trop_gros">APK larger than announced</string>
+    <string name="pg_maj_err_illisible">Unreadable APK</string>
+    <string name="pg_maj_err_autre_appli">APK of another app</string>
+    <string name="pg_maj_err_signature">APK signed by someone else</string>
+    <string name="pg_maj_err_sans_signature">APK without a readable signature: not installed</string>
+    <string name="pg_maj_err_http">Download failed (HTTP %1$d)</string>
+    <string name="pg_connecteur_demande_expiree">Request expired: reopen the connection page</string>
 </resources>

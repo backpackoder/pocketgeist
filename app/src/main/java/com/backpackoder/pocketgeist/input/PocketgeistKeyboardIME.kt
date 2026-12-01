@@ -95,6 +95,15 @@ class PocketgeistKeyboardIME : InputMethodService() {
         }
     }
 
+    /** L'action de la touche Entrée du champ ouvert (EditorInfo.IME_ACTION_SEND, GO, DONE…), ou null sans champ relié à ce clavier.
+     *  IME_FLAG_NO_ENTER_ACTION : Entrée ne fait qu'un retour à la ligne (IME_ACTION_NONE). Sert à la protection des envois. */
+    fun actionDuChamp(): Int? {
+        if (currentInputConnection == null) return null
+        val e = currentInputEditorInfo ?: return null
+        if (e.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+        return e.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+    }
+
     /**
      * Get current input connection status
      */

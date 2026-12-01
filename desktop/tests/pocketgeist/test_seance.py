@@ -167,7 +167,9 @@ class TestSeance(unittest.TestCase):
         self.assertTrue(s.commande_lisible())  # aucune commande en attente
         s.commande_a_autoriser = "Remove-Item C:\\x"
         self.assertFalse(s.commande_lisible())  # jamais montrée
-        s.commande_vue_a = self.h()
+        s.commande_montree("autre")  # la fenêtre montre une autre commande : rien
+        self.assertFalse(s.commande_vue_a)
+        s.commande_montree(s.commande_id)
         self.h.avancer(1)
         self.assertFalse(s.commande_lisible())
         self.h.avancer(1)

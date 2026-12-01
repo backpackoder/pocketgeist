@@ -271,7 +271,7 @@ function pgAgir(d, permis) {
     // comme à l'écran : sur une page avec un mot de passe, un bouton d'envoi ou au nom de connexion (« Suivant »…) est refusé
     if (!permis.connexion && pageMdp && (envoi || motConnexion)) return refusConnexion;
     // envoyer, payer, supprimer, publier : réservé à la personne sans le droit envoi_ia (01/12/2026)
-    const libelle = nom.replace(/[.…! ]+$/, "").trim();
+    const libelle = nom.replace(/[.…!?: ]+$/, "").trim(); // même fin retirée que protections.FIN_DE_LIBELLE
     if (permis.mots_envoi && !permis.envoi && new RegExp(permis.mots_envoi, "i").test(libelle))
       return { erreur: "ENVOI_PROTEGE: « " + libelle.slice(0, 40) + " » envoie, paie, supprime ou publie quelque chose, et la personne n'a pas autorisé l'IA à le faire seule. Si c'est bien ce qu'elle t'a demandé, propose de l'activer pour cette séance (outil Autoriser, reglage=envoi_ia), ou demande-lui de cliquer elle-même (outil AToi, element=« " + libelle.slice(0, 40) + " »)." };
     el.scrollIntoView({ block: "center", inline: "center" });
@@ -315,6 +315,10 @@ function pgAgir(d, permis) {
     if (d.entree) {
       if (!permis.connexion && pageMdp) {
         return { ok: true, attention: "Texte écrit, mais Entrée non envoyée : page de connexion (CONNEXION_PROTEGEE)." };
+      }
+      // Entrée envoie un message ou valide un formulaire : réservé à la personne sans le droit envoi_ia (01/12/2026)
+      if (!permis.envoi) {
+        return { ok: true, attention: "Texte écrit, mais Entrée non envoyée (ENVOI_PROTEGE) : la personne n'a pas autorisé l'IA à envoyer seule. Si c'est bien ce qu'elle t'a demandé, propose de l'activer pour cette séance (outil Autoriser, reglage=envoi_ia, raison = ce que tu envoies et à qui), ou demande-lui d'envoyer elle-même (outil AToi). Pour aller à une adresse, utilise l'action ouvrir." };
       }
       for (const t of ["keydown", "keypress", "keyup"]) {
         el.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));

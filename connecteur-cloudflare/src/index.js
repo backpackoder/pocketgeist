@@ -174,7 +174,7 @@ export default {
 
 function authAppareil(req, url) {
   const a = req.headers.get("authorization") || "";
-  const v = a.startsWith("Bearer ") ? a.slice(7) : (url.searchParams.get("jeton") || "");
+  const v = a.startsWith("Bearer ") ? a.slice(7) : ""; // jamais dans l'adresse : elle finit dans les journaux (01/12/2026)
   const i = v.indexOf(":");
   return i > 0 ? [v.slice(0, i), v.slice(i + 1)] : [null, null];
 }
@@ -418,6 +418,14 @@ export class Registre {
         if (!g || g.expire < maintenant || g.code_oauth || g.refusee) return json({ ok: false, raison: "expiree" });
         // après un code : seul l'appareil qui l'a montré peut confirmer (01/12/2026)
         if (g.app && g.app !== d.id) return json({ ok: false, raison: "expiree" });
+        if (g.relier) { // « relier » depuis la conversation : l'appareil rejoint la connexion
+          if (!(await this.s.get("groupe:" + g.relier))) return json({ ok: false, raison: "expiree" });
+          const a = await this.s.get("app:" + d.id);
+          if (a && g.nom_appareil) { a.nom = g.nom_appareil; await this.s.put("app:" + d.id, a); }
+          await this.ajouter(g.relier, d.id);
+          await this.s.delete("demande:" + d.d);
+          return json({ ok: true, nom: g.nom });
+        }
         const code_oauth = aleatoire(32);
         await this.s.put("auth:" + code_oauth, { app: d.id, client_id: g.client_id, redirect_uri: g.redirect_uri, challenge: g.challenge, expire: maintenant + DUREE_AUTORISATION });
         g.code_oauth = code_oauth;
@@ -491,6 +499,13 @@ export class Registre {
         this.essais.delete(cle);
         const a = await this.s.get("app:" + c.app);
         if (!a) return json({ ok: false });
+        if (c.confirmer) {
+          // applis récentes : le code seul ne relie rien ; l'appareil demande « Autoriser ? » (01/12/2026)
+          const id = aleatoire(16);
+          await this.s.put("demande:" + id, { relier: d.groupe, nom_appareil: d.nom ? String(d.nom).slice(0, 40) : "", nom: d.ia || "Claude",
+            app: c.app, expire: maintenant + DUREE_DEMANDE });
+          return json({ ok: true, attente: id, id: c.app, genre: a.genre || "telephone" });
+        }
         if (d.nom) { a.nom = String(d.nom).slice(0, 40); await this.s.put("app:" + c.app, a); }
         await this.ajouter(d.groupe, c.app);
         return json({ ok: true, id: c.app, genre: a.genre || "telephone" });
@@ -513,9 +528,11 @@ export class Registre {
         if (g) { g.dernier = g.dernier || {}; g.dernier[d.genre] = d.id; g.dernier.tous = d.id; await this.s.put("groupe:" + d.groupe, g); }
         return json({ ok: true });
       }
-      case "/outils_pc": { // les actions du PC, gardées pour quand il n'est pas en ligne
-        if (d.outils) { await this.s.put("outils_pc", d.outils); return json({ ok: true }); }
-        return json({ outils: (await this.s.get("outils_pc")) || [] });
+      case "/outils_pc": { // les actions du PC de CETTE connexion, gardées pour quand il n'est pas en ligne (01/12/2026 :
+        // une seule liste commune laissait le PC de quelqu'un écrire les consignes vues par tous les autres)
+        if (!d.groupe) return json({ outils: [] });
+        if (d.outils) { await this.s.put("outils_pc:" + d.groupe, d.outils); return json({ ok: true }); }
+        return json({ outils: (await this.s.get("outils_pc:" + d.groupe)) || [] });
       }
       case "/nommer": { // l'appareil lui-même donne son nom (versions récentes de Pocketgeist)
         if (!(await okApp())) return json({ ok: false });
@@ -568,7 +585,20 @@ export class Appareil {
 // ---------------------------------------------------------------------------------------------------------------
 // Outils MCP (mêmes noms et même comportement que l'outil MCP local `mcp/pocketgeist_mcp.py`)
 class Erreur extends Error {}
-let IA = "";
+// Le nom de l'IA (affiché dans la bulle) est gardé par connexion et par conversation, jamais partagé entre personnes
+// (01/12/2026 : une variable commune laissait un client choisir le nom montré chez les autres). Seuls des noms connus
+// sont gardés ; sinon « Claude » (l'appli Claude est le seul client permis).
+const NOMS_IA = new Map();
+function nommerIA(brut) {
+  const b = String(brut || "").toLowerCase();
+  if (/claude|anthropic/.test(b)) return "Claude";
+  if (/chatgpt|openai/.test(b)) return "ChatGPT";
+  if (/gemini/.test(b)) return "Gemini";
+  if (/mistral|le chat/.test(b)) return "Le Chat";
+  if (/copilot/.test(b)) return "Copilot";
+  return "Claude";
+}
+const nomIA = (ctx) => NOMS_IA.get(ctx.groupe + "|" + ctx.seance) || "Claude";
 let BASE = "";
 
 async function notePersonne(stub) {
@@ -850,9 +880,9 @@ async function outilsPc(ctx, liste) {
   for (const a of liste.filter((x) => x.genre === "pc" && x.en_ligne)) {
     const r = await rpc(appareil(ctx.env, a.id), "/appel", { methode: "mcp/outils", params: {}, delai: 30 }).catch(() => ({}));
     const outils = (r.result && r.result.outils) || [];
-    if (outils.length) { await rpc(registre(ctx.env), "/outils_pc", { outils }); return outils; }
+    if (outils.length) { await rpc(registre(ctx.env), "/outils_pc", { groupe: ctx.groupe, outils }); return outils; }
   }
-  return (await rpc(registre(ctx.env), "/outils_pc", {})).outils || [];
+  return (await rpc(registre(ctx.env), "/outils_pc", { groupe: ctx.groupe })).outils || [];
 }
 const lignesPc = (outils) => outils.map((o) => `- ${o.name} : ${String(o.description || "").slice(0, 600)}`).join("\n");
 
@@ -890,7 +920,7 @@ async function actionNavigateur(ctx, a) {
     if (v && v.relie) { relais = x; break; }
   }
   if (!relais) throw new Erreur("Aucun navigateur cloud joignable : la personne doit l'installer (kit de la page de téléchargement de Pocketgeist) et le régler dans Pocketgeist (Réglages → Mon navigateur cloud), sur un téléphone ou un PC en ligne.");
-  const donnees = { ...a, ia: IA || "Claude" };
+  const donnees = { ...a, ia: nomIA(ctx) };
   delete donnees.quoi; delete donnees.appareil; delete donnees.code;
   const r = await rpc(appareil(ctx.env, relais.id), "/appel", { methode: "distant/appel", params: { action: quoi, donnees }, delai: 280 });
   const v = r.result !== undefined ? r.result : r;
@@ -908,9 +938,13 @@ async function actionConnexion(ctx, action, a) {
     return liste.map((x) => `- ${x.nom_affiche} : ${x.genre === "pc" ? "PC (Pocketgeist Desktop)" : "téléphone (Pocketgeist)"}, ${x.en_ligne ? "en ligne" : "pas en ligne"}${x.dernier_tous ? ", utilisé en dernier" : ""}`).join("\n");
   }
   if (action === "relier") {
-    const r = await rpc(reg, "/relier", { groupe: ctx.groupe, code: String(a.code || ""), nom: a.nom ? String(a.nom) : "" });
+    const r = await rpc(reg, "/relier", { groupe: ctx.groupe, code: String(a.code || ""), nom: a.nom ? String(a.nom) : "", ia: nomIA(ctx) });
     if (r.trop) throw new Erreur("Trop d'essais : demande à la personne un nouveau code dans Pocketgeist, et réessaie dans quelques minutes.");
     if (!r.ok) throw new Erreur("Code faux ou expiré (valable 2 minutes) : demande-lui d'afficher un nouveau code.");
+    if (r.attente) {
+      await rpc(appareil(ctx.env, r.id), "/appel", { methode: "liaison/confirmer", params: { demande: r.attente, nom: nomIA(ctx) }, delai: 8 }).catch(() => {});
+      return "Code bon. L'appareil demande maintenant à la personne de confirmer (« Autoriser ») : demande-lui d'appuyer dessus, puis vérifie avec l'action « appareils ». Sans sa confirmation, rien n'est relié.";
+    }
     const liste = await listeAppareils(ctx);
     const x = liste.find((y) => y.id === r.id) || {};
     let t = `« ${x.nom_affiche || (r.genre === "pc" ? "PC" : "Téléphone")} » est relié à ce connecteur (${r.genre === "pc" ? "PC" : "téléphone"}${x.en_ligne ? ", en ligne" : ", pas en ligne pour l'instant"}).`;
@@ -935,7 +969,7 @@ async function appelTelephone(stub, nom, a) {
   const o = OUTILS[nom];
   if (!o) return { content: [{ type: "text", text: "Action inconnue" }], isError: true };
   if (nom !== "telephone_terminer") {
-    await geste(stub, "session/start", { ia: IA || "claude" }).catch(() => {});
+    await geste(stub, "session/start", { ia: stub.__ia || "Claude" }).catch(() => {});
     if (a.annonce) await geste(stub, "session/annonce", { texte: String(a.annonce).slice(0, 220) }).catch(() => {});
   }
   stub.__attente = 0;
@@ -948,7 +982,7 @@ async function appelTelephone(stub, nom, a) {
 }
 
 async function appelPc(stub, nom, a) {
-  const r = await rpc(stub, "/appel", { methode: "mcp/appel", params: { nom, arguments: a, seance: stub.__seance || "", ia: IA }, delai: 290 });
+  const r = await rpc(stub, "/appel", { methode: "mcp/appel", params: { nom, arguments: a, seance: stub.__seance || "", ia: stub.__ia || "Claude" }, delai: 290 });
   if (r.erreur) return { content: [{ type: "text", text: "Erreur : " + r.erreur }], isError: true };
   const res = r.result || {};
   return { content: res.content || [{ type: "text", text: String(res.error || "(rien)") }], isError: !!res.isError };
@@ -960,7 +994,8 @@ async function traiterMcp(m, ctx) {
   if (id === undefined || id === null) return null; // notification
   const rep = (result) => ({ jsonrpc: "2.0", id, result });
   if (method === "initialize") {
-    IA = String((params.clientInfo || {}).name || "claude").slice(0, 60);
+    if (NOMS_IA.size > 5000) NOMS_IA.clear();
+    NOMS_IA.set(ctx.groupe + "|" + ctx.seance, nommerIA((params.clientInfo || {}).name));
     return rep({ protocolVersion: params.protocolVersion || "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: "pocketgeist", title: "Pocketgeist", version: "2.0",
         icons: [{ src: BASE + "/icon.png", mimeType: "image/png", sizes: ["192x192"] }, { src: BASE + "/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }] },
@@ -985,6 +1020,7 @@ async function traiterMcp(m, ctx) {
       if (c.erreur) throw new Erreur(c.erreur);
       const stub = appareil(ctx.env, c.a.id);
       stub.__seance = ctx.seance;
+      stub.__ia = nomIA(ctx);
       delete a.code; delete a.nom;
       const res = genre === "pc" ? await appelPc(stub, action, a) : await appelTelephone(stub, "telephone_" + action, a);
       await rpc(registre(ctx.env), "/dernier", { groupe: ctx.groupe, id: c.a.id, genre }).catch(() => {});

@@ -109,8 +109,13 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
         val jeton = e.carte(getString(R.string.pg_section_jeton), getString(R.string.pg_jeton_detail))
         e.bouton(jeton, "📋  " + getString(R.string.pg_copier_jeton)) {
-            getSystemService(android.content.ClipboardManager::class.java)
-                ?.setPrimaryClip(android.content.ClipData.newPlainText("Pocketgeist", config.authToken))
+            // le jeton est marqué sensible : Android ne l'affiche pas dans l'aperçu du presse-papiers ni ne le propose au clavier
+            val clip = android.content.ClipData.newPlainText("Pocketgeist", config.authToken)
+            clip.description.extras = android.os.PersistableBundle().apply {
+                if (android.os.Build.VERSION.SDK_INT >= 33) putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                putBoolean("android.content.extra.IS_SENSITIVE", true) // Android 12 et avant : la clé reconnue par les claviers
+            }
+            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
             android.widget.Toast.makeText(this, R.string.pg_jeton_copie, android.widget.Toast.LENGTH_SHORT).show()
         }
         e.bouton(jeton, "🔄  " + getString(R.string.pg_changer_jeton)) {

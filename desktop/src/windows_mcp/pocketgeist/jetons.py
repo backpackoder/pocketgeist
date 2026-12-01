@@ -5,7 +5,8 @@ Sans lui, n'importe quel programme du PC pouvait appeler les outils (127.0.0.1:8
 - « pocketgeist » : Pocketgeist lui-même (l'assistant, le connecteur), créé au premier démarrage ;
 - les autres (ex. le serveur de la personne qui pilote ce PC à travers un tunnel) : `pocketgeist-pc --jeton <nom>` en
   crée un et l'écrit dans la sortie (à copier une fois chez le client, qui l'envoie en « Authorization: Bearer … »).
-Les routes /pocketgeist/… gardent leurs propres règles (la fenêtre a son jeton).
+Les routes /pocketgeist/… gardent leurs propres règles (la fenêtre a son jeton) ; /pocketgeist/journal et le
+diagnostic complet (/pocketgeist/diag) demandent l'un de ces jetons (01/12/2026).
 """
 
 from __future__ import annotations
@@ -51,8 +52,9 @@ def entete() -> dict[str, str]:
 class JetonsMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if request.url.path.startswith("/mcp"):
-            donne = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-            if not donne or not any(secrets.compare_digest(donne, j) for j in tous().values()):
+            # en octets : un en-tête non ASCII faisait une erreur 500 (compare_digest refuse les str non ASCII)
+            donne = request.headers.get("Authorization", "").removeprefix("Bearer ").strip().encode("utf-8", "replace")
+            if not donne or not any(secrets.compare_digest(donne, j.encode("utf-8")) for j in tous().values()):
                 return JSONResponse({"error": "Pocketgeist : jeton manquant ou inconnu (Authorization: Bearer …)."},
                                     status_code=401, headers={"WWW-Authenticate": "Bearer"})
         return await call_next(request)

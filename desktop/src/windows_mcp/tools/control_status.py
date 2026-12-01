@@ -133,7 +133,7 @@ def register(mcp, *, get_desktop, get_analytics):
             "prefer it to clicking when it solves the problem. The command is shown to the user under the bubble. "
             "Plain read commands (Get-*, Test-*, dir…, one simple pipeline) run at once; anything else waits for the user's "
             "▶ first, so keep reads simple. Reading a file's content (Get-Content, type, Select-String…) also waits for ▶ "
-            "unless the user allowed it (Autoriser, reglage=fichiers_lire). Pocketgeist's own files and local server are refused. delai = timeout in seconds (default 60, at most 230). Never use it to read passwords or secrets."
+            "unless the user allowed it (Autoriser, reglage=fichiers_lire). At most 8000 characters (split longer ones), no invisible control characters; only one command can wait for ▶ at a time. Pocketgeist's own files and local server are refused. delai = timeout in seconds (default 60, at most 230). Never use it to read passwords or secrets."
         ),
         annotations=ToolAnnotations(
             title="Commande",
@@ -144,38 +144,28 @@ def register(mcp, *, get_desktop, get_analytics):
         ),
     )
     def commande_tool(commande: str, delai: int = 60) -> str:
-        from windows_mcp.pocketgeist import Refus, seance, texte
+        from windows_mcp.pocketgeist import COMMANDE_MAX, Refus, seance, texte
         from windows_mcp.pocketgeist import actions
         from windows_mcp.pocketgeist import autorise as _pg_autorise
 
-        c = (commande or "").strip()
+        # ce qui s'affiche est exactement ce qui part : fins de ligne Windows ramenées à « \n », puis plus rien n'est changé
+        c = (commande or "").replace("\r\n", "\n").strip()
         if not c:
             return "Commande vide."
         if actions.touche_pocketgeist(c):
             return ("REGLAGES_PROTEGES: Commande ne touche pas à Pocketgeist lui-même (réglages, jeton, programme, serveur "
                     "local). Pour un réglage, utilise l'outil Autoriser, ou demande à la personne.")
+        if len(c) > COMMANDE_MAX:
+            return (f"COMMANDE_TROP_LONGUE: {len(c)} caractères, au plus {COMMANDE_MAX} (la personne doit pouvoir la lire en "
+                    "entier) : coupe-la en plusieurs commandes plus courtes.")
         seance.annoncer(texte(f"Commande : {c[:150]}", f"Command: {c[:150]}", f"Comando: {c[:150]}"))
         if not actions.lecture(c) or (actions.lit_fichier(c) and not _pg_autorise("fichiers_lire")):
-            # la commande s'affiche en entier dans la fenêtre Pocketgeist (lisible, défilante) ; ▶ n'est accepté qu'une fois vue
-            import threading as _th
-
-            from windows_mcp.pocketgeist import fenetre as _fen
-
-            seance.commande_a_autoriser, seance.commande_vue_a = c[:8000], 0.0
-            _th.Thread(target=_fen.ouvrir, args=("commande",), daemon=True).start()
-            v = c if len(c) <= 120 else c[:120] + "…"
+            # la commande s'affiche en entier dans la fenêtre Pocketgeist (lisible, défilante) ; ▶ ne vaut que pour elle,
+            # une fois vue, et une seule commande attend ▶ à la fois
             try:
-                r = seance.a_toi(texte(f"autorise la commande affichée dans la fenêtre Pocketgeist : « {v} » "
-                                       "(▶ pour l'exécuter, ■ pour arrêter)",
-                                       f"allow the command shown in the Pocketgeist window: “{v}” "
-                                       "(▶ to run it, ■ to stop)",
-                                       f"autoriza el comando que muestra la ventana de Pocketgeist: «{v}» "
-                                       "(▶ para ejecutarlo, ■ para detener)"), limite=400)
+                r = seance.autoriser_commande(c)
             except Refus as exc:
-                seance.commande_a_autoriser = ""
                 return str(exc)
-            if not r.startswith("PAUSE"):
-                seance.commande_a_autoriser = ""
-            if r.startswith("PAUSE"):
-                return "PAUSE: la personne n'a pas encore autorisé la commande : rappelle le même outil pour attendre encore."
+            if r:
+                return r
         return actions.executer_commande(c, delai)

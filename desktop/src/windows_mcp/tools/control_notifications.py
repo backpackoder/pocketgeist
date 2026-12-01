@@ -404,6 +404,29 @@ class ControlToolGate(Middleware):
             raise ToolError(str(exc)) from exc
         finally:
             self._pg_accord = _time.monotonic() - debut_accord  # accord, pause, autre IA : séparé de l'exécution dans le journal
+        if name == "App" and str(args.get("mode") or "") == "launch_executable":
+            # un programme avec ses arguments = une commande : affiché en entier, il attend ▶ (relecture du 01/12/2026).
+            # Avant la prise de main : pendant l'attente, la personne doit pouvoir aller jusqu'au ▶.
+            from windows_mcp.pocketgeist import Refus as _Refus, actions as _actions, protections as _prot
+
+            try:
+                await asyncio.to_thread(_prot.verifier, name, args)  # appli interdite : refus avant de déranger la personne
+                try:
+                    from windows_mcp.tools.app import _resolve_executable as _resoudre
+                except Exception:
+                    _resoudre = None
+                message, chemin = await asyncio.to_thread(_actions.autoriser_lancement, args.get("executable"),
+                                                          args.get("args"), args.get("cwd"), _resoudre)
+            except _Refus as exc:
+                raise ToolError(str(exc)) from exc
+            if message:
+                raise ToolError(message)
+            args["executable"] = chemin  # exactement le programme montré à la personne
+            if isinstance(args.get("args"), str):
+                import json as _json
+
+                args["args"] = _json.loads(args["args"])
+            seance.lancement_autorise = (chemin, tuple(args.get("args") or ()), args.get("cwd"))  # l'outil le consomme
         if name in ("AToi", "Commande", "Autoriser", "Question", "EndSession", "ControlStatus", "Notification", "Page"):  # n'agissent pas sur l'écran (souris, clavier) : pas de prise de main ; Page passe par le code de la page
             return await call_next(context)
         import time as _time
@@ -490,6 +513,12 @@ class ControlToolGate(Middleware):
                     # A synchronous indicator failure can invalidate the lease
                     # during begin_call's state notification.
                     self.controller.checkpoint(token)
+                    # Pocketgeist PC : les protections encore une fois, juste avant le geste : pendant l'attente du tour
+                    # (verrou, pause, ▶), la fenêtre au premier plan ou le champ visé ont pu changer (relecture du 01/12/2026)
+                    try:
+                        await asyncio.to_thread(protections.verifier, name, args)
+                    except Refus as exc:
+                        raise ToolError(str(exc)) from exc
                     # Pocketgeist PC : pendant l'outil, les clics de l'IA traversent la bulle et le panneau
                     from windows_mcp.pocketgeist import panneau
 

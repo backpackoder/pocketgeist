@@ -426,7 +426,7 @@ def register(
 
     @mcp.tool(
         name="Shortcut",
-        description='Executes keyboard shortcuts using key combinations separated by +. Examples: "ctrl+c" (copy), "ctrl+v" (paste), "alt+tab" (switch apps), "win+r" (Run dialog), "win" (Start menu), "ctrl+shift+esc" (Task Manager). Use for quick actions and system commands.',
+        description='Executes keyboard shortcuts using key combinations separated by +. Examples: "ctrl+c" (copy), "ctrl+v" (paste), "alt+tab" (switch apps), "win" (Start menu), "ctrl+shift+esc" (Task Manager). Use for quick actions. Pocketgeist: win+r (Run) and win+x are refused (use the Commande tool to run a command, App to start a program); terminals and the Run window can be read but never typed into; Enter in a web page or a messaging app needs the envoi_ia right.',
         annotations=ToolAnnotations(
             title="Shortcut",
             readOnlyHint=False,

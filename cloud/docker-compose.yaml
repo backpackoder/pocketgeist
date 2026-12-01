@@ -12,7 +12,7 @@ services:
       PGID: "1000"
       TZ: ${TZ:-Europe/Paris}
       TITLE: Pocketgeist
-      BRAVE_CLI: --remote-debugging-port=9222 --remote-allow-origins=* --test-type
+      BRAVE_CLI: --remote-debugging-port=9222 --test-type  # pas de --remote-allow-origins=* : aucune page ne peut parler aux outils de débogage (01/12/2026)
       SELKIES_MANUAL_WIDTH: "1280"
       SELKIES_MANUAL_HEIGHT: "800"
       SELKIES_SCALING_DPI: "96"

@@ -235,17 +235,10 @@ class SocketServer(
                     val chemin0 = path.substringBefore('?')
                     if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot")))
                         com.backpackoder.pocketgeist.pocketgeist.Pilotage.signalerEcranLu() // l'IA lit l'écran : à partir de là, mes touchers comptent
-                    if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot")))
-                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.refusVerrou()?.let { sendHttpResponse(outputStream, ApiResponse.Error(it).toJson()); return }
-                    if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot")) &&
-                        s0 != null && com.backpackoder.pocketgeist.pocketgeist.Pilotage.ecranDePocketgeist(s0)) {
-                        // ses écrans montrent des codes et des réglages : l'IA ne les lit pas (lot 2 de l'évaluation du 14/11/2026)
-                        sendHttpResponse(outputStream, ApiResponse.Error("APPLI_PROTEGEE: c'est l'appli Pocketgeist : tu ne lis pas ses écrans. Pour un réglage, utilise telephone_autoriser ; sinon quitte-la (retour, accueil).").toJson()); return
-                    }
-                    if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot")) &&
-                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.appliInterdite(s0)) {
-                        sendHttpResponse(outputStream, ApiResponse.Error("APPLI_PROTEGEE: l'utilisateur ne veut pas que tu voies cette appli ; tu peux seulement en sortir (retour, accueil).").toJson()); return
-                    }
+                    // lire l'écran : verrouillé, écrans de Pocketgeist (codes, réglages), volet du système, appli interdite ;
+                    // la même règle (Pilotage.refusLecture) vaut pour toutes les liaisons, dans ActionDispatcher aussi
+                    if (method == "GET" && (chemin0.startsWith("/state") || chemin0.startsWith("/a11y") || chemin0.startsWith("/screenshot") || chemin0.startsWith("/phone_state")))
+                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.refusLecture(s0)?.let { sendHttpResponse(outputStream, ApiResponse.Error(it).toJson()); return }
                 }
 
                 when (method) {

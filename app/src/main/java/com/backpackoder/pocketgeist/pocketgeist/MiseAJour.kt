@@ -49,7 +49,8 @@ object MiseAJour {
     @Volatile var etat = Etat.INCONNU; private set
     @Volatile var disponible: Version? = null; private set
     @Volatile var ecouteur: (() -> Unit)? = null
-    @Volatile private var enCours = false
+    /** Une vérification à la fois : prise et rendue d'un seul geste (deux appels simultanés passaient le test avant). */
+    private val enCours = java.util.concurrent.atomic.AtomicBoolean(false)
     private val principal by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var planifie = false
 
@@ -96,11 +97,10 @@ object MiseAJour {
 
     /** Vérifie s'il y a une nouvelle version ; avec installer=true, la télécharge et l'installe (hors séance). */
     fun verifier(c: Context, installer: Boolean) {
-        if (enCours) return
-        enCours = true
+        if (!enCours.compareAndSet(false, true)) return
         try {
             val base = BuildConfig.SITE_POCKETGEIST
-            val texte = lireTexte("$base/versions.json")
+            val texte = lireTexte(c, "$base/versions.json")
             val v = plusRecente(lireVersions(texte, base), codeInstalle(c))
             disponible = v
             Journal.note("maj_verification", "trouvee" to v?.nom, "installer" to installer)
@@ -120,7 +120,7 @@ object MiseAJour {
             noterErreur(c, e.message ?: e.javaClass.simpleName)
             changer(if (disponible != null) Etat.ERREUR else Etat.INCONNU)
         } finally {
-            enCours = false
+            enCours.set(false)
         }
     }
 
@@ -137,10 +137,10 @@ object MiseAJour {
             setRequestProperty("User-Agent", "Pocketgeist/${BuildConfig.VERSION_NAME}")
         }
 
-    private fun lireTexte(adresse: String): String {
+    private fun lireTexte(ctx: Context, adresse: String): String {
         val c = connexion(adresse)
         try {
-            if (c.responseCode != 200) error("versions.json : HTTP ${c.responseCode}")
+            if (c.responseCode != 200) error(ctx.getString(R.string.pg_maj_err_http, c.responseCode))
             return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         } finally { c.disconnect() }
     }
@@ -152,19 +152,19 @@ object MiseAJour {
         if (!(f.length() == v.taille && sha256(f) == v.sha256)) {
             val cx = connexion(v.adresse)
             try {
-                if (cx.responseCode != 200) error("APK : HTTP ${cx.responseCode}")
+                if (cx.responseCode != 200) error(c.getString(R.string.pg_maj_err_http, cx.responseCode))
                 cx.inputStream.use { entree ->
                     f.outputStream().use { sortie ->
                         val tampon = ByteArray(65536); var total = 0L
                         while (true) {
                             val n = entree.read(tampon); if (n < 0) break
-                            total += n; if (total > v.taille) error("APK plus gros qu'annoncé")
+                            total += n; if (total > v.taille) error(c.getString(R.string.pg_maj_err_trop_gros))
                             sortie.write(tampon, 0, n)
                         }
                     }
                 }
             } finally { cx.disconnect() }
-            if (f.length() != v.taille || sha256(f) != v.sha256) { f.delete(); error("APK abîmé (empreinte différente)") }
+            if (f.length() != v.taille || sha256(f) != v.sha256) { f.delete(); error(c.getString(R.string.pg_maj_err_abime)) }
         }
         verifierPaquet(c, f)
         return f
@@ -173,11 +173,12 @@ object MiseAJour {
     /** Même nom de paquet et même signature que l'appli installée (Android le refuserait de toute façon). */
     private fun verifierPaquet(c: Context, f: File) {
         val pm = c.packageManager
-        val info = pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: error("APK illisible")
-        if (info.packageName != c.packageName) error("APK d'une autre appli")
-        val signataires = info.signingInfo?.apkContentsSigners ?: return
+        val info = pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: error(c.getString(R.string.pg_maj_err_illisible))
+        if (info.packageName != c.packageName) error(c.getString(R.string.pg_maj_err_autre_appli))
+        // pas de signature lisible : on n'installe pas (avant, on passait sans vérifier ; relecture du 01/12/2026)
+        val signataires = info.signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: error(c.getString(R.string.pg_maj_err_sans_signature))
         if (signataires.none { pm.hasSigningCertificate(c.packageName, it.toByteArray(), PackageManager.CERT_INPUT_RAW_X509) }) {
-            error("APK signé par quelqu'un d'autre")
+            error(c.getString(R.string.pg_maj_err_signature))
         }
     }
 
