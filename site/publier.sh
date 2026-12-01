@@ -30,7 +30,7 @@ cp "$ICI/index.html" "$ICI/confidentialite.html" "$ICI/llms.txt" "$ICI/icone.png
 # l'extension du navigateur (facultative, PC) : refaite à chaque publication depuis desktop/
 EXT="$ICI/../desktop/src/windows_mcp/pocketgeist/extension_chrome"
 python3 -c "import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(sys.argv[2],n),n) for n in ('manifest.json','fond.js','icone-128.png')]" "$FICHIERS/pocketgeist-extension.zip" "$EXT"
-# le kit cloud : compose, script, notice, et les programmes Pocketgeist Distant et Mon cloud (sources Python)
+# le kit cloud : compose, scripts, notice, les programmes Pocketgeist Distant et Mon cloud (sources Python), l'écran du téléphone
 T="$(mktemp -d)"
 sh "$ICI/../cloud/assembler-kit.sh" "$T/pocketgeist-cloud"
 python3 -c "import sys,zipfile,os; r=sys.argv[2]; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED)

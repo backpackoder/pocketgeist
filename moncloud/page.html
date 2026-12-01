@@ -51,7 +51,7 @@
   main { flex:1; min-height:0; display:flex; padding:2px 0 4px; overflow:hidden; position:relative; }
   .piste { flex:1; display:flex; justify-content:center; overflow:hidden; padding:0 calc((100% - var(--l, 300px)) / 2); }
   .diapo { flex:0 0 var(--l, 300px); display:flex; align-items:center; justify-content:center; }
-  .ecran { position:relative; width:100%; aspect-ratio:1280/800;
+  .ecran { position:relative; width:100%; aspect-ratio:1280/800;   /* le navigateur ; le téléphone : 1080 × 2400 */
            background:#111; border-radius:14px; overflow:hidden; box-shadow:0 10px 32px rgba(0,0,0,.18);
            border:3px solid #1b1b1b; transition:border-radius .25s; }
   .ecran iframe { position:absolute; inset:0; width:100%; height:100%; border:0; opacity:0; transition:opacity .4s; }
@@ -69,6 +69,7 @@
            background:var(--vert); color:#fff; font:600 17px system-ui,sans-serif; transition:transform .12s; }
   .grand:active { transform:scale(.95); }
   .grand svg { width:22px; height:22px; }
+  body.vue-telephone .ecran { aspect-ratio:1080/2400; border-radius:22px; }
   .eteint .grand { display:inline-flex; }
   .eteint .roue, .allume .roue, .absent .roue { display:none; }
   .demarrage .roue { display:block; }
@@ -80,8 +81,7 @@
                       transition:background .2s, color .2s, box-shadow .2s; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .appareils button svg { width:19px; height:19px; }
   .appareils button.choisi { background:var(--carte); color:var(--texte); box-shadow:0 1px 4px rgba(0,0,0,.12); }
-  .appareils button.bientot { opacity:.6; }
-  .appareils button .badge { font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; background:var(--carte); color:var(--doux); }
+  .appareils button.indispo { opacity:.45; }   /* le téléphone impossible sur ce serveur : grisé, le toucher dit pourquoi */
   body.plein .appareils { display:none; }
 
   /* Durée au choix : un nombre et une unité (minutes, heures, jours) */
@@ -130,7 +130,7 @@
   .ouverte .feuille { transform:none; }
   .feuille h2 { font-size:17px; margin:0 4px; display:flex; align-items:center; gap:8px; }
   .feuille h2 svg { width:20px; height:20px; }
-  .feuille p { margin:0 4px; color:var(--doux); font-size:15px; }
+  .feuille p { margin:0 4px; color:var(--doux); font-size:15px; white-space:pre-line; }
   .ligne-reglage { display:flex; align-items:center; gap:12px; width:100%; border:1px solid var(--trait); border-radius:16px;
                    background:var(--fond); padding:14px; text-align:left; cursor:pointer; transition:transform .12s; }
   .ligne-reglage:active { transform:scale(.98); }
@@ -197,8 +197,8 @@
 </header>
 
 <nav class="appareils" id="appareils">
-  <button id="vue-navigateur" class="choisi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></svg><span data-t="navigateur"></span></button>
-  <button id="vue-telephone" class="bientot" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg><span data-t="telephone"></span><span class="badge" data-t="bientot"></span></button>
+  <button id="vue-navigateur" data-vue="navigateur" class="choisi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></svg><span data-t="navigateur"></span></button>
+  <button id="vue-telephone" data-vue="telephone" class="indispo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg><span data-t="telephone"></span></button>
 </nav>
 
 <div class="bandeau" id="bandeau">
@@ -253,6 +253,13 @@
       <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span data-t="delai"></span><small id="reste"></small></div>
       <div class="duree" id="d-delai"></div>
     </div>
+    <div id="reglages-telephone" style="display:contents">
+      <button class="ligne-reglage" id="bouton-tel-toujours"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg><span data-t="toujours_tel"></span><i class="interrupteur"></i></button>
+      <div class="bloc" id="bloc-tel-delai">
+        <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span data-t="delai_tel"></span><small id="reste-tel"></small></div>
+        <div class="duree" id="d-tel-delai"></div>
+      </div>
+    </div>
     <div class="bloc">
       <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/></svg><span data-t="main_page"></span></div>
       <div class="duree" id="d-main-page"></div>
@@ -295,9 +302,36 @@
 // ----- textes : français, anglais, espagnol (la langue du navigateur, ou celle choisie dans les réglages) -----
 const T = {
   fr: {
-    titre: 'Mon cloud', navigateur: 'Navigateur', telephone: 'Téléphone', bientot: 'Bientôt', options: 'Options',
-    tel_titre: 'Le téléphone arrive bientôt', compris: 'Compris',
-    tel_texte: 'Un téléphone Android virtuel sur ton serveur, à côté du navigateur. Mon cloud vérifiera d\'abord si cette machine peut le faire tourner.',
+    titre: 'Mon cloud', navigateur: 'Navigateur', telephone: 'Téléphone', options: 'Options', compris: 'Compris',
+    // le téléphone : les textes propres à lui (suffixe _tel), et pourquoi il ne peut pas tourner ici
+    msg_eteint_tel: 'Le téléphone est éteint.', msg_demarrage_tel: 'Démarrage d\'Android… (la première fois, une à deux minutes)',
+    msg_absent_tel: 'Le téléphone n\'est pas installé sur ce serveur : relance installer.sh.',
+    vitre_libre_tel: 'Prends la main pour toucher le téléphone',
+    t_prendre_tel: 'Tu seras le seul à pouvoir toucher ce téléphone. Les autres le verront sans pouvoir agir, et pourront te demander la main.',
+    t_lacher_tel: 'Le téléphone devient libre : le prochain qui veut le prendre l\'aura tout de suite. Tu continues de le voir.',
+    b_allumer_tel: 'Allumer le téléphone', b_eteindre_tel: 'Éteindre le téléphone', b_redemarrer_tel: 'Redémarrer le téléphone',
+    q_eteindre_tel: 'Éteindre le téléphone ?', t_eteindre_tel: 'Il s\'arrête pour tout le monde. Rien n\'est perdu : applis, comptes et fichiers sont là au prochain allumage.',
+    q_redemarrer_tel: 'Redémarrer le téléphone ?', t_redemarrer_tel: 'Android s\'arrête puis redémarre (une minute environ) ; applis et fichiers restent. Utile s\'il est figé ou resté noir.',
+    redemarrage_tel: 'Redémarrage du téléphone…', ecran_tel: 'Écran du téléphone',
+    toujours_tel: 'Téléphone toujours allumé', delai_tel: 'Téléphone éteint sans usage après',
+    tel_impossible: 'Pas de téléphone sur ce serveur', tel_bloque: 'Le téléphone ne peut pas démarrer', que_faire: 'Que faire : ',
+    raisons: {
+      pas_de_binder: ['Le noyau Linux de ce serveur n\'a pas « binder », le pilote par lequel les programmes d\'Android se parlent. Sans lui, Android ne peut pas tourner dans un conteneur.',
+        'sur Ubuntu, sudo apt install linux-modules-extra-$(uname -r) ; sur Debian, le noyau habituel l\'a déjà. Puis relance sudo sh installer.sh. Beaucoup de VPS ont un noyau sans binder qu\'on ne peut pas changer : il faut alors un autre serveur (un VPS « KVM », un NAS, un PC sous Linux).'],
+      conteneur: ['Ce serveur est lui-même un conteneur (OpenVZ, LXC…) : il partage le noyau de son hébergeur et ne peut pas y charger binder, le pilote dont Android a besoin.',
+        'un serveur « KVM » (une vraie machine virtuelle), un NAS ou un PC sous Linux.'],
+      sans_root: ['installer.sh a été lancé sans sudo : il n\'a pas pu essayer de charger binder, le pilote du noyau dont Android a besoin.', 'relance sudo sh installer.sh.'],
+      binder_incomplet: ['binder (le pilote du noyau dont Android a besoin) est chargé avec un seul accès ; Android en veut trois : binder, hwbinder, vndbinder.',
+        'si aucun autre Android ne tourne sur ce serveur : sudo modprobe -r binder_linux, puis sudo modprobe binder_linux devices=binder,hwbinder,vndbinder, puis relance sudo sh installer.sh.'],
+      architecture: ['Le téléphone virtuel ne tourne que sur un processeur 64 bits x86 (Intel, AMD) ou ARM.', 'un autre serveur.'],
+      memoire: ['Ce serveur a moins de 4 Go de mémoire : avec le navigateur, Android n\'y tiendrait pas.', 'un serveur avec plus de mémoire.'],
+      desactive: ['Le téléphone a été désactivé à l\'installation (POCKETGEIST_TELEPHONE=non).', 'relance sudo sh installer.sh sans cette variable.'],
+      binder_choisi_absent: ['Le jeu d\'accès binder choisi à l\'installation (POCKETGEIST_BINDER) n\'existe pas sur ce serveur.',
+        'charge binder avec ce jeu en plus, ou relance sudo POCKETGEIST_BINDER= sh installer.sh pour les noms habituels.'],
+      binder_disparu: ['binder, le pilote du noyau dont Android a besoin, n\'est plus chargé : le serveur a sans doute redémarré depuis l\'installation.',
+        'relance sudo sh installer.sh (il le recharge) ; pour qu\'il reste après un redémarrage, voir LISEZMOI.txt, « Téléphone virtuel ».'],
+      inconnu: ['Ce kit a été installé avant l\'arrivée du téléphone : on ne sait pas encore si ce serveur peut le faire tourner.', 'relance sudo sh installer.sh.']
+    },
     eteint: 'Éteint', demarrage: 'Démarrage…', allume: 'Allumé', absent: 'Pas installé', arret: 'Arrêt…', toujours_court: 'toujours allumé',
     eteint_dans: d => 's\'éteint dans ' + d,
     msg_eteint: 'Le navigateur est éteint.', msg_demarrage: 'Démarrage du navigateur…',
@@ -327,19 +361,47 @@ const T = {
          demande_refusee: d => 'demande de ' + d + ' refusée', demande_annulee: 'demande annulée', main_lachee: 'main lâchée',
          main_liberee_page_quittee: 'main libérée (page quittée)', main_liberee_page_fermee: 'main libérée (page fermée)',
          main_liberee_inactivite: d => 'main libérée faute d\'activité (' + d + ' min)', main_cedee_office: d => 'main cédée d\'office à ' + d + ' (plus de signe de vie)',
-         main_liberee_eteint: 'main libérée (navigateur éteint)', allume: 'allumé', eteint: 'éteint', eteint_sans_usage: 'éteint (sans usage)', redemarre: 'redémarré' },
+         main_liberee_eteint: 'main libérée (éteint)', allume: 'allumé', eteint: 'éteint', eteint_sans_usage: 'éteint (sans usage)', redemarre: 'redémarré',
+         binder_disparu: '« toujours allumé » retiré : binder manque dans le noyau' },
     connexion_texte: 'Entre le jeton de ton serveur (fichier .env du kit, ligne JETON=), ou un code d\'appairage à 6 chiffres : installer.sh en affiche un ; pour un autre, sur le serveur : ',
     champ_jeton: 'Jeton ou code à 6 chiffres', se_connecter: 'Se connecter',
     jeton_refuse: 'Jeton refusé.', code_faux: 'Code faux ou expiré.', pas_de_code: 'Aucun code en cours : demandes-en un nouveau sur le serveur.',
     trop_d_essais: 'Trop d\'essais faux : réessaie dans 10 minutes.', hors_ligne: 'Le serveur ne répond pas.',
     occupe: q => (q || 'Quelqu\'un') + ' a la main : demande-la d\'abord', action_en_cours: 'Une action est déjà en cours.',
+    telephone_indisponible: 'Pas de téléphone sur ce serveur.',
     plein: 'Plein écran', sortir_plein: 'Quitter le plein écran', zoomer: 'Zoomer l\'écran', dezoomer: 'Dézoomer l\'écran',
     defilement: 'Partie de l\'écran montrée : fais glisser', lacher_main: 'Lâcher la main', demander_main: 'Demander la main', ecran: 'Écran du navigateur'
   },
   en: {
-    titre: 'My cloud', navigateur: 'Browser', telephone: 'Phone', bientot: 'Soon', options: 'Options',
-    tel_titre: 'The phone is coming soon', compris: 'Got it',
-    tel_texte: 'A virtual Android phone on your server, next to the browser. My cloud will first check whether this machine can run it.',
+    titre: 'My cloud', navigateur: 'Browser', telephone: 'Phone', options: 'Options', compris: 'Got it',
+    msg_eteint_tel: 'The phone is off.', msg_demarrage_tel: 'Starting Android… (the first time, one or two minutes)',
+    msg_absent_tel: 'The phone is not installed on this server: run installer.sh again.',
+    vitre_libre_tel: 'Take control to touch the phone',
+    t_prendre_tel: 'You will be the only one who can touch this phone. Others will see it without being able to act, and can ask you for control.',
+    t_lacher_tel: 'The phone becomes free: the next one who wants it gets it right away. You keep seeing it.',
+    b_allumer_tel: 'Turn the phone on', b_eteindre_tel: 'Turn the phone off', b_redemarrer_tel: 'Restart the phone',
+    q_eteindre_tel: 'Turn the phone off?', t_eteindre_tel: 'It stops for everyone. Nothing is lost: apps, accounts and files are there next time it is turned on.',
+    q_redemarrer_tel: 'Restart the phone?', t_redemarrer_tel: 'Android stops then starts again (about a minute); apps and files stay. Useful if it is frozen or stays black.',
+    redemarrage_tel: 'Restarting the phone…', ecran_tel: 'Phone screen',
+    toujours_tel: 'Phone always on', delai_tel: 'Phone turned off when unused for',
+    tel_impossible: 'No phone on this server', tel_bloque: 'The phone cannot start', que_faire: 'What to do: ',
+    raisons: {
+      pas_de_binder: ['This server\'s Linux kernel has no “binder”, the driver Android\'s programs use to talk to each other. Without it, Android cannot run in a container.',
+        'on Ubuntu, sudo apt install linux-modules-extra-$(uname -r); on Debian, the usual kernel already has it. Then run sudo sh installer.sh again. Many VPS have a kernel without binder that cannot be changed: you then need another server (a “KVM” VPS, a NAS, a Linux PC).'],
+      conteneur: ['This server is itself a container (OpenVZ, LXC…): it shares its host\'s kernel and cannot load binder, the driver Android needs.',
+        'a “KVM” server (a real virtual machine), a NAS or a Linux PC.'],
+      sans_root: ['installer.sh was run without sudo: it could not try to load binder, the kernel driver Android needs.', 'run sudo sh installer.sh again.'],
+      binder_incomplet: ['binder (the kernel driver Android needs) is loaded with a single device; Android wants three: binder, hwbinder, vndbinder.',
+        'if no other Android runs on this server: sudo modprobe -r binder_linux, then sudo modprobe binder_linux devices=binder,hwbinder,vndbinder, then run sudo sh installer.sh again.'],
+      architecture: ['The virtual phone only runs on a 64-bit x86 (Intel, AMD) or ARM processor.', 'another server.'],
+      memoire: ['This server has less than 4 GB of memory: with the browser, Android would not fit.', 'a server with more memory.'],
+      desactive: ['The phone was turned off at install time (POCKETGEIST_TELEPHONE=non).', 'run sudo sh installer.sh again without that variable.'],
+      binder_choisi_absent: ['The binder device set chosen at install time (POCKETGEIST_BINDER) does not exist on this server.',
+        'load binder with that extra set, or run sudo POCKETGEIST_BINDER= sh installer.sh for the usual names.'],
+      binder_disparu: ['binder, the kernel driver Android needs, is no longer loaded: the server has probably restarted since the install.',
+        'run sudo sh installer.sh again (it reloads it); to keep it after a restart, see LISEZMOI.txt, “Téléphone virtuel”.'],
+      inconnu: ['This kit was installed before the phone arrived: it is not known yet whether this server can run it.', 'run sudo sh installer.sh again.']
+    },
     eteint: 'Off', demarrage: 'Starting…', allume: 'On', absent: 'Not installed', arret: 'Stopping…', toujours_court: 'always on',
     eteint_dans: d => 'turns off in ' + d,
     msg_eteint: 'The browser is off.', msg_demarrage: 'Starting the browser…',
@@ -369,19 +431,47 @@ const T = {
          demande_refusee: d => 'declined ' + d + '\'s request', demande_annulee: 'cancelled the request', main_lachee: 'released control',
          main_liberee_page_quittee: 'control released (page left)', main_liberee_page_fermee: 'control released (page closed)',
          main_liberee_inactivite: d => 'control released after ' + d + ' min idle', main_cedee_office: d => 'control handed to ' + d + ' (no sign of life)',
-         main_liberee_eteint: 'control released (browser off)', allume: 'turned on', eteint: 'turned off', eteint_sans_usage: 'turned off (unused)', redemarre: 'restarted' },
+         main_liberee_eteint: 'control released (turned off)', allume: 'turned on', eteint: 'turned off', eteint_sans_usage: 'turned off (unused)', redemarre: 'restarted',
+         binder_disparu: '“always on” removed: binder is missing from the kernel' },
     connexion_texte: 'Enter your server\'s token (the kit\'s .env file, line JETON=), or a 6-digit pairing code: installer.sh shows one; for another, on the server: ',
     champ_jeton: 'Token or 6-digit code', se_connecter: 'Sign in',
     jeton_refuse: 'Token refused.', code_faux: 'Wrong or expired code.', pas_de_code: 'No code in progress: ask the server for a new one.',
     trop_d_essais: 'Too many wrong tries: try again in 10 minutes.', hors_ligne: 'The server does not answer.',
     occupe: q => (q || 'Someone') + ' has control: ask for it first', action_en_cours: 'An action is already running.',
+    telephone_indisponible: 'No phone on this server.',
     plein: 'Full screen', sortir_plein: 'Exit full screen', zoomer: 'Zoom in', dezoomer: 'Zoom out',
     defilement: 'Part of the screen shown: drag it', lacher_main: 'Release control', demander_main: 'Ask for control', ecran: 'Browser screen'
   },
   es: {
-    titre: 'Mi nube', navigateur: 'Navegador', telephone: 'Teléfono', bientot: 'Pronto', options: 'Opciones',
-    tel_titre: 'El teléfono llega pronto', compris: 'Entendido',
-    tel_texte: 'Un teléfono Android virtual en tu servidor, junto al navegador. Mi nube comprobará primero si esta máquina puede ejecutarlo.',
+    titre: 'Mi nube', navigateur: 'Navegador', telephone: 'Teléfono', options: 'Opciones', compris: 'Entendido',
+    msg_eteint_tel: 'El teléfono está apagado.', msg_demarrage_tel: 'Arrancando Android… (la primera vez, uno o dos minutos)',
+    msg_absent_tel: 'El teléfono no está instalado en este servidor: vuelve a ejecutar installer.sh.',
+    vitre_libre_tel: 'Toma el control para tocar el teléfono',
+    t_prendre_tel: 'Serás el único que puede tocar este teléfono. Los demás lo verán sin poder actuar y podrán pedirte el control.',
+    t_lacher_tel: 'El teléfono queda libre: el próximo que lo quiera lo tendrá enseguida. Sigues viéndolo.',
+    b_allumer_tel: 'Encender el teléfono', b_eteindre_tel: 'Apagar el teléfono', b_redemarrer_tel: 'Reiniciar el teléfono',
+    q_eteindre_tel: '¿Apagar el teléfono?', t_eteindre_tel: 'Se detiene para todos. No se pierde nada: aplicaciones, cuentas y archivos estarán ahí al encenderlo.',
+    q_redemarrer_tel: '¿Reiniciar el teléfono?', t_redemarrer_tel: 'Android se detiene y vuelve a arrancar (un minuto más o menos); aplicaciones y archivos se mantienen. Útil si se ha congelado o se queda en negro.',
+    redemarrage_tel: 'Reiniciando el teléfono…', ecran_tel: 'Pantalla del teléfono',
+    toujours_tel: 'Teléfono siempre encendido', delai_tel: 'Teléfono apagado sin uso tras',
+    tel_impossible: 'No hay teléfono en este servidor', tel_bloque: 'El teléfono no puede arrancar', que_faire: 'Qué hacer: ',
+    raisons: {
+      pas_de_binder: ['El núcleo Linux de este servidor no tiene «binder», el controlador con el que los programas de Android se comunican. Sin él, Android no puede funcionar en un contenedor.',
+        'en Ubuntu, sudo apt install linux-modules-extra-$(uname -r); en Debian, el núcleo habitual ya lo tiene. Después vuelve a ejecutar sudo sh installer.sh. Muchos VPS tienen un núcleo sin binder que no se puede cambiar: hace falta otro servidor (un VPS «KVM», un NAS, un PC con Linux).'],
+      conteneur: ['Este servidor es en sí un contenedor (OpenVZ, LXC…): comparte el núcleo de su proveedor y no puede cargar binder, el controlador que Android necesita.',
+        'un servidor «KVM» (una máquina virtual de verdad), un NAS o un PC con Linux.'],
+      sans_root: ['installer.sh se ejecutó sin sudo: no pudo intentar cargar binder, el controlador del núcleo que Android necesita.', 'vuelve a ejecutar sudo sh installer.sh.'],
+      binder_incomplet: ['binder (el controlador del núcleo que Android necesita) está cargado con un solo dispositivo; Android quiere tres: binder, hwbinder, vndbinder.',
+        'si ningún otro Android funciona en este servidor: sudo modprobe -r binder_linux, luego sudo modprobe binder_linux devices=binder,hwbinder,vndbinder, y vuelve a ejecutar sudo sh installer.sh.'],
+      architecture: ['El teléfono virtual solo funciona con un procesador de 64 bits x86 (Intel, AMD) o ARM.', 'otro servidor.'],
+      memoire: ['Este servidor tiene menos de 4 GB de memoria: con el navegador, Android no cabría.', 'un servidor con más memoria.'],
+      desactive: ['El teléfono se desactivó en la instalación (POCKETGEIST_TELEPHONE=non).', 'vuelve a ejecutar sudo sh installer.sh sin esa variable.'],
+      binder_choisi_absent: ['El juego de dispositivos binder elegido en la instalación (POCKETGEIST_BINDER) no existe en este servidor.',
+        'carga binder con ese juego adicional, o ejecuta sudo POCKETGEIST_BINDER= sh installer.sh para los nombres habituales.'],
+      binder_disparu: ['binder, el controlador del núcleo que Android necesita, ya no está cargado: el servidor probablemente se reinició desde la instalación.',
+        'vuelve a ejecutar sudo sh installer.sh (lo vuelve a cargar); para que siga tras un reinicio, mira LISEZMOI.txt, «Téléphone virtuel».'],
+      inconnu: ['Este kit se instaló antes de que llegara el teléfono: aún no se sabe si este servidor puede ejecutarlo.', 'vuelve a ejecutar sudo sh installer.sh.']
+    },
     eteint: 'Apagado', demarrage: 'Arrancando…', allume: 'Encendido', absent: 'No instalado', arret: 'Deteniendo…', toujours_court: 'siempre encendido',
     eteint_dans: d => 'se apaga en ' + d,
     msg_eteint: 'El navegador está apagado.', msg_demarrage: 'Arrancando el navegador…',
@@ -411,12 +501,14 @@ const T = {
          demande_refusee: d => 'rechazó la solicitud de ' + d, demande_annulee: 'canceló la solicitud', main_lachee: 'soltó el control',
          main_liberee_page_quittee: 'control liberado (página abandonada)', main_liberee_page_fermee: 'control liberado (página cerrada)',
          main_liberee_inactivite: d => 'control liberado tras ' + d + ' min sin actividad', main_cedee_office: d => 'control cedido a ' + d + ' (sin señales de vida)',
-         main_liberee_eteint: 'control liberado (navegador apagado)', allume: 'encendido', eteint: 'apagado', eteint_sans_usage: 'apagado (sin uso)', redemarre: 'reiniciado' },
+         main_liberee_eteint: 'control liberado (apagado)', allume: 'encendido', eteint: 'apagado', eteint_sans_usage: 'apagado (sin uso)', redemarre: 'reiniciado',
+         binder_disparu: '«siempre encendido» quitado: falta binder en el núcleo' },
     connexion_texte: 'Escribe el token de tu servidor (archivo .env del kit, línea JETON=), o un código de emparejamiento de 6 cifras: installer.sh muestra uno; para otro, en el servidor: ',
     champ_jeton: 'Token o código de 6 cifras', se_connecter: 'Entrar',
     jeton_refuse: 'Token rechazado.', code_faux: 'Código incorrecto o caducado.', pas_de_code: 'No hay código activo: pide uno nuevo en el servidor.',
     trop_d_essais: 'Demasiados intentos fallidos: vuelve a intentarlo en 10 minutos.', hors_ligne: 'El servidor no responde.',
     occupe: q => (q || 'Alguien') + ' tiene el control: pídelo primero', action_en_cours: 'Ya hay una acción en curso.',
+    telephone_indisponible: 'No hay teléfono en este servidor.',
     plein: 'Pantalla completa', sortir_plein: 'Salir de pantalla completa', zoomer: 'Acercar', dezoomer: 'Alejar',
     defilement: 'Parte de la pantalla mostrada: deslízala', lacher_main: 'Soltar el control', demander_main: 'Pedir el control', ecran: 'Pantalla del navegador'
   }
@@ -425,6 +517,8 @@ const LANGUES = { fr: 'Français', en: 'English', es: 'Español' };
 let langue = localStorage.getItem('langue') || (navigator.language || 'en').slice(0, 2);
 if (!T[langue]) langue = 'en';
 const t = (cle, ...a) => { const v = T[langue][cle] ?? T.en[cle] ?? cle; return typeof v === 'function' ? v(...a) : v; };
+// le texte de l'appareil regardé : celui du téléphone (clé_tel) quand il existe, sinon celui du navigateur
+const td = (cle, ...a) => vue === 'telephone' && (T[langue][cle + '_tel'] ?? T.en[cle + '_tel']) !== undefined ? t(cle + '_tel', ...a) : t(cle, ...a);
 function traduire() {
   document.documentElement.lang = langue;
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
@@ -432,7 +526,7 @@ function traduire() {
   $('bouton-reglages').title = $('bouton-reglages').ariaLabel = t('reglages');
   $('zoom-plus').title = $('zoom-plus').ariaLabel = t('zoomer');
   $('zoom-moins').title = $('zoom-moins').ariaLabel = t('dezoomer');
-  $('defilement').title = t('defilement'); $('vue').title = t('ecran');
+  $('defilement').title = t('defilement'); $('vue').title = td('ecran');
   $('champ-jeton').placeholder = t('champ_jeton');
   const p = $('connexion-texte'); p.textContent = t('connexion_texte');
   const c = document.createElement('code'); c.textContent = 'docker compose exec moncloud python serveur.py code'; p.appendChild(c);
@@ -445,7 +539,11 @@ const $ = id => document.getElementById(id);
 const appareilDefaut = () => /Android/i.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone'
   : /Windows/i.test(navigator.userAgent) ? 'Windows' : /Mac/i.test(navigator.userAgent) ? 'Mac' : 'Linux';
 let qui = localStorage.getItem('qui') || appareilDefaut();
-let etat = null, occupe = null, vueChargee = false;
+let etat = null, occupe = null, vueChargee = null;   // vueChargee : l'appareil dont l'écran est dans le cadre
+const OPTIONS = new URLSearchParams(location.search);
+// l'appareil regardé : Navigateur ou Téléphone (gardé sur cet appareil ; ?vue=telephone l'impose)
+let vue = OPTIONS.get('vue') || localStorage.getItem('vue') || 'navigateur';
+if (vue !== 'telephone') vue = 'navigateur';
 const SUITE = new URLSearchParams(location.search).get('suite');   // revenir à l'écran ouvert directement (appli) après la connexion
 const duree = m => m < 60 ? m + ' min' : m < 1440 ? (Math.round(m / 6) / 10) + ' h' : (Math.round(m / 144) / 10) + ' ' + (m < 2880 ? t('jour') : t('jours'));
 const ICONES = {
@@ -463,8 +561,9 @@ const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 function toast(x) { const e = $('toast'); e.textContent = x; e.classList.add('vu'); clearTimeout(toast.m); toast.m = setTimeout(() => e.classList.remove('vu'), 3500); }
 function erreur(d) {   // les erreurs de l'API sont des codes, traduits ici (sinon le message tel quel)
   if (!d || !d.erreur) return;
-  toast(d.erreur === 'occupe' ? t('occupe', d.qui || (d.navigateur && d.navigateur.main && d.navigateur.main.qui))
-    : d.erreur === 'action_en_cours' ? t('action_en_cours') : d.erreur);
+  if (d.erreur === 'binder_disparu') return;   // la feuille qui explique s'ouvre (marcheArret)
+  toast(d.erreur === 'occupe' ? t('occupe', d.qui || (d[vue] && d[vue].main && d[vue].main.qui))
+    : ['action_en_cours', 'telephone_indisponible'].includes(d.erreur) ? t(d.erreur) : d.erreur);
 }
 
 // Changer la page du cadre sans ajouter d'étape à l'historique (sinon « retour » recule dans le cadre)
@@ -477,7 +576,7 @@ function changerVue(url) {
 async function api(chemin, corps) {
   const r = await fetch('api/' + chemin, corps === undefined ? { credentials: 'same-origin' } :
     { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ qui, appareil: 'navigateur', page: true, ...corps }) });
+      body: JSON.stringify({ qui, appareil: vue, page: true, ...corps }) });
   if (r.status === 401) { deconnecte(); throw new Error('jeton'); }
   const d = await r.json();
   erreur(d);
@@ -486,8 +585,10 @@ async function api(chemin, corps) {
 
 // ----- taille de l'écran : le plus grand possible dans la zone -----
 let tailleActuelle = 0;
-const RAPPORT = 1280 / 800;   // largeur / hauteur de l'écran du navigateur (kit : 1280 × 800)
+// largeur / hauteur de l'écran : navigateur 1280 × 800, téléphone 1080 × 2400
+let RAPPORT = 1280 / 800;
 function taille() {
+  RAPPORT = vue === 'telephone' ? 1080 / 2400 : 1280 / 800;
   const z = $('zone'), plein = document.body.classList.contains('plein');
   const h = $('piste').clientHeight - (plein ? 0 : 10);
   const l = Math.floor(Math.min(h * RAPPORT, z.clientWidth - (plein ? 0 : 28)));
@@ -499,9 +600,19 @@ function taille() {
 window.addEventListener('resize', taille);
 new ResizeObserver(taille).observe($('piste'));
 // spectateur : un toucher sur l'écran explique pourquoi rien ne se passe
-$('vitre').onclick = () => { const a = nav(); toast(a && a.main ? t('vitre_autre', a.main.qui) : t('vitre_libre')); };
+$('vitre').onclick = () => { const a = dev(); toast(a && a.main ? t('vitre_autre', a.main.qui) : td('vitre_libre')); };
 
-const nav = () => etat && etat.navigateur;
+const dev = () => etat && etat[vue];                    // l'appareil regardé
+const telOk = () => !!(etat && etat.telephone && etat.telephone.disponible);
+
+// l'adresse de l'écran dans le cadre : celui du navigateur (Selkies), ou celui du téléphone (ws-scrcpy, même origine)
+function adresseEcran() {
+  if (vue !== 'telephone') return 'ecran/';
+  const base = new URL('ecran-telephone', location.href).href, udid = etat.telephone.udid;
+  const ws = base.replace(/^http/, 'ws') + '/?action=proxy-adb&remote=' + encodeURIComponent('tcp:8886') + '&udid=' + encodeURIComponent(udid);
+  const lecteur = OPTIONS.get('lecteur') || (window.VideoDecoder ? 'webcodecs' : 'mse');
+  return base + '/#!action=stream&udid=' + encodeURIComponent(udid) + '&player=' + lecteur + '&ws=' + encodeURIComponent(ws);
+}
 
 let versionPage = null, demandeVue = null;
 function afficher(e) {
@@ -510,16 +621,21 @@ function afficher(e) {
   versionPage = versionPage || e.version;
   etat = e;
   document.body.classList.remove('deconnecte');
-  const a = e.navigateur, r = e.reglages;
+  if (vue === 'telephone' && !telOk()) { choisirVue('navigateur'); return; }   // plus possible ici : retour au navigateur
+  document.body.classList.toggle('vue-telephone', vue === 'telephone');
+  for (const b of document.querySelectorAll('#appareils button')) b.classList.toggle('choisi', b.dataset.vue === vue);
+  $('vue-telephone').classList.toggle('indispo', !telOk());
+  const a = dev(), r = e.reglages;
   const vu = occupe === 'allumer' ? 'demarrage' : a.etat;
   ['eteint', 'demarrage', 'allume', 'absent'].forEach(c => document.body.classList.toggle(c, c === vu));
   const moi = !!(a.main && a.main.qui === qui);
   document.body.classList.toggle('spectateur', !moi);
-  let st = occupe === 'eteindre' || e.occupe === 'eteindre' ? t('arret') : t(vu);
-  if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (r.toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
+  const toujours = vue === 'telephone' ? r.tel_toujours : r.toujours;
+  let st = occupe === 'eteindre' || a.occupe === 'eteindre' ? t('arret') : t(vu);
+  if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
   $('etat').textContent = st.replace(/ · $/, '');
   // bandeau : qui a la main
-  const nom = t('navigateur') + (e.nom ? ' · ' + e.nom : '');
+  const nom = t(vue) + (e.nom ? ' · ' + e.nom : '');
   const band = $('bandeau'), act = $('bandeau-action');
   band.className = 'bandeau' + (moi ? ' moi' : (a.main ? ' autre' : ''));
   $('bandeau-titre').textContent = nom;
@@ -545,8 +661,15 @@ function afficher(e) {
   // réglages
   $('bouton-toujours').classList.toggle('oui', r.toujours);
   $('bloc-delai').classList.toggle('inactif', r.toujours);
-  $('reste').textContent = a.eteint_dans_min != null ? t('reste', duree(a.eteint_dans_min)) : '';
-  remplirDuree($('d-delai'), r.delai_min, { min: 5, max: 10080 }, m => ({ delai_min: m }));
+  $('reste').textContent = e.navigateur.eteint_dans_min != null ? t('reste', duree(e.navigateur.eteint_dans_min)) : '';
+  remplirDuree($('d-delai'), r.delai_min, { min: 5, max: 10080 }, m => ({ delai_min: m, appareil: 'navigateur' }));
+  $('reglages-telephone').style.display = telOk() ? 'contents' : 'none';
+  if (telOk()) {
+    $('bouton-tel-toujours').classList.toggle('oui', r.tel_toujours);
+    $('bloc-tel-delai').classList.toggle('inactif', r.tel_toujours);
+    $('reste-tel').textContent = e.telephone.eteint_dans_min != null ? t('reste', duree(e.telephone.eteint_dans_min)) : '';
+    remplirDuree($('d-tel-delai'), r.tel_delai_min, { min: 5, max: 10080 }, m => ({ tel_delai_min: m, appareil: 'telephone' }));
+  }
   remplirDuree($('d-main-page'), r.main_page_min, { min: 1, max: 1440 }, m => ({ main_page_min: m }));
   remplirDuree($('d-main-ia'), r.main_ia_min, { min: 5, max: 10080 }, m => ({ main_ia_min: m }));
   remplirChoix($('choix-langue'), Object.keys(LANGUES), langue, l => LANGUES[l], null, l => { langue = l; localStorage.setItem('langue', l); traduire(); });
@@ -557,12 +680,12 @@ function afficher(e) {
   // écran
   const ecran = $('ecran');
   if (vu === 'allume') {
-    if (!vueChargee) { changerVue('ecran/'); vueChargee = true; }
+    if (vueChargee !== vue) { changerVue(adresseEcran()); vueChargee = vue; }
     ecran.classList.add('visible');
   } else {
-    if (vueChargee) { changerVue('about:blank'); vueChargee = false; }
+    if (vueChargee) { changerVue('about:blank'); vueChargee = null; }
     ecran.classList.remove('visible');
-    $('texte-message').textContent = vu === 'demarrage' ? t('msg_demarrage') : vu === 'absent' ? t('msg_absent') : t('msg_eteint');
+    $('texte-message').textContent = vu === 'demarrage' ? td('msg_demarrage') : vu === 'absent' ? td('msg_absent') : td('msg_eteint');
   }
 }
 
@@ -635,8 +758,8 @@ function question(titre, texte, boutons) {
 function apres(f) { fermerFeuille(); setTimeout(f, 300); }   // ouvrir une feuille après avoir fermé celle-ci
 
 function depuis(s) { const m = Math.round((Date.now() / 1000 - s) / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
-function ouvrirInfo() {   // feuille « Options » du navigateur
-  const a = nav(); if (!a) return;
+function ouvrirInfo() {   // feuille « Options » de l'appareil regardé
+  const a = dev(); if (!a) return;
   const moi = !!(a.main && a.main.qui === qui);
   $('i-titre').textContent = $('bandeau-titre').textContent;
   const lignes = [];
@@ -652,8 +775,8 @@ function ouvrirInfo() {   // feuille « Options » du navigateur
     e.innerHTML = svg(ic) + '<span></span>'; e.querySelector('span').textContent = x;
     e.onclick = () => apres(fn); b.appendChild(e);
   };
-  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? t('b_allumer') : t('b_eteindre'), '', marcheArret);
-  if (a.etat === 'allume' || a.etat === 'demarrage') bouton('redemarrer', t('b_redemarrer'), '', confirmerRedemarrer);
+  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? td('b_allumer') : td('b_eteindre'), '', marcheArret);
+  if (a.etat === 'allume' || a.etat === 'demarrage') bouton('redemarrer', td('b_redemarrer'), '', confirmerRedemarrer);
   ouvrir('f-info');
 }
 $('bandeau').querySelector('.txt').onclick = ouvrirInfo;
@@ -661,15 +784,15 @@ $('bandeau-icone').onclick = ouvrirInfo;
 $('bandeau-options').onclick = ouvrirInfo;
 
 function confirmerPrendre() {
-  question(t('q_prendre'), t('t_prendre'), [['main', t('prendre'), 'fort', async () => afficher(await api('main/prendre', {}))], ['non', t('pas_maintenant')]]);
+  question(t('q_prendre'), td('t_prendre'), [['main', t('prendre'), 'fort', async () => afficher(await api('main/prendre', {}))], ['non', t('pas_maintenant')]]);
 }
 function confirmerDemande() {
-  const a = nav();
+  const a = dev();
   question(t('q_demander'), t('t_demander', a.main.qui, a.main.tache),
     [['main', t('envoyer_demande'), 'fort', async () => afficher(await api('main/demander', {}))], ['non', t('pas_maintenant')]]);
 }
 function confirmerLacher() {
-  question(t('q_lacher'), t('t_lacher'), [['libre', t('lacher_main'), 'fort', async () => afficher(await api('main/lacher', {}))], ['non', t('garder')]]);
+  question(t('q_lacher'), td('t_lacher'), [['libre', t('lacher_main'), 'fort', async () => afficher(await api('main/lacher', {}))], ['non', t('garder')]]);
 }
 function repondreDemande(a) {
   question(t('demande_la', a.demande.qui), t('t_repondre', a.demande.tache),
@@ -677,16 +800,34 @@ function repondreDemande(a) {
      ['verrou', t('garder'), '', async () => afficher(await api('main/repondre', { accepter: false }))]]);
 }
 function confirmerRedemarrer() {
-  question(t('q_redemarrer'), t('t_redemarrer'),
-    [['redemarrer', t('redemarrer'), 'fort', async () => { toast(t('redemarrage')); vueChargee = false; afficher(await api('redemarrer', {})); }], ['non', t('annuler')]]);
+  question(td('q_redemarrer'), td('t_redemarrer'),
+    [['redemarrer', t('redemarrer'), 'fort', async () => { toast(td('redemarrage')); vueChargee = null; afficher(await api('redemarrer', {})); }], ['non', t('annuler')]]);
 }
 
-// ----- Téléphone : pas encore (étape suivante) -----
-$('vue-telephone').onclick = () => question(t('tel_titre'), t('tel_texte'), [['ok', t('compris'), 'fort']]);
+// ----- Navigateur ou Téléphone -----
+function choisirVue(v) {
+  if (v !== 'telephone') v = 'navigateur';
+  if (v === vue) return;
+  if (etat) partir();   // on ne regarde plus cet appareil (il pourra s'éteindre, la main se lâchera)
+  vue = v; localStorage.setItem('vue', v);
+  changerVue('about:blank'); vueChargee = null; tailleActuelle = 0; zoom = 1;
+  document.body.classList.toggle('vue-telephone', v === 'telephone');
+  traduire();
+  if (etat) { afficher(etat); envoyerVivant(); }
+  setTimeout(taille, 50);
+}
+// pourquoi le téléphone ne peut pas tourner ici (ou plus démarrer), et que faire : la raison vient d'installer.sh
+function expliquerTelephone(raison) {
+  const x = T[langue].raisons[raison] || T.en.raisons[raison] || T[langue].raisons.pas_de_binder;
+  question(raison === 'binder_disparu' ? t('tel_bloque') : t('tel_impossible'), x[0] + '\n\n' + t('que_faire') + x[1], [['ok', t('compris'), 'fort']]);
+}
+$('vue-navigateur').onclick = () => choisirVue('navigateur');
+$('vue-telephone').onclick = () => telOk() ? choisirVue('telephone') : etat && expliquerTelephone(etat.telephone.raison || 'inconnu');
 
 // ----- réglages et historique -----
 $('bouton-reglages').onclick = () => { $('champ-nom').value = qui; ouvrir('f-reglages'); };
-$('bouton-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { toujours: !etat.reglages.toujours })); };
+$('bouton-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { toujours: !etat.reglages.toujours, appareil: 'navigateur' })); };
+$('bouton-tel-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { tel_toujours: !etat.reglages.tel_toujours, appareil: 'telephone' })); };
 $('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { partir(); qui = v; localStorage.setItem('qui', qui); toast(t('vu_comme', qui)); envoyerVivant(); } };
 $('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexion', { method: 'POST', credentials: 'same-origin' }); fermerFeuille(); deconnecte(); };
 $('r-historique').onclick = () => apres(async () => {
@@ -708,7 +849,7 @@ $('r-historique').onclick = () => apres(async () => {
     const h = T[langue].h[l.quoi], quoi = typeof h === 'function' ? h(l.detail) : (h || l.quoi);
     const qq = l.qui === 'auto' ? t('mon_cloud') : l.qui === qui ? t('toi') : l.qui;
     const x = ev.querySelector('.t'); x.textContent = qq + ' · ' + quoi;
-    const s = document.createElement('small'); s.textContent = t('navigateur') + (l.detail && typeof h !== 'function' ? ' · ' + l.detail : ''); x.appendChild(s);
+    const s = document.createElement('small'); s.textContent = t(l.appareil === 'telephone' ? 'telephone' : 'navigateur') + (l.detail && typeof h !== 'function' ? ' · ' + l.detail : ''); x.appendChild(s);
     boite.appendChild(ev);
   });
 });
@@ -771,16 +912,20 @@ $('bouton-main').onclick = () => $('bandeau-action').click();
 
 // ----- marche / arrêt -----
 async function marcheArret() {
-  const a = nav();
+  const a = dev();
   if (!a || occupe) return;
   if (a.etat !== 'eteint' && a.main && a.main.qui !== qui) { toast(t('occupe', a.main.qui)); return; }
   const allumer = a.etat === 'eteint';
   const go = async () => {
     occupe = allumer ? 'allumer' : 'eteindre'; afficher(etat);
-    try { afficher(await api(allumer ? 'allumer' : 'eteindre', {})); } catch (_) {} finally { occupe = null; rafraichir(); }
+    try {
+      const d = await api(allumer ? 'allumer' : 'eteindre', {});
+      afficher(d);
+      if (d.erreur === 'binder_disparu') expliquerTelephone('binder_disparu');
+    } catch (_) {} finally { occupe = null; rafraichir(); }
   };
   if (allumer) return go();
-  question(t('q_eteindre'), t('t_eteindre') + (etat.reglages.toujours ? t('t_eteindre_toujours') : ''), [['marche', t('eteindre'), 'fort', go], ['non', t('annuler')]]);
+  question(td('q_eteindre'), td('t_eteindre') + ((vue === 'telephone' ? etat.reglages.tel_toujours : etat.reglages.toujours) ? t('t_eteindre_toujours') : ''), [['marche', t('eteindre'), 'fort', go], ['non', t('annuler')]]);
 }
 $('grand-allumer').onclick = marcheArret;
 
@@ -812,6 +957,7 @@ function envoyerVivant() { if (!document.hidden && etat) api('vivant', {}).then(
 async function entrerPlein() {
   zoom = 1;
   document.body.classList.add('plein'); setTimeout(taille, 50); setTimeout(appliquerZoom, 120);
+  setTimeout(() => rechargerVue(true), 400);   // le flux du téléphone reprend à la nouvelle taille
   history.pushState({ plein: 1 }, '');
   if (matchMedia('(display-mode: standalone)').matches) return;
   try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (_) {}
@@ -820,6 +966,7 @@ async function quitterPlein() {
   if (!document.body.classList.contains('plein')) return;
   zoom = 1;
   document.body.classList.remove('plein'); setTimeout(taille, 50); setTimeout(appliquerZoom, 120);
+  setTimeout(() => rechargerVue(true), 400);
   if (document.fullscreenElement) try { await document.exitFullscreen(); } catch (_) {}
 }
 const ICONE_PLEIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
@@ -837,9 +984,24 @@ rafraichir().then(envoyerVivant);
 setInterval(() => { if (!document.hidden && etat) rafraichir(); }, 3000);
 setInterval(envoyerVivant, 30000);   // page ouverte = je regarde (spectateur ou main) ; sert aussi au délai d'arrêt
 // page quittée (autre appli, écran éteint, appli fermée) : le serveur lâchera la main si on ne revient pas vite
-function partir() { if (etat) navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ qui, appareil: 'navigateur', page: true })], { type: 'application/json' })); }
+function partir() { if (etat) navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ qui, appareil: vue, page: true })], { type: 'application/json' })); }
+
+// ----- écran du téléphone : le recharger après une coupure du flux vidéo (message de pocketgeist.js, même origine),
+// au retour sur la page et au passage en plein écran (au plus une fois toutes les 4 s) -----
+let dernierRechargement = 0;
+function rechargerVue(force) {
+  const a = dev();
+  if (vue !== 'telephone' || !a || a.etat !== 'allume' || document.hidden) return;
+  if (!force && Date.now() - dernierRechargement < 4000) return;
+  dernierRechargement = Date.now();
+  changerVue('about:blank');
+  setTimeout(() => { changerVue(adresseEcran()); vueChargee = vue; }, 250);
+}
+window.addEventListener('message', e => {
+  if (e.origin === location.origin && e.data && e.data.flux === 'ferme') setTimeout(rechargerVue, 1500);
+});
 window.addEventListener('pagehide', partir);
-document.addEventListener('visibilitychange', () => { if (document.hidden) partir(); else { rafraichir(); envoyerVivant(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) partir(); else { rafraichir(); envoyerVivant(); rechargerVue(); } });
 </script>
 </body>
 </html>

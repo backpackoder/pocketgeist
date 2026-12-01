@@ -1,6 +1,8 @@
-"""Tests du serveur Mon cloud, sans Docker ni navigateur : un faux moteur Docker (socket Unix) et un faux écran
-(HTTP et WebSocket). Vérifie le jeton et la session, l'origine, le passage vers l'écran (rien sans jeton, ni jeton
-ni cookie transmis), l'appairage et ses limites, et que seuls les conteneurs du kit sont touchés."""
+"""Tests du serveur Mon cloud, sans Docker ni navigateur : un faux moteur Docker (socket Unix), un faux écran du
+navigateur et un faux écran du téléphone (HTTP et WebSocket), un faux /proc. Vérifie le jeton et la session, l'origine,
+le passage vers chaque écran (rien sans jeton, ni jeton ni cookie transmis, chaque préfixe vers son écran), l'appairage
+et ses limites, que seuls les conteneurs du kit sont touchés, et le téléphone (allumer, éteindre, binder absent,
+téléphone impossible sur ce serveur)."""
 import http.client, json, os, socket, socketserver, sys, tempfile, threading, time, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -17,6 +19,13 @@ CONTENEURS = {
                                                                "com.docker.compose.service": "navigateur"}},
     "id-dist": {"Id": "id-dist", "State": "running", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "essai",
                                                                  "com.docker.compose.service": "distant"}},
+    "id-tel": {"Id": "id-tel", "State": "created", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "essai",
+                                                               "com.docker.compose.service": "telephone"}},
+    "id-ecran-tel": {"Id": "id-ecran-tel", "State": "created", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "essai",
+                                                                           "com.docker.compose.service": "ecran-telephone"}},
+    # le téléphone d'un autre projet (un autre Android de la machine) : jamais touché
+    "id-tel-autre": {"Id": "id-tel-autre", "State": "running", "Labels": {"com.docker.compose.project": "telephone-virtuel",
+                                                                           "com.docker.compose.service": "telephone"}},
     # même étiquette, autre projet : ne doit jamais être touché
     "id-autre": {"Id": "id-autre", "State": "running", "Labels": {"pocketgeist.cloud": "1", "com.docker.compose.project": "autre",
                                                                    "com.docker.compose.service": "navigateur"}},
@@ -39,8 +48,10 @@ class FauxDocker(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split("?")[0]
-        if p == "/containers/json":
-            return self.envoyer(200, list(CONTENEURS.values()))   # le vrai moteur filtre ; ici Mon cloud doit filtrer lui-même
+        if p == "/containers/json":   # le vrai moteur filtre ; ici Mon cloud doit filtrer lui-même
+            # le contrôle de santé du téléphone : Android a fini de démarrer dès qu'il tourne
+            return self.envoyer(200, [dict(c, Status="Up 1 minute (healthy)" if c["State"] == "running" else "Exited (0)")
+                                      for c in CONTENEURS.values()])
         parts = p.split("/")
         if len(parts) == 4 and parts[3] == "json":
             c = CONTENEURS.get(parts[2])
@@ -123,10 +134,43 @@ ecran_srv = ThreadingHTTPServer(("127.0.0.1", 0), FauxEcran)
 ecran_srv.daemon_threads = True
 threading.Thread(target=ecran_srv.serve_forever, daemon=True).start()
 
+
+class FauxEcranTel(FauxEcran):   # ws-scrcpy : se présente autrement, pour vérifier que chaque préfixe va à son écran
+    def do_GET(self):
+        if self.headers.get("Upgrade", "").lower() == "websocket" or self.path in ("/decoupe", "/redirige"):
+            return FauxEcran.do_GET(self)
+        VU.append((self.path, dict(self.headers)))
+        b = b"<html>WS-SCRCPY " + self.path.encode() + b"</html>"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+
+ecran_tel_srv = ThreadingHTTPServer(("127.0.0.1", 0), FauxEcranTel)
+ecran_tel_srv.daemon_threads = True
+threading.Thread(target=ecran_tel_srv.serve_forever, daemon=True).start()
+
+# faux /proc : binder_linux chargé avec ses trois accès
+PROC = os.path.join(TMP.name, "proc")
+os.makedirs(PROC, exist_ok=True)
+
+
+def binder(present):
+    with open(os.path.join(PROC, "misc"), "w") as f:
+        f.write("260 binder\n261 hwbinder\n262 vndbinder\n" if present else "58 memory_bandwidth\n")
+    with open(os.path.join(PROC, "filesystems"), "w") as f:
+        f.write("nodev\tproc\n")
+
+
+binder(True)
+
 os.makedirs(os.path.join(TMP.name, "distant"), exist_ok=True)
 os.environ.update(JETON=JETON, DOSSIER=os.path.join(TMP.name, "donnees"), DOSSIER_DISTANT=os.path.join(TMP.name, "distant"),
                   ECRAN_HOTE="127.0.0.1", ECRAN_PORT=str(ecran_srv.server_address[1]), SOCKET_DOCKER=SOCK,
-                  ADRESSE_MONCLOUD="http://100.1.2.3:8045", ADRESSE_DISTANT="http://100.1.2.3:8043", NOM="Essai")
+                  ADRESSE_MONCLOUD="http://100.1.2.3:8045", ADRESSE_DISTANT="http://100.1.2.3:8043", NOM="Essai",
+                  ECRAN_TEL_HOTE="127.0.0.1", ECRAN_TEL_PORT=str(ecran_tel_srv.server_address[1]), PROC=PROC,
+                  TELEPHONE="oui", TELEPHONE_RAISON="binder", TELEPHONE_BINDER="")
 import serveur as S  # noqa: E402
 import logique as L  # noqa: E402
 
@@ -173,7 +217,8 @@ class Jeton(unittest.TestCase):
         code, d, _ = appel("GET", "/api/etat", entetes=BEARER)
         self.assertEqual(code, 200)
         self.assertIn(d["navigateur"]["etat"], ("allume", "eteint", "demarrage"))
-        self.assertFalse(d["telephone"]["disponible"])
+        self.assertTrue(d["telephone"]["disponible"])
+        self.assertEqual((d["telephone"]["udid"], d["telephone"]["raison"]), ("telephone:5555", "binder"))
 
     def test_page_sans_secret(self):
         code, d, _ = appel("GET", "/")
@@ -227,10 +272,10 @@ class Ecran(unittest.TestCase):
         code, _, r = appel("GET", "/ecran?v=main", entetes=BEARER)
         self.assertEqual((code, r.getheader("Location")), (301, "/ecran/?v=main"))
 
-    def ws(self, entetes):
+    def ws(self, entetes, chemin="/ecran/api/websockets"):
         s = socket.create_connection(("127.0.0.1", mc.server_address[1]), timeout=10)
         h = {"Host": HOTE, "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": "x", "Sec-WebSocket-Version": "13", **entetes}
-        s.sendall(("GET /ecran/api/websockets HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items()) + "\r\n").encode())
+        s.sendall((f"GET {chemin} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items()) + "\r\n").encode())
         r = s.recv(4096)
         if r.startswith(b"HTTP/1.1 101"):
             s.sendall(b"bonjour")
@@ -251,6 +296,42 @@ class Ecran(unittest.TestCase):
         self.assertNotIn("pg_moncloud", VU[-1][1].get("Cookie", ""))
         # depuis un autre site, même avec le cookie : refusé
         self.assertEqual(self.ws({"Cookie": c, "Origin": "https://mechant.example"})[:12], b"HTTP/1.0 401")
+
+
+class EcranTelephone(Ecran):
+    """L'écran du téléphone (ws-scrcpy) : mêmes règles que celui du navigateur, sous /ecran-telephone/."""
+    WS = "/ecran-telephone/?action=proxy-adb&remote=tcp%3A8886&udid=telephone%3A5555"
+
+    def test_ecran_ferme_sans_jeton(self):
+        code, _, r = appel("GET", "/ecran-telephone/", entetes={"Accept": "text/html"})
+        self.assertEqual((code, r.getheader("Location")), (302, "/?suite=%2Fecran-telephone%2F"))
+        self.assertEqual(appel("GET", "/ecran-telephone/bundle.js")[0], 401)
+        self.assertEqual(appel("GET", "/ecran-telephone/x", entetes={"Authorization": "Bearer " + "f" * 64})[0], 401)
+        n = len(VU)
+        self.assertEqual(self.ws({}, self.WS)[:12], b"HTTP/1.0 401")
+        self.assertEqual(len(VU), n)
+
+    def test_ecran_avec_jeton(self):
+        c = cookie()
+        code, d, _ = appel("GET", "/ecran-telephone/", entetes={"Cookie": c})
+        self.assertEqual((code, d), (200, "<html>WS-SCRCPY /</html>"))          # le bon écran, préfixe retiré
+        self.assertNotIn("pg_moncloud", VU[-1][1].get("Cookie", ""))
+        code, d, _ = appel("GET", "/ecran-telephone/bundle.js", entetes=BEARER)
+        self.assertEqual((code, d), (200, "<html>WS-SCRCPY /bundle.js</html>"))
+        self.assertNotIn("Authorization", VU[-1][1])
+        code, _, r = appel("GET", "/ecran-telephone/redirige", entetes=BEARER)
+        self.assertEqual((code, r.getheader("Location")), (302, "/ecran-telephone/ailleurs"))
+        code, _, r = appel("GET", "/ecran-telephone", entetes=BEARER)
+        self.assertEqual((code, r.getheader("Location")), (301, "/ecran-telephone/"))
+        code, d, _ = appel("GET", "/ecran/x", entetes=BEARER)               # et /ecran/ reste celui du navigateur
+        self.assertIn("SELKIES", d)
+
+    def test_websocket(self):
+        c = cookie()
+        r = self.ws({"Cookie": c, "Origin": "http://" + HOTE}, self.WS)
+        self.assertTrue(r.startswith(b"HTTP/1.1 101") and r.endswith(b"|bonjour"), r)
+        self.assertEqual(VU[-1][0], "/?action=proxy-adb&remote=tcp%3A8886&udid=telephone%3A5555")
+        self.assertEqual(self.ws({"Cookie": c, "Origin": "https://mechant.example"}, self.WS)[:12], b"HTTP/1.0 401")
 
 
 class Appairer(unittest.TestCase):
@@ -305,11 +386,64 @@ class Docker(unittest.TestCase):
         self.assertEqual(ACTIONS, [])
         appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
 
+    def test_telephone_allumer_eteindre(self):
+        ACTIONS.clear()
+        nav_toujours = appel("GET", "/api/etat", entetes=BEARER)[1]["reglages"]["toujours"]
+        st, d, _ = appel("POST", "/api/allumer", {"qui": "Anne", "appareil": "telephone"}, BEARER)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(ACTIONS, [("id-tel", "start"), ("id-ecran-tel", "start")])   # l'écran repart avec lui
+        self.assertEqual(d["telephone"]["etat"], "allume")
+        self.assertEqual(d["telephone"]["main"]["qui"], "Anne")
+        self.assertIsNone(d["navigateur"]["main"])                                     # mains séparées
+        st, d, _ = appel("POST", "/api/redemarrer", {"qui": "Anne", "appareil": "telephone"}, BEARER)
+        self.assertEqual(ACTIONS[2:], [("id-tel", "restart"), ("id-ecran-tel", "restart")])
+        st, d, _ = appel("POST", "/api/eteindre", {"qui": "Bob", "appareil": "telephone"}, BEARER)
+        self.assertEqual((st, d["erreur"]), (409, "occupe"))                           # Anne a la main
+        appel("POST", "/api/reglages", {"qui": "Anne", "appareil": "telephone", "tel_toujours": True}, BEARER)
+        st, d, _ = appel("POST", "/api/eteindre", {"qui": "Anne", "appareil": "telephone"}, BEARER)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(ACTIONS[4:], [("id-ecran-tel", "stop"), ("id-tel", "stop")])
+        self.assertEqual(d["telephone"]["etat"], "eteint")
+        self.assertIsNone(d["telephone"]["main"])
+        self.assertFalse(d["reglages"]["tel_toujours"])     # éteindre à la main retire « toujours allumé » du téléphone
+        self.assertEqual(d["reglages"]["toujours"], nav_toujours)   # et pas celui du navigateur
+        self.assertNotIn("id-tel-autre", [a[0] for a in ACTIONS])
+        lignes = appel("GET", "/api/historique?appareil=telephone", entetes=BEARER)[1]["lignes"]
+        self.assertTrue(lignes and all(l["appareil"] == "telephone" for l in lignes))
+        self.assertEqual(lignes[0]["quoi"], "eteint")
+
+    def test_telephone_sans_binder(self):
+        binder(False)   # le serveur a redémarré sans recharger binder
+        try:
+            ACTIONS.clear()
+            st, d, _ = appel("POST", "/api/allumer", {"qui": "Anne", "appareil": "telephone"}, BEARER)
+            self.assertEqual((st, d["erreur"]), (409, "binder_disparu"))
+            self.assertEqual(ACTIONS, [])
+            self.assertEqual(appel("GET", "/api/etat", entetes=BEARER)[1]["telephone"]["raison"], "binder_disparu")
+        finally:
+            binder(True)
+            appel("POST", "/api/main/lacher", {"qui": "Anne", "appareil": "telephone"}, BEARER)
+
+    def test_telephone_impossible_sur_ce_serveur(self):
+        with mock.patch.object(S, "TEL_POSSIBLE", False), mock.patch.object(S, "TEL_RAISON", "pas_de_binder"):
+            d = appel("GET", "/api/etat", entetes=BEARER)[1]
+            self.assertEqual(d["telephone"], {"disponible": False, "raison": "pas_de_binder"})
+            ACTIONS.clear()
+            st, d, _ = appel("POST", "/api/allumer", {"qui": "Anne", "appareil": "telephone"}, BEARER)
+            self.assertEqual((st, d["erreur"], d["raison"]), (409, "telephone_indisponible", "pas_de_binder"))
+            self.assertEqual(ACTIONS, [])
+            self.assertEqual(appel("GET", "/ecran-telephone/", entetes=BEARER)[0], 404)
+            self.assertEqual(appel("GET", "/ecran-telephone/")[0], 401)   # sans jeton : rien n'est dit
+
+    def test_appareil_inconnu(self):
+        self.assertEqual(appel("POST", "/api/allumer", {"qui": "Anne", "appareil": "grille-pain"}, BEARER)[0], 400)
+
     def test_service_inconnu_refuse(self):
         with self.assertRaises(ValueError):
             S.D.agir("navigateur", "kill")
         with self.assertRaises(RuntimeError):
             S.D.agir("moncloud", "stop")
+        self.assertEqual(sorted(S.D.conteneurs()), ["distant", "ecran-telephone", "navigateur", "telephone"])
 
 
 if __name__ == "__main__":
