@@ -200,7 +200,8 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         avecAvertissement(swCopier, R.string.pg_avert_fichiers_copier) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER, it) }
         // presse-papiers et arrêt d'applis : chacun son droit, éteint par défaut (lot 2 de l'évaluation, 15/11/2026)
         for ((cle, titre, detail) in listOf(Triple("presse_papiers_ia", R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail),
-                Triple("arret_applis_ia", R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail))) {
+                Triple("arret_applis_ia", R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail),
+                Triple("envoi_ia", R.string.pg_envoi_ia, R.string.pg_envoi_ia_detail))) {
             val sw = e.interrupteur(protections, getString(titre), getString(detail))
             sw.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.droitAccorde(this, cle)
             sw.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Pilotage.setDroit(this, cle, v) }

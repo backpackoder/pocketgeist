@@ -168,6 +168,19 @@ object Connecteur {
                 try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
                 return
             }
+            "liaison/confirmer" -> {
+                // un code de ce téléphone vient d'être tapé sur la page de connexion : la personne confirme ici (01/12/2026)
+                val c = appli
+                val dem = d.optJSONObject("params")?.optString("demande").orEmpty()
+                if (c != null && dem.matches(Regex("^[A-Za-z0-9_-]{8,64}$"))) principal.post {
+                    try {
+                        c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("pocketgeist://approuver?d=$dem"))
+                            .setPackage(c.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) { }
+                }
+                try { cl.send(JSONObject().put("id", id).put("result", JSONObject().put("ok", true)).toString()) } catch (_: Exception) { }
+                return
+            }
             "distant/appel" -> {
                 val c = appli ?: return
                 val p = d.optJSONObject("params") ?: JSONObject()
@@ -194,7 +207,8 @@ object Connecteur {
     /** Code à 6 chiffres (2 minutes) à taper dans la page de connexion de l'appli Claude. */
     fun demanderCode(c: Context): String {
         inscrire(c)
-        return appel(c, "/appareil/code", true).getString("code")
+        // confirmer : après ce code, le connecteur me demande encore « Autoriser ? » (01/12/2026) : deviner le code ne suffit pas
+        return appel(c, "/appareil/code", true, JSONObject().put("confirmer", true)).getString("code")
     }
 
     /** Valide la demande de connexion ouverte dans la page du connecteur (bouton « Ouvrir Pocketgeist pour autoriser »). */
@@ -216,6 +230,11 @@ object Connecteur {
             if (code == 410) throw IllegalStateException("demande expirée : rouvre la page de connexion")
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
         } finally { cn.disconnect() }
+    }
+
+    /** La personne a refusé la liaison : la page de connexion l'affiche et rien n'est relié. */
+    fun refuser(c: Context, demande: String) {
+        try { appel(c, "/appareil/refuser", true, JSONObject().put("demande", demande)) } catch (_: Exception) { }
     }
 
     /** Nombre de comptes Claude reliés à ce téléphone (exception si le connecteur ne sait pas répondre). */

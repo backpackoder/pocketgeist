@@ -358,6 +358,9 @@
     <string name="pg_presse_papiers_ia_detail">Off: the AI can neither read what you copied (a password, a code…) nor replace it.</string>
     <string name="pg_arret_applis_ia">Let the AI force-stop apps</string>
     <string name="pg_arret_applis_ia_detail">Off: the AI cannot force an app to stop.</string>
+    <string name="pg_droit_envoi">send, pay, delete or publish</string>
+    <string name="pg_envoi_ia">Let the AI send, pay, delete and publish on its own</string>
+    <string name="pg_envoi_ia_detail">Off: before a Send, Pay, Delete or Publish button, the AI asks you in the bubble or lets you tap it yourself.</string>
     <string name="pg_droit_appli">use %1$s</string>
     <string name="pg_annonce_regarde">Looks at the screen</string>
     <string name="pg_calmes_detail">In these apps (a game, for example), no permission request appears: the AI waits until you leave them. If you already accepted, you can go into them: the session goes on.</string>

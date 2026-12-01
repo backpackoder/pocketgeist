@@ -235,7 +235,7 @@ def _oublier_taille() -> None:
 
 
 # ---- échanges avec la page -----------------------------------------------------------------------------------
-REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
+REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
                    "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto"}
 
@@ -341,6 +341,8 @@ def commande_connecteur(d: dict) -> dict:
             connecteur.regler(False)
             time.sleep(1.0)
             connecteur.regler(True)
+    elif quoi == "refuser":
+        connecteur.refuser(str(d.get("demande", "")))
     elif quoi == "approuver":
         try:
             return {"ok": True, "nom": connecteur.approuver(str(d.get("demande", "")))}
@@ -410,7 +412,7 @@ def lien(url: str) -> None:
 
 # ce qui ouvre une porte à l'IA : pendant une séance, seulement juste après un geste de la personne (une IA qui cliquerait
 # dans la fenêtre de Pocketgeist ne peut pas s'autoriser elle-même ; audit du 14/11/2026)
-SENSIBLES = {"mdp_ia", "connexion_ia", "reglages_ia", "install_ia", "console_ia", "applis_liste", "applis_mode", "applis_calmes",
+SENSIBLES = {"mdp_ia", "connexion_ia", "reglages_ia", "install_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_liste", "applis_mode", "applis_calmes",
              "accord", "connecteur", "distant_adresse", "distant_jeton"}
 
 

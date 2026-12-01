@@ -128,6 +128,17 @@ def _chemins_permis(c: str) -> bool:
     return True
 
 
+# lire le CONTENU d'un fichier (01/12/2026) : l'IA pourrait le recopier ailleurs sur une consigne cachée ; sans le droit
+# fichiers_lire, la commande attend le ▶ de la personne, qui la voit en entier
+_LIT_FICHIER = _re.compile(r"(?<![\w-])(get-content|gc|cat|type|more|select-string|sls|import-csv|import-clixml|"
+                           r"get-filehash|format-hex|fhx|findstr|certutil)(?![\w-])|\[(system\.)?io\.file\]|readall(text|bytes|lines)|"
+                           r"\$\{[a-z]:\\", _re.I)
+
+
+def lit_fichier(commande: str) -> bool:
+    return bool(_LIT_FICHIER.search(commande or ""))
+
+
 def lecture(commande: str) -> bool:
     """Vrai seulement si on est sûr que la commande ne fait que lire. Dans le doute, faux : la personne décide (▶)."""
     c = (commande or "").lower()

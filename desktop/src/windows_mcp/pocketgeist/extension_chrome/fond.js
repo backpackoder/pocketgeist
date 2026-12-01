@@ -270,6 +270,10 @@ function pgAgir(d, permis) {
     const envoi = el.type === "submit" || el.type === "image" || (el.tagName === "BUTTON" && (!el.type || el.type === "submit") && el.form);
     // comme à l'écran : sur une page avec un mot de passe, un bouton d'envoi ou au nom de connexion (« Suivant »…) est refusé
     if (!permis.connexion && pageMdp && (envoi || motConnexion)) return refusConnexion;
+    // envoyer, payer, supprimer, publier : réservé à la personne sans le droit envoi_ia (01/12/2026)
+    const libelle = nom.replace(/[.…! ]+$/, "").trim();
+    if (permis.mots_envoi && !permis.envoi && new RegExp(permis.mots_envoi, "i").test(libelle))
+      return { erreur: "ENVOI_PROTEGE: « " + libelle.slice(0, 40) + " » envoie, paie, supprime ou publie quelque chose, et la personne n'a pas autorisé l'IA à le faire seule. Si c'est bien ce qu'elle t'a demandé, propose de l'activer pour cette séance (outil Autoriser, reglage=envoi_ia), ou demande-lui de cliquer elle-même (outil AToi, element=« " + libelle.slice(0, 40) + " »)." };
     el.scrollIntoView({ block: "center", inline: "center" });
     const r = el.getBoundingClientRect();
     const o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };

@@ -566,7 +566,7 @@ def outil_autoriser(a):
         return "Pas encore de séance acceptée : la personne doit d'abord t'autoriser (✓ dans la bulle) ; fais ton premier outil, puis redemande."
     if "inconnu" in str(r):
         return ("Réglage inconnu : mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, "
-                "presse_papiers_ia, arret_applis_ia, ou appli:<paquet>.")
+                "presse_papiers_ia, arret_applis_ia, envoi_ia, ou appli:<paquet>.")
     fin = time.time() + 230
     while time.time() < fin:
         time.sleep(2)
@@ -653,7 +653,7 @@ OUTILS = {
     "telephone_terminer": (outil_terminer, "À appeler quand tu as FINI d'utiliser le téléphone (tâche faite ou abandonnée ; pour une question, telephone_question, sans terminer) : le halo s'éteint avec une animation de fin et la personne voit clairement que tu as terminé. La séance s'ouvre toute seule au premier outil.", {}, []),
     "telephone_a_toi": (outil_a_toi, "Quand la personne doit faire elle-même un geste que tu ne peux pas faire (Installer de Play Protect, saisir un mot de passe, valider une empreinte…) : geste = ce qu'elle doit faire, à l'impératif et court (ex. « appuie sur Installer »). C'est affiché sous la bulle, le pilotage se met en pause, et l'outil attend qu'elle appuie sur ▶ (10 min au plus). element = ce qu'il faut toucher, à donner CHAQUE FOIS que c'est possible : son texte exact (ex. « Installer » ; plusieurs noms séparés par « | », ex. « Mettre à jour|Update »), ou pour une icône sans texte son identifiant (« id:topbar_action_Settings ») ou sa position (« 1008,204 ») : Pocketgeist l'entoure en orange. Après ▶, vérifie à l'écran que c'est fait.",
                         {"geste": {"type": "string"}, "element": {"type": "string"}}, ["geste"]),
-    "telephone_autoriser": (outil_autoriser, "La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES, APPLI_PROTEGEE ou FICHIERS_PROTEGES) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, presse_papiers_ia, arret_applis_ia, ou appli:<paquet> pour une appli interdite ; raison = une phrase, dans sa langue : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. Ensuite réessaie, ou fais autrement si elle refuse ; n'insiste jamais après un non.",
+    "telephone_autoriser": (outil_autoriser, "La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES, APPLI_PROTEGEE ou FICHIERS_PROTEGES) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, presse_papiers_ia, arret_applis_ia, envoi_ia (envoyer, payer, supprimer, publier : réponse « PROTEGE: ENVOI »), ou appli:<paquet> pour une appli interdite ; raison = une phrase, dans sa langue : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. Ensuite réessaie, ou fais autrement si elle refuse ; n'insiste jamais après un non.",
                             {"reglage": {"type": "string"}, "raison": {"type": "string"}}, ["reglage"]),
     "telephone_fichiers": (outil_fichiers, "Les fichiers du téléphone, sans toucher à l'écran (à préférer à l'appli Fichiers). quoi=lister : tous les fichiers "
                            "d'un type (type = photos, videos, audio, documents, archives, telechargements, tout) ou d'un dossier (dossier = début du chemin, "

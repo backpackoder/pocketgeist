@@ -742,7 +742,8 @@ object Pilotage {
     private val DROITS = mapOf("mdp_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_mdp, "connexion_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_connexion,
         "reglages_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_reglages, "install_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_install,
         Fichiers.LISTER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_lister, Fichiers.COPIER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_copier,
-        "presse_papiers_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_presse_papiers, "arret_applis_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_arret_applis)
+        "presse_papiers_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_presse_papiers, "arret_applis_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_arret_applis,
+        "envoi_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_envoi)
     /** Un droit éteint par défaut, accordé pour la séance (bulle) ou pour toujours (bulle ou réglages). */
     fun droitAccorde(c: Context, cle: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(cle, false) || cle in permis
     fun setDroit(c: Context, cle: String, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(cle, v).apply()
@@ -829,6 +830,24 @@ object Pilotage {
         }?.trim()?.trimEnd('.', '…', ' ') ?: return null
         if (!MOTS_CONNEXION.matches(texte) || !pageDeConnexion(service)) return null
         return texte
+    }
+
+    // ---- Envoyer, payer, supprimer, publier (01/12/2026, relecture de sécurité) : une page web ou un message lu par l'IA
+    // peut contenir des consignes qui la détournent ; ces boutons-là demandent l'accord de la personne (droit envoi_ia,
+    // éteint par défaut : ✓ pour la séance, ✓✓ pour toujours, ou elle appuie elle-même) ----
+    /** Le libellé (texte ou description d'une icône) est un bouton d'envoi, de paiement, de suppression ou de publication. */
+    fun libelleSensible(texte: String?): Boolean = Regles.libelleSensible(texte)
+
+    /** Le geste demandé appuierait sur un bouton d'envoi, de paiement, de suppression ou de publication : son libellé. */
+    fun gesteSensible(service: AccessibilityService?, action: String, p: org.json.JSONObject): String? {
+        val texte = when (action) {
+            "click" -> service?.let { s ->
+                ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
+                    ?.let { (it.text ?: it.contentDescription)?.toString() } } ?: p.optString("text")
+            "tap" -> texteSousPoint(service, p.optInt("x", -1), p.optInt("y", -1))
+            else -> null
+        }?.trim() ?: return null
+        return texte.takeIf { libelleSensible(it) }
     }
 
     /** L'appli qu'ouvrirait une intention sans nom de paquet (adresse, action), ou null. */

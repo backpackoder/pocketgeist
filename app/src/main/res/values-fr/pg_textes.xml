@@ -362,6 +362,9 @@
     <string name="pg_presse_papiers_ia_detail">Désactivé : l\'IA ne peut ni lire ce que tu as copié (un mot de passe, un code…) ni le remplacer.</string>
     <string name="pg_arret_applis_ia">Laisser l\'IA forcer l\'arrêt d\'applis</string>
     <string name="pg_arret_applis_ia_detail">Désactivé : l\'IA ne peut pas forcer une appli à s\'arrêter.</string>
+    <string name="pg_droit_envoi">envoyer, payer, supprimer ou publier</string>
+    <string name="pg_envoi_ia">Laisser l\'IA envoyer, payer, supprimer et publier seule</string>
+    <string name="pg_envoi_ia_detail">Désactivé : devant un bouton Envoyer, Payer, Supprimer ou Publier, l\'IA te demande dans la bulle ou te laisse appuyer toi-même.</string>
     <string name="pg_droit_appli">utiliser %1$s</string>
     <string name="pg_annonce_regarde">Regarde l\'écran</string>
     <string name="pg_calmes_detail">Dans ces applis (un jeu, par exemple), aucune demande de permission n\'apparaît : l\'IA attend que tu en sortes. Si tu as déjà accepté, tu peux y aller : la séance continue.</string>

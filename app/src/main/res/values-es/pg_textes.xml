@@ -362,6 +362,9 @@
     <string name="pg_presse_papiers_ia_detail">Desactivado: la IA no puede leer lo que copiaste (una contraseña, un código…) ni reemplazarlo.</string>
     <string name="pg_arret_applis_ia">Dejar que la IA fuerce el cierre de apps</string>
     <string name="pg_arret_applis_ia_detail">Desactivado: la IA no puede forzar el cierre de una app.</string>
+    <string name="pg_droit_envoi">enviar, pagar, borrar o publicar</string>
+    <string name="pg_envoi_ia">Dejar que la IA envíe, pague, borre y publique sola</string>
+    <string name="pg_envoi_ia_detail">Desactivado: ante un botón Enviar, Pagar, Borrar o Publicar, la IA te pregunta en la burbuja o te deja pulsarlo a ti.</string>
     <string name="pg_droit_appli">usar %1$s</string>
     <string name="pg_annonce_regarde">Mira la pantalla</string>
     <string name="pg_calmes_detail">En estas apps (un juego, por ejemplo) no aparece ninguna petición de permiso: la IA espera a que salgas. Si ya aceptaste, puedes entrar: la sesión continúa.</string>

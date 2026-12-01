@@ -41,6 +41,16 @@ With your Claude subscription, no API key:
 
 Other AIs: the built-in assistant with an API key (Anthropic, OpenAI, OpenRouter…), or your own server (`mcp/`).
 
+## Security
+
+- **Your consent first**: nothing happens before you accept in the bubble; touching the screen pauses the AI.
+- **Send, pay, delete, publish**: an AI can be misled by instructions hidden in a page or a message (prompt injection). Buttons like *Send*, *Pay*, *Delete* or *Publish* are refused to the AI unless you allow it in the bubble (for this session) or press them yourself. Same on Android, Windows (screen and browser extension) and in your cloud browser. Passwords, sign-in pages, installers and system settings are protected the same way.
+- **Files on Windows**: reading a file's content through a command waits for your ▶, unless you allow it.
+- **Linking an AI with a code**: a correct code is not enough; the device that showed it asks you to confirm (*Allow* / *Decline*).
+- **Signed updates**: the version list is signed (Ed25519) with a key that is never on GitHub or the website; the Windows app installs nothing without a valid signature, and Android only accepts updates signed like the installed app.
+- **The connector** relays and stores no screen content, text or messages ([privacy](https://pocketgeist.pages.dev/confidentialite.html)). Its code is in `connecteur-cloudflare/`: you can run your own (free Cloudflare plan) and set its address in the app (*Advanced: my own connector*).
+- Found a problem? Open an issue.
+
 ## Privacy
 
 Pocketgeist runs on your device. The connector only relays: it never stores screen content, text or messages. Details: [privacy](https://pocketgeist.pages.dev/confidentialite.html).

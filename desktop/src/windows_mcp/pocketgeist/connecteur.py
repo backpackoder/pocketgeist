@@ -85,7 +85,8 @@ def _inscrire() -> None:
 def code() -> str:
     """Un code à 6 chiffres (2 minutes) à taper sur la page de connexion ouverte par l'appli Claude."""
     inscrire()
-    return str(_appel("/appareil/code", True)["code"])
+    # confirmer : après ce code, le connecteur me redemande « Autoriser ? » (01/12/2026) : deviner le code ne suffit pas
+    return str(_appel("/appareil/code", True, {"confirmer": True})["code"])
 
 
 _comptes = {"n": None, "a": 0.0}
@@ -221,6 +222,16 @@ async def _traiter(ws, message: str, clients: dict) -> None:
             outils = [{"name": o.name, "description": o.description or "", "inputSchema": o.inputSchema}
                       for o in await c.list_tools() if o.name != "ControlStatus"]
             resultat = {"outils": outils}
+        elif methode == "liaison/confirmer":  # un code de ce PC vient d'être tapé : la personne confirme ici (01/12/2026)
+            import re as _re
+
+            d = str(p.get("demande") or "")
+            nom = (str(p.get("nom") or "") or "Claude")[:40].replace("|", " ")
+            if _re.fullmatch(r"[A-Za-z0-9_-]{8,64}", d):
+                from windows_mcp.pocketgeist import fenetre
+
+                threading.Thread(target=fenetre.ouvrir, args=(f"approuver|{d}|{nom}",), daemon=True).start()
+            resultat = {"ok": True}
         elif methode == "distant/etat":  # le navigateur cloud de la personne, que ce PC relaie
             from windows_mcp.pocketgeist import distant
 
@@ -239,6 +250,14 @@ async def _traiter(ws, message: str, clients: dict) -> None:
         resultat = {"content": [{"type": "text", "text": f"Erreur : {exc}"}], "isError": True}
     try:
         await ws.send(json.dumps({"id": mid, "result": resultat}))
+    except Exception:
+        pass
+
+
+def refuser(demande: str) -> None:
+    """La personne a refusé la liaison : la page de connexion l'affiche et rien n'est relié."""
+    try:
+        _appel("/appareil/refuser", True, {"demande": demande})
     except Exception:
         pass
 
