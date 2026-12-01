@@ -6,10 +6,16 @@ version plus récente existe et que les mises à jour automatiques sont permises
 il télécharge l'installateur, vérifie taille et empreinte, puis le lance en `--silencieux` : l'installateur arrête
 Pocketgeist, installe la nouvelle version et le relance. Jamais pendant une séance, une demande d'accord, ni quand la
 fenêtre de Pocketgeist est affichée (sauf clic sur « Installer » dans cette fenêtre).
+
+Signature (01/12/2026) : versions.json est signé (Ed25519) par la clé de publication de Pocketgeist, gardée hors du site
+et de GitHub ; sa signature est dans versions.json.sig. Sans signature valide, rien n'est installé : quelqu'un qui
+prendrait la main sur le site ou sur GitHub ne pourrait pas faire installer son propre programme (l'empreinte SHA-256
+est dans la liste signée).
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -22,6 +28,8 @@ import urllib.request
 from pathlib import Path
 
 SITE = "https://pocketgeist.pages.dev"
+# clé publique de publication (Ed25519, 32 octets) ; la clé privée n'existe que sur la machine qui publie
+CLE_PUBLIQUE = "DpraM9r/vu1+Pu7YEYXrNAnRuBnN79Itq8XrOYXJ/mU="
 INTERVALLE = 6 * 3600
 PREMIERE = 180
 TAILLE_MAX = 200 * 1024 * 1024
@@ -62,6 +70,17 @@ def lire_versions(texte: str, base: str = SITE) -> dict | None:
         return None
 
 
+def signature_valide(texte: bytes, signature: str, cle: str = CLE_PUBLIQUE) -> bool:
+    """True seulement si `signature` (base64) est la signature Ed25519 de `texte` par la clé de publication."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(cle)).verify(base64.b64decode(signature.strip(), validate=True), texte)
+        return True
+    except Exception:
+        return False
+
+
 def automatique() -> bool:
     from windows_mcp import pocketgeist as _pg
 
@@ -97,7 +116,10 @@ def verifier(installer: bool, demande: bool = False) -> dict:
         return dict(etat)
     try:
         etat.update(etat="recherche", erreur="")
-        v = lire_versions(_lire(SITE + "/versions.json", 64 * 1024).decode("utf-8"))
+        brut = _lire(SITE + "/versions.json", 64 * 1024)
+        if not signature_valide(brut, _lire(SITE + "/versions.json.sig", 1024).decode("ascii", "replace")):
+            raise RuntimeError("liste des versions non signée : rien n'est installé")
+        v = lire_versions(brut.decode("utf-8"))
         etat["verifie_a"] = time.time()
         if not v or v["numero"] <= numero(fenetre.version()):
             etat.update(etat="a_jour", disponible=None)

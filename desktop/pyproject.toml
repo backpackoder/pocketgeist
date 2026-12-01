@@ -1,6 +1,6 @@
 [project]
 name = "windows-mcp"
-version = "0.8.8+pocketgeist.146"
+version = "0.8.8+pocketgeist.147"
 description = "Pocketgeist Desktop: lets an AI drive a Windows PC, with the person's consent (based on Windows-MCP)."
 authors = [
     { name = "backpackoder" },

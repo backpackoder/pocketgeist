@@ -112,3 +112,9 @@ export POCKETGEIST_KEYSTORE_PASSWORD="$(cat ~/.config/pocketgeist/motdepasse-pub
 Vérifier avant d'installer : `apksigner verify --print-certs <apk>` doit afficher `CN=Pocketgeist` seul. L'ancienne clé `signature.p12` (certificat avec un nom de personne) ne sert plus : une APK signée avec elle est refusée par les téléphones (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, erreur du 14/11/2026).
 
 APK : `app/build/outputs/apk/release/`. Clé (EC P-256) et mot de passe dans `~/.config/pocketgeist/`, jamais dans le dépôt ; copie de sauvegarde dans Bitwarden (note sécurisée : clé en base64 + mot de passe). Perdue = chaque mise à jour oblige à désinstaller et tout refaire.
+
+## Sécurité des mises à jour et du connecteur (01/12/2026)
+
+- `versions.json` est signé (Ed25519) : `site/publier.sh` écrit `versions.json.sig` avec la clé de publication `~/.config/pocketgeist/maj-signature.pem` (seulement sur la machine qui publie, jamais sur GitHub ni sur le site ; sauvegardée avec le disque de la VM). Pocketgeist Desktop (147 et suivantes) n'installe rien sans signature valide (clé publique `CLE_PUBLIQUE` dans `desktop/src/windows_mcp/pocketgeist/mise_a_jour.py`). Clé perdue : nouvelle clé, nouvelle version à installer à la main sur les PC. Android est déjà protégé par la signature de l'APK.
+- Codes faux sur le connecteur : au plus 30 par minute pour tout le connecteur et 10 par adresse en 10 minutes ; les compteurs sont dans le stockage du Durable Object (un redémarrage ne les remet plus à zéro), l'adresse IP n'y est que sous forme d'empreinte et s'efface après 10 minutes.
+- Tests du connecteur : `node --test connecteur-cloudflare/test/`.

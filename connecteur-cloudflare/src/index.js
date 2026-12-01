@@ -229,27 +229,36 @@ async function autoriser(req, env, url) {
   return Response.redirect(retour.toString(), 302);
 }
 
+// Limites des codes faux (stockage clé → liste d'instants) ; exportées pour les tests
+export async function limiteAtteinte(s, ip, t) {
+  const g = ((await s.get("limite:global")) || []).filter((x) => t - x < 60_000);
+  if (g.length >= ECHECS_GLOBAL) return true;
+  if (!ip) return false;
+  const l = ((await s.get("limite:ip:" + (await empreinte(ip)))) || []).filter((x) => t - x < 600_000);
+  return l.length >= ECHECS_IP;
+}
+export async function noterEchec(s, ip, t) {
+  const g = ((await s.get("limite:global")) || []).filter((x) => t - x < 60_000);
+  g.push(t);
+  await s.put("limite:global", g.slice(-ECHECS_GLOBAL * 2));
+  if (ip) {
+    const k = "limite:ip:" + (await empreinte(ip));  // l'adresse n'est gardée que sous forme d'empreinte, 10 minutes
+    const l = ((await s.get(k)) || []).filter((x) => t - x < 600_000);
+    l.push(t);
+    await s.put(k, l.slice(-ECHECS_IP * 2));
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Registre : appareils, clients OAuth, codes et jetons (un seul objet, stockage SQLite)
 export class Registre {
-  constructor(state) { this.s = state.storage; this.essais = new Map(); this.echecs = []; this.echecsIp = new Map(); }
+  constructor(state) { this.s = state.storage; this.essais = new Map(); }
   // Codes à 6 chiffres : on ne peut pas les deviner en essayant beaucoup (27/11/2026). Les essais par client ne
   // suffisent pas (n'importe qui peut créer des clients) : au plus ECHECS_GLOBAL codes faux par minute pour tout le
   // connecteur, et ECHECS_IP par adresse en 10 minutes sur la page de connexion ; au-delà, refus le temps que ça passe.
-  bloque(ip) {
-    const t = Date.now();
-    this.echecs = this.echecs.filter((x) => t - x < 60_000);
-    if (this.echecs.length >= ECHECS_GLOBAL) return true;
-    if (!ip) return false;
-    const l = (this.echecsIp.get(ip) || []).filter((x) => t - x < 600_000);
-    this.echecsIp.set(ip, l);
-    return l.length >= ECHECS_IP;
-  }
-  echec(ip) {
-    this.echecs.push(Date.now());
-    if (ip) this.echecsIp.set(ip, [...(this.echecsIp.get(ip) || []), Date.now()]);
-    if (this.echecsIp.size > 5000) this.echecsIp.clear(); // pas de mémoire sans fin
-  }
+  // Les compteurs sont dans le stockage (01/12/2026) : un redémarrage du connecteur ne les remet plus à zéro.
+  async bloque(ip) { return limiteAtteinte(this.s, ip, Date.now()); }
+  async echec(ip) { return noterEchec(this.s, ip, Date.now()); }
   async nouveauGroupe(app, g = aleatoire(16)) {
     if (await this.s.get("groupe:" + g)) return g;
     await this.s.put("groupe:" + g, { appareils: [], dernier: {}, cree: Date.now() / 1000 });
@@ -294,6 +303,8 @@ export class Registre {
       const tout = await this.s.list({ prefix: prefixe });
       for (const [k, v] of tout) if (v && v.expire && v.expire < maintenant) { await this.s.delete(k); n++; }
     }
+    for (const [k, v] of await this.s.list({ prefix: "limite:" }))  // compteurs de codes faux : 10 minutes au plus
+      if (!Array.isArray(v) || !v.some((x) => Date.now() - x < 600_000)) { await this.s.delete(k); n++; }
     console.log(`ménage : ${n} entrées expirées effacées`);
     await this.s.setAlarm(Date.now() + 3600_000);
   }
@@ -380,9 +391,9 @@ export class Registre {
       case "/echanger_code": {
         const n = (this.essais.get(d.client_id) || 0) + 1;
         this.essais.set(d.client_id, n);
-        if (n > ESSAIS_MAX || this.bloque(d.ip)) return json({ ok: false, trop: true });
+        if (n > ESSAIS_MAX || await this.bloque(d.ip)) return json({ ok: false, trop: true });
         const c = await this.s.get("code:" + d.code);
-        if (!c || c.expire < maintenant) { this.echec(d.ip); return json({ ok: false }); }
+        if (!c || c.expire < maintenant) { await this.echec(d.ip); return json({ ok: false }); }
         await this.s.delete("code:" + d.code);
         this.essais.delete(d.client_id);
         const code_oauth = aleatoire(32);
@@ -429,9 +440,9 @@ export class Registre {
       case "/relier": {
         const cle = "g:" + d.groupe, n = (this.essais.get(cle) || 0) + 1;
         this.essais.set(cle, n);
-        if (n > ESSAIS_MAX || this.bloque("")) return json({ ok: false, trop: true });
+        if (n > ESSAIS_MAX || await this.bloque("")) return json({ ok: false, trop: true });
         const c = await this.s.get("code:" + String(d.code || "").replace(/\s/g, ""));
-        if (!c || c.expire < maintenant) { this.echec(""); return json({ ok: false }); }
+        if (!c || c.expire < maintenant) { await this.echec(""); return json({ ok: false }); }
         await this.s.delete("code:" + String(d.code || "").replace(/\s/g, ""));
         this.essais.delete(cle);
         const a = await this.s.get("app:" + c.app);
