@@ -245,7 +245,7 @@ def _oublier_taille() -> None:
 
 
 # ---- échanges avec la page -----------------------------------------------------------------------------------
-REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
+REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "notif_demandes", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
                    "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme"}
 # (moncloud_adresse et moncloud_nom ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
@@ -319,8 +319,13 @@ def etat() -> dict:
         "commande": {"texte": s.commande_a_autoriser, "id": s.commande_id,
                      "attend": s.pause == "a_toi" and bool(s.commande_a_autoriser)},
         "question": {"texte": s.question_texte, "choix": s.question_choix, "num": s.question_num,
-                     "attend": s.question_etat == "attente", "echanges": [list(x) for x in s.echanges],
-                     "en_seance": s.active() or s.demande_en_cours(), "en_pause": s.pause is not None},
+                     "attend": s.question_etat == "attente",
+                     # [question de l'IA, texte de la personne, état du message : "attente", "remis" ou "" (réponse)]
+                     "echanges": [[x[0], x[1], x[2] if len(x) > 2 else ""] for x in s.echanges],
+                     "en_seance": s.active() or s.demande_en_cours(), "en_pause": s.pause is not None,
+                     "pause": s.pause or "", "a_toi": s.a_toi_texte if s.pause == "a_toi" else "",
+                     # un outil de l'IA attend la personne : un message lui arrive tout de suite ; sinon à sa prochaine action
+                     "ia_attend": s.attentes > 0, "outil_en_cours": bool(s.outil_en_cours)},
         "extension": {"reliee": _ext_etat().get("reliee", False), "version": _ext_etat().get("version", ""),
                       "navigateur": _ext_etat().get("navigateur", "")},
         "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(),
@@ -421,6 +426,11 @@ def lien(url: str) -> None:
     if u.netloc == "code":
         ouvrir("code")
         return
+    if u.netloc == "demande":  # clic sur une notification d'une demande de l'IA (notifications.py)
+        from windows_mcp.pocketgeist import notifications
+
+        notifications.ouvrir_cible(u.path.strip("/"))
+        return
     ouvrir("accueil")
 
 
@@ -478,9 +488,9 @@ def action(d: dict) -> dict:
     elif quoi == "fini":  # mon tour sur l'écran du NAS est fini : l'IA reprend
         if s.pause == "a_toi":
             s.reprendre()
-    elif quoi == "reprendre":  # « Reprendre sans écrire » de la page des échanges
+    elif quoi == "reprendre":  # « Reprendre sans écrire » / « Reprendre » de la page « Parler à Claude »
         s.pause_pour_ecrire = False
-        if s.pause == "manuelle":
+        if s.pause in ("manuelle", "utilisateur", "ecran"):  # jamais un « À toi » ni une question : ils ont leur bouton
             s.reprendre()
     elif quoi == "arreter":
         from windows_mcp.pocketgeist import panneau

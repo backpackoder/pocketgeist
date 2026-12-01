@@ -43,6 +43,7 @@ async function relier() {
   ws.onclose = (e) => {
     ouverte = false;
     chrome.action.setBadgeText({ text: "·" });
+    finDuTravail(); // Pocketgeist ne répond plus : aucun onglet ne reste en mode spectateur
     // 4409 : un autre navigateur (ou profil) est déjà relié à Pocketgeist Desktop ; on ne lui vole pas la place
     plusTard(e && e.code === 4409 ? 20000 : 5000);
   };
@@ -62,11 +63,21 @@ async function relier() {
       ws.send(JSON.stringify({ pong: demande.ping }));
       return;
     }
+    if (demande.seance) {
+      nouvelleSeance(demande.seance); // l'état de la séance : groupe d'onglets et mode spectateur
+      return;
+    }
     let reponse;
+    // l'état de la séance arrive aussi avec chaque demande : la première action après l'accord est déjà marquée
+    if (demande.etat_seance && JSON.stringify(demande.etat_seance) !== JSON.stringify(SEANCE)) nouvelleSeance(demande.etat_seance);
+    const cible = await avantTravail(demande);
     try {
-      reponse = { id: demande.id, ok: true, resultat: await traiter(demande) };
+      const resultat = await traiter(demande);
+      reponse = { id: demande.id, ok: true, resultat };
+      await apresTravail(demande, resultat, cible);
     } catch (e) {
       reponse = { id: demande.id, ok: false, erreur: String((e && e.message) || e).slice(0, 600) };
+      await apresTravail(demande, null, cible);
     }
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reponse));
   };
@@ -74,7 +85,10 @@ async function relier() {
 
 // le service de l'extension peut s'endormir : un réveil toutes les 30 s le relance et refait la connexion
 chrome.alarms.create("pocketgeist", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(() => relier());
+chrome.alarms.onAlarm.addListener(() => {
+  relier();
+  majSpectateur(); // filet : un onglet resté calme plus d'une minute est rendu
+});
 chrome.runtime.onStartup.addListener(() => relier());
 chrome.runtime.onInstalled.addListener(() => relier());
 relier();
@@ -126,6 +140,316 @@ async function attendreChargement(id, secondes, avant) {
     await new Promise((r) => setTimeout(r, 250));
   }
   return chrome.tabs.get(id);
+}
+
+// ---------- les onglets de travail : groupe « Pocketgeist » et mode spectateur (01/12/2026) ----------
+// Comme l'extension Claude pour Chrome : les onglets où l'IA travaille par l'outil Page vont dans un groupe d'onglets
+// « Pocketgeist » (violet ; gris « Pocketgeist ⏸ » pendant une pause), pour que la personne voie où elle travaille. À la
+// fin de la séance, le groupe est défait (les onglets restent, jamais fermés) : une séance suivante ne mélange pas ses
+// onglets avec ceux d'avant, et rien ne reste à ranger à la main. Un onglet déjà dans un groupe de la personne y reste.
+// Mode spectateur : l'onglet où l'IA agit reçoit un calque transparent (on regarde, on fait défiler ; clics et clavier
+// retenus) avec « Pocketgeist travaille dans cet onglet » et « Reprendre la main » (pause, comme un geste sur le PC).
+// Retiré à la pause, à « À toi », à une question, à la fin de la séance, ou après une minute sans action de l'IA sur
+// cet onglet. Les actions de l'IA passent : ce sont des événements créés par le code (isTrusted faux), jamais retenus.
+let SEANCE = { active: false, pause: "", numero: 0, langue: "fr", qui: "" };
+let seanceConnue = false;
+const TRAVAIL = { onglet: null, a: 0, enCours: 0 }; // l'onglet où l'IA agit, sa dernière action, actions en cours
+const SPECT = new Set(); // onglets où le calque est posé
+const CALME_MS = 60000; // une minute sans action de l'IA sur l'onglet : il est rendu à la personne
+const TITRE = "Pocketgeist";
+const ACTIONS_TRAVAIL = new Set(["onglet", "ouvrir", "retour", "lire", "texte", "cliquer", "ecrire", "defiler", "attendre", "script"]);
+const GROUPES = new Map(); // fenêtre → groupe « Pocketgeist »
+let calmeMinuterie = null;
+
+function textesSpectateur() {
+  const l = SEANCE.langue;
+  const T = (fr, en, es) => (l === "fr" ? fr : l === "es" ? es : en);
+  return {
+    titre: T("Pocketgeist travaille dans cet onglet", "Pocketgeist is working in this tab", "Pocketgeist está trabajando en esta pestaña"),
+    sous: T("Tu peux regarder et faire défiler ; tes clics et ton clavier sont retenus.", "You can watch and scroll; your clicks and keys are held.",
+      "Puedes mirar y desplazarte; tus clics y tu teclado se retienen."),
+    bouton: T("Reprendre la main", "Take over", "Retomar el control"),
+    pause: T("Pause demandée…", "Pausing…", "Pausa pedida…"),
+  };
+}
+
+function doitMontrer() {
+  return SEANCE.active && !SEANCE.pause && TRAVAIL.onglet != null && (TRAVAIL.enCours > 0 || Date.now() - TRAVAIL.a < CALME_MS);
+}
+
+async function poserCalque(id, montrer) {
+  try {
+    const t = await chrome.tabs.get(id);
+    if (montrer && (interdite(t.url) || t.discarded)) return; // jamais sur chrome://, la boutique, Pocketgeist
+    await chrome.scripting.executeScript({ target: { tabId: id }, func: pgSpectateur, args: [montrer, textesSpectateur()] });
+    montrer ? SPECT.add(id) : SPECT.delete(id);
+  } catch (e) {
+    if (!montrer) SPECT.delete(id); // onglet fermé, page protégée : rien à retirer
+  }
+}
+
+async function majSpectateur() {
+  const voulu = doitMontrer() ? TRAVAIL.onglet : null;
+  for (const id of [...SPECT]) if (id !== voulu) await poserCalque(id, false);
+  if (voulu != null) await poserCalque(voulu, true);
+}
+
+async function notreGroupe(fenetre) {
+  const connu = GROUPES.get(fenetre);
+  if (connu != null) {
+    try {
+      const g = await chrome.tabGroups.get(connu);
+      if (g && g.windowId === fenetre) return g;
+    } catch (e) {}
+    GROUPES.delete(fenetre);
+  }
+  const g = (await chrome.tabGroups.query({ windowId: fenetre })).find((x) => (x.title || "").startsWith(TITRE));
+  if (g) GROUPES.set(fenetre, g.id);
+  return g || null;
+}
+
+function habit() {
+  return SEANCE.pause ? { title: TITRE + " ⏸", color: "grey" } : { title: TITRE, color: "purple" };
+}
+
+async function grouper(id) {
+  if (!chrome.tabGroups || !chrome.tabs.group) return;
+  try {
+    const t = await chrome.tabs.get(id);
+    if (t.pinned || interdite(t.url)) return; // un onglet épinglé le reste
+    if (t.groupId !== -1) {
+      const g = await chrome.tabGroups.get(t.groupId);
+      if ((g.title || "").startsWith(TITRE)) GROUPES.set(t.windowId, g.id);
+      return; // déjà dans le nôtre, ou dans un groupe de la personne : on n'y touche pas
+    }
+    const g = await notreGroupe(t.windowId);
+    if (g) await chrome.tabs.group({ groupId: g.id, tabIds: [id] });
+    else {
+      const nouveau = await chrome.tabs.group({ tabIds: [id], createProperties: { windowId: t.windowId } });
+      GROUPES.set(t.windowId, nouveau);
+      await chrome.tabGroups.update(nouveau, habit());
+    }
+  } catch (e) {}
+}
+
+async function nosGroupes() {
+  if (!chrome.tabGroups) return [];
+  try {
+    return (await chrome.tabGroups.query({})).filter((g) => (g.title || "").startsWith(TITRE));
+  } catch (e) {
+    return [];
+  }
+}
+
+async function habillerGroupes() {
+  for (const g of await nosGroupes()) {
+    try {
+      await chrome.tabGroups.update(g.id, habit());
+    } catch (e) {}
+  }
+}
+
+async function degrouper() {
+  for (const g of await nosGroupes()) {
+    try {
+      const onglets = await chrome.tabs.query({ groupId: g.id });
+      if (onglets.length) await chrome.tabs.ungroup(onglets.map((t) => t.id)); // les onglets restent ouverts
+    } catch (e) {}
+  }
+  GROUPES.clear();
+}
+
+function finDuTravail() {
+  TRAVAIL.onglet = null;
+  TRAVAIL.enCours = 0;
+  majSpectateur();
+}
+
+function nouvelleSeance(e) {
+  const avant = SEANCE;
+  const premiere = !seanceConnue;
+  seanceConnue = true;
+  SEANCE = Object.assign({ active: false, pause: "", numero: 0, langue: "fr", qui: "" }, e || {});
+  if (!SEANCE.active) {
+    finDuTravail();
+    // fin de séance (ou reste d'une séance coupée net, au premier état reçu) : le groupe est défait
+    if (avant.active || premiere) degrouper();
+    return;
+  }
+  if (!premiere && avant.active && SEANCE.numero !== avant.numero) {
+    finDuTravail(); // une autre séance : on repart d'un groupe neuf
+    degrouper();
+  }
+  if (avant.pause !== SEANCE.pause || !avant.active) habillerGroupes();
+  majSpectateur();
+}
+
+function travailler(id) {
+  if (id == null) return;
+  TRAVAIL.onglet = id;
+  TRAVAIL.a = Date.now();
+  clearTimeout(calmeMinuterie);
+  calmeMinuterie = setTimeout(majSpectateur, CALME_MS + 200);
+}
+
+// avant une action de l'outil Page : l'onglet visé passe dans le groupe et en mode spectateur avant que l'IA y agisse
+async function avantTravail(d) {
+  if (!ACTIONS_TRAVAIL.has(d.action) || d.montrer || !SEANCE.active) return null; // montrer : AToi met la page devant la personne
+  if (d.action === "ouvrir" && d.nouvel_onglet) {
+    TRAVAIL.enCours++;
+    return -1; // l'onglet n'existe pas encore : il sera marqué après
+  }
+  try {
+    const t = await ongletCible(d);
+    if (interdite(t.url) && d.action !== "ouvrir") return null;
+    TRAVAIL.enCours++;
+    travailler(t.id);
+    await grouper(t.id);
+    await majSpectateur();
+    return t.id;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function apresTravail(d, resultat, cible) {
+  if (cible == null) return;
+  TRAVAIL.enCours = Math.max(0, TRAVAIL.enCours - 1);
+  const id = resultat && typeof resultat === "object" && resultat.onglet ? Number(resultat.onglet) : cible > 0 ? cible : null;
+  if (id != null) {
+    travailler(id);
+    await grouper(id);
+  }
+  await majSpectateur(); // après une navigation, le calque est reposé sur la nouvelle page
+}
+
+// une navigation dans l'onglet de travail efface le calque : il est reposé dès que la page est prête
+chrome.tabs.onUpdated.addListener((id, info) => {
+  if (info.status === "complete" && id === TRAVAIL.onglet && doitMontrer()) poserCalque(id, true);
+});
+chrome.tabs.onRemoved.addListener((id) => {
+  SPECT.delete(id);
+  if (id === TRAVAIL.onglet) TRAVAIL.onglet = null;
+});
+// le calque garde un lien avec l'extension : s'il se coupe (extension rechargée, service arrêté), il se retire seul
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "pg-spectateur") port.disconnect();
+});
+chrome.runtime.onMessage.addListener((m, envoyeur) => {
+  // « Reprendre la main » : seulement depuis un onglet où le calque est posé (le calque vérifie que c'est un vrai clic)
+  if (m && m.pg === "reprendre_main" && envoyeur.tab && SPECT.has(envoyeur.tab.id) && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ evenement: "reprendre_main" }));
+    TRAVAIL.onglet = null; // l'onglet est rendu tout de suite, sans attendre que la pause revienne de Pocketgeist
+    majSpectateur();
+  }
+});
+
+function pgSpectateur(montrer, txt) {
+  // Monde isolé de l'extension : la page ne voit ni le calque (racine fermée) ni ses fonctions.
+  const ancien = globalThis.__pgSpect;
+  if (!montrer) {
+    if (ancien) ancien.retirer(true);
+    return { ok: true };
+  }
+  if (ancien && ancien.vivant()) {
+    ancien.maj(txt);
+    return { ok: true };
+  }
+  if (ancien) ancien.retirer(false);
+  const reduit = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const hote = document.createElement("pocketgeist-spectateur");
+  hote.setAttribute("style", "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block");
+  const ombre = hote.attachShadow({ mode: "closed" });
+  ombre.innerHTML = `<style>
+  :host{all:initial}
+  .voile{position:fixed;inset:0;pointer-events:auto;cursor:default;background:transparent;box-shadow:inset 0 0 0 3px rgba(124,92,250,.55),inset 0 0 28px rgba(124,92,250,.25);opacity:0;transition:opacity .2s ease}
+  .bandeau{position:fixed;left:50%;bottom:22px;transform:translate(-50%,12px);pointer-events:auto;display:flex;align-items:center;gap:12px;
+   width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 10px 10px 16px;border-radius:18px;background:rgba(30,24,48,.94);color:#EEE9FF;
+   border:1px solid #7C5CFA;box-shadow:0 10px 30px rgba(0,0,0,.35);font:500 14px/1.35 "Segoe UI",system-ui,sans-serif;opacity:0;
+   transition:opacity .2s ease,transform .22s cubic-bezier(.2,.8,.2,1)}
+  .on .voile{opacity:1}.on .bandeau{opacity:1;transform:translate(-50%,0)}
+  .point{width:10px;height:10px;border-radius:50%;background:#B39DFF;flex:none;animation:pouls 1.6s ease-in-out infinite}
+  @keyframes pouls{50%{box-shadow:0 0 0 6px rgba(179,157,255,0)}0%,100%{box-shadow:0 0 0 0 rgba(179,157,255,.5)}}
+  .t b{display:block;font-weight:600}.t span{display:block;color:#A69DC4;font-size:12.5px}
+  button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:12px;background:#7C5CFA;color:#fff;
+   font:600 13.5px "Segoe UI",system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:filter .15s,transform .12s}
+  button:hover{filter:brightness(1.12)}button:active{transform:scale(.97)}button:focus-visible{outline:2px solid #B39DFF;outline-offset:2px}
+  button[disabled]{opacity:.6;cursor:default}
+  .secoue .bandeau{animation:secoue .35s ease}
+  @keyframes secoue{25%{transform:translate(calc(-50% - 6px),0)}75%{transform:translate(calc(-50% + 6px),0)}}
+  @media (prefers-reduced-motion:reduce){.voile,.bandeau{transition:none}.point{animation:none}.secoue .bandeau{animation:none}}
+  </style><div class="racine"><div class="voile"></div><div class="bandeau" role="status"><span class="point"></span>
+  <span class="t"><b></b><span></span></span><button type="button"><span aria-hidden="true">✋</span><span class="lib"></span></button></div></div>`;
+  const racine = ombre.querySelector(".racine");
+  const bouton = ombre.querySelector("button");
+  const maj = (t) => {
+    ombre.querySelector(".t b").textContent = t.titre;
+    ombre.querySelector(".t > span").textContent = t.sous;
+    if (!bouton.disabled) ombre.querySelector(".lib").textContent = t.bouton;
+    racine.dataset.pause = t.pause;
+  };
+  maj(txt);
+  let secoueT = 0;
+  const secouer = () => {
+    if (reduit) return;
+    racine.classList.remove("secoue");
+    void racine.offsetWidth;
+    racine.classList.add("secoue");
+    clearTimeout(secoueT);
+    secoueT = setTimeout(() => racine.classList.remove("secoue"), 400);
+  };
+  // clics et clavier de la personne retenus ; les événements créés par le code (actions de l'IA) passent toujours
+  const types = ["keydown", "keypress", "keyup", "beforeinput", "paste", "cut", "drop", "dragstart", "contextmenu",
+    "mousedown", "mouseup", "click", "dblclick", "auxclick", "pointerdown", "pointerup", "touchstart", "touchend"];
+  // vu de la fenêtre, un événement du calque vise l'hôte (racine fermée) : seul le bouton le laisse passer, repéré par
+  // la position du pointeur ou par le focus du clavier ; un clic sur le voile ne descend jamais jusqu'à la page
+  const surBouton = (e) => {
+    if (e.target !== hote) return false;
+    if (e.type.startsWith("key") || e.type === "beforeinput") return ombre.activeElement === bouton;
+    const p = e.changedTouches ? e.changedTouches[0] : e;
+    return !!p && typeof p.clientX === "number" && bouton.contains(ombre.elementFromPoint(p.clientX, p.clientY));
+  };
+  const retenir = (e) => {
+    if (!e.isTrusted || surBouton(e)) return; // les actions de l'IA (créées par le code) et le bouton passent
+    e.stopImmediatePropagation();
+    if (e.cancelable) e.preventDefault();
+    if (e.type === "keydown" || e.type === "mousedown" || e.type === "touchstart") secouer();
+  };
+  for (const t of types) addEventListener(t, retenir, true);
+  bouton.addEventListener("click", (e) => {
+    if (!e.isTrusted || bouton.disabled) return; // seulement un vrai clic de la personne
+    bouton.disabled = true;
+    ombre.querySelector(".lib").textContent = racine.dataset.pause || "…";
+    try {
+      chrome.runtime.sendMessage({ pg: "reprendre_main" });
+    } catch (x) {}
+  });
+  // une page qui refait tout son document peut retirer le calque : il revient
+  const garde = new MutationObserver(() => {
+    if (!hote.isConnected) document.documentElement.append(hote);
+  });
+  let port = null;
+  const retirer = (anime) => {
+    garde.disconnect();
+    for (const t of types) removeEventListener(t, retenir, true);
+    try {
+      port && port.disconnect();
+    } catch (x) {}
+    if (globalThis.__pgSpect === moi) globalThis.__pgSpect = null;
+    racine.classList.remove("on");
+    if (anime && !reduit) setTimeout(() => hote.remove(), 220);
+    else hote.remove();
+  };
+  const moi = { retirer, maj, vivant: () => hote.isConnected };
+  globalThis.__pgSpect = moi;
+  document.documentElement.append(hote);
+  garde.observe(document.documentElement, { childList: true });
+  try {
+    port = chrome.runtime.connect({ name: "pg-spectateur" });
+    port.onDisconnect.addListener(() => retirer(true));
+  } catch (x) {}
+  requestAnimationFrame(() => racine.classList.add("on"));
+  return { ok: true };
 }
 
 // ---------- dans la page (fonctions injectées : elles ne voient rien d'autre que leurs arguments) ----------

@@ -369,6 +369,9 @@ def _build_mcp() -> FastMCP:
             from windows_mcp.pocketgeist import plateau
 
             plateau.demarrer()  # l'icône près de l'horloge
+            from windows_mcp.pocketgeist import notifications as _pg_notifications
+
+            _pg_notifications.demarrer()  # une notification de Windows quand l'IA a besoin de la personne
             from windows_mcp.pocketgeist import connecteur as _pg_connecteur
 
             _pg_connecteur.demarrer()  # connecteur de l'appli Claude, s'il est activé

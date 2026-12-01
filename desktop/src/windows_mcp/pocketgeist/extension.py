@@ -3,6 +3,12 @@
 L'extension (dossier extension-chrome du dépôt, livrée dans %LOCALAPPDATA%\\Pocketgeist\\extension-chrome) se relie à
 ws://127.0.0.1:8000/pocketgeist/extension. Seule elle est acceptée : l'en-tête Origin doit être celui de son identifiant
 (une page web ne peut pas le falsifier). L'outil MCP « Page » passe ses demandes par ici.
+
+Onglets de travail (01/12/2026) : l'extension reçoit l'état de la séance ({"seance": …}, à chaque changement) ; les
+onglets où l'IA travaille par l'outil Page vont dans le groupe d'onglets « Pocketgeist » (dégroupés à la fin de la
+séance, jamais fermés), et l'onglet où elle agit passe en mode spectateur (on regarde, on ne clique pas) tant que la
+séance tourne sans pause. Son bouton « Reprendre la main » envoie {"evenement": "reprendre_main"} : pause, comme un geste
+de la personne sur le PC (reprendre_la_main).
 """
 from __future__ import annotations
 
@@ -36,7 +42,7 @@ def montrer_page_de_travail(depuis_s: float = 180) -> bool:
     if not p or _t.monotonic() - p[1] > depuis_s or _ws is None or _boucle is None:
         return False
     try:
-        asyncio.run_coroutine_threadsafe(demander("onglet", _delai=10, onglet=p[0]), _boucle)
+        asyncio.run_coroutine_threadsafe(demander("onglet", _delai=10, onglet=p[0], montrer=True), _boucle)
         return True
     except Exception:
         return False
@@ -68,6 +74,46 @@ def _version_disque() -> str:
         return ""
 
 
+def etat_seance() -> dict:
+    """Ce que l'extension sait de la séance : groupe d'onglets et mode spectateur en dépendent. Une séance sur l'appareil
+    distant ne concerne pas ce navigateur (inactive ici)."""
+    import windows_mcp.pocketgeist as _pg
+
+    s = _pg.seance
+    return {"active": bool(s.active() and not s.distant), "pause": s.pause or "", "numero": s.numero,
+            "langue": _pg.langue(), "qui": s.qui()}
+
+
+def reprendre_la_main() -> bool:
+    """« Reprendre la main » dans l'onglet spectateur : la même pause qu'un clic de la personne sur le PC (▶ pour que
+    l'IA reprenne). Rien si aucune séance ne tourne ici ou si c'est déjà en pause."""
+    import windows_mcp.pocketgeist as _pg
+    from windows_mcp.pocketgeist import journal as _j
+
+    s = _pg.seance
+    if not s.active() or s.distant or s.pause is not None:
+        return False
+    s.gestes.append(("clic", time.monotonic()))
+    s.humain_depuis = True  # l'IA relira la page avant d'y agir
+    s.mettre_en_pause("utilisateur")
+    _j.note("reprendre_main", ou="onglet")
+    return True
+
+
+async def _suivre_seance(websocket) -> None:
+    """Envoie l'état de la séance à l'extension dès qu'il change (et une fois au début)."""
+    avant = None
+    while True:
+        try:
+            e = etat_seance()
+            if e != avant:
+                await websocket.send_text(json.dumps({"seance": e}))
+                avant = e
+        except Exception:
+            return
+        await asyncio.sleep(0.3)
+
+
 def origine_permise(origine: str) -> bool:
     return any(origine == f"chrome-extension://{i}" for i in IDENTIFIANTS)
 
@@ -87,6 +133,7 @@ async def accueillir(websocket) -> None:
     _ws, _boucle = websocket, asyncio.get_running_loop()
     etat.update(reliee=True, depuis=time.time(), version="", navigateur="")
     garde = asyncio.create_task(_ping(websocket))
+    suivi = asyncio.create_task(_suivre_seance(websocket))
     try:
         while True:
             message = await websocket.receive_text()
@@ -102,6 +149,9 @@ async def accueillir(websocket) -> None:
                         # extension chargée depuis le dossier (mode développeur) : elle se recharge pour prendre la nouvelle
                         await websocket.send_text(json.dumps({"recharger": sur_disque}))
                     continue
+                if d.get("evenement") == "reprendre_main":  # bouton de l'onglet spectateur (un vrai clic, vérifié là-bas)
+                    await asyncio.to_thread(reprendre_la_main)
+                    continue
                 numero = int(d.get("id") or 0)
             except (ValueError, TypeError):
                 continue
@@ -112,6 +162,7 @@ async def accueillir(websocket) -> None:
         pass
     finally:
         garde.cancel()
+        suivi.cancel()
         if _ws is websocket:
             _ws = None
             etat.update(reliee=False)
@@ -153,6 +204,10 @@ async def demander(action: str, _delai: float = 60, **params) -> dict | list:
     numero = next(_numeros)
     f = asyncio.get_running_loop().create_future()
     _attente[numero] = f
+    try:
+        params.setdefault("etat_seance", etat_seance())  # groupe d'onglets et mode spectateur dès la première action
+    except Exception:
+        pass
     envoi = json.dumps({"id": numero, "action": action, **params})
     try:
         if boucle is asyncio.get_running_loop():

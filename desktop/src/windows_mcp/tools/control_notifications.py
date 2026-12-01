@@ -356,11 +356,20 @@ class ControlToolGate(Middleware):
         self._pg_execution = 0.0
         self._pg_accord = 0.0
         self._pg_essais = 0
+        # EndSession efface la séance (et ses messages) : ce que la personne a écrit est pris avant, et remis avec la fin
+        messages_fin = _s.prendre_messages() if nom == "EndSession" else []
         try:
             resultat = await self._pg_appel(context, call_next)
         except Exception as exc:
             _j.note("action", action=nom, ia=_pg_nom_ia(context) or None, ms=int((_t.monotonic() - debut) * 1000),
                     ok=False, erreur=str(exc)[:300], accord_ms=int(self._pg_accord * 1000))
+            # un message de la personne arrivé pendant l'outil part aussi avec une erreur (sinon il attendrait l'outil suivant)
+            if isinstance(exc, ToolError):
+                reste = _s.texte_messages(messages_fin + _s.prendre_messages())
+                if reste:
+                    raise ToolError(f"{exc}\n\n{reste}") from exc
+            elif messages_fin:  # pas de texte à rendre : ils attendront l'outil suivant
+                _s.messages_a_donner[:0] = messages_fin
             raise
         finally:
             _s.outil_en_cours = False
@@ -371,6 +380,13 @@ class ControlToolGate(Middleware):
         _j.note("action", action=nom, ia=_pg_nom_ia(context) or None, ms=int((_t.monotonic() - debut) * 1000),
                 ok=erreur is None, erreur=erreur, attente_ms=int(_s.attente_outil * 1000),
                 accord_ms=int(self._pg_accord * 1000), execution_ms=int(self._pg_execution * 1000), essais=self._pg_essais)
+        # Pocketgeist Desktop : ce que la personne a écrit à l'IA (fenêtre « Parler à Claude ») part avec le résultat de
+        # chaque outil, quel qu'il soit (Page, Commande, AToi… n'avaient pas la note : message jamais remis, 01/12/2026)
+        messages = _s.texte_messages(messages_fin + _s.prendre_messages())
+        if messages and isinstance(getattr(resultat, "content", None), list):
+            from mcp.types import TextContent
+
+            resultat.content.append(TextContent(type="text", text=messages))
         # le PC ne peut pas deviner que la tâche est finie : l'IA doit le dire (sinon la bulle attend pour rien)
         if nom not in ("EndSession", "ControlStatus") and isinstance(getattr(resultat, "content", None), list):
             from mcp.types import TextContent
