@@ -4,7 +4,7 @@
 #   site/publier.sh [--android <fichier.apk>] [--pc <Installer….exe> <version, ex. 0.8.8+pocketgeist.146>] [--essai]
 # Ce qui n'est pas donné reprend le fichier de la dernière publication (copie de travail : ~/workspace/pocketgeist-site).
 # Chaque publication est une « release » GitHub avec les quatre fichiers aux noms fixes (pocketgeist.apk,
-# Pocketgeist-Desktop-Setup.exe, pocketgeist-extension.zip, pocketgeist-cloud.zip) et versions.json : le lien
+# Pocketgeist-Desktop-Setup.exe, pocketgeist-extension.zip, pocketgeist-linux.zip) et versions.json : le lien
 # …/releases/latest/download/<nom> donne toujours la dernière. versions.json est recalculé (taille, empreinte SHA-256,
 # adresse GitHub de la release) ; les appareils le lisent toutes les 6 heures et s'installent la nouvelle version hors
 # séance. pages.dev ne garde que versions.json, llms.txt, la page de confidentialité et un renvoi vers GitHub.
@@ -30,13 +30,14 @@ cp "$ICI/index.html" "$ICI/confidentialite.html" "$ICI/llms.txt" "$ICI/icone.png
 # l'extension du navigateur (facultative, PC) : refaite à chaque publication depuis desktop/
 EXT="$ICI/../desktop/src/windows_mcp/pocketgeist/extension_chrome"
 python3 -c "import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(sys.argv[2],n),n) for n in ('manifest.json','fond.js','icone-128.png')]" "$FICHIERS/pocketgeist-extension.zip" "$EXT"
-# le kit cloud : compose, scripts, notice, les programmes Pocketgeist Distant et Mon cloud (sources Python), l'écran du téléphone
+# Pocketgeist pour Linux (le kit cloud/) : compose, scripts, notice, les programmes Pocketgeist Distant et Mon cloud
+# (sources Python), l'écran du téléphone
 T="$(mktemp -d)"
-sh "$ICI/../cloud/assembler-kit.sh" "$T/pocketgeist-cloud"
+sh "$ICI/../cloud/assembler-kit.sh" "$T/pocketgeist-linux"
 python3 -c "import sys,zipfile,os; r=sys.argv[2]; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED)
 for b,_,fs in os.walk(r):
   for n in sorted(fs):
-    p=os.path.join(b,n); i=zipfile.ZipInfo(os.path.relpath(p,os.path.dirname(r))); i.external_attr=(0o755 if n.endswith('.sh') else 0o644)<<16; i.compress_type=zipfile.ZIP_DEFLATED; z.writestr(i,open(p,'rb').read())" "$FICHIERS/pocketgeist-cloud.zip" "$T/pocketgeist-cloud"
+    p=os.path.join(b,n); i=zipfile.ZipInfo(os.path.relpath(p,os.path.dirname(r))); i.external_attr=(0o755 if n.endswith('.sh') else 0o644)<<16; i.compress_type=zipfile.ZIP_DEFLATED; z.writestr(i,open(p,'rb').read())" "$FICHIERS/pocketgeist-linux.zip" "$T/pocketgeist-linux"
 rm -rf "$T"
 ETIQUETTE="$(python3 - "$TRAVAIL" "$FICHIERS" "$ANDROID" "$PC" "$PC_VERSION" "$DEPOT" <<'PY'
 import glob, hashlib, json, os, re, shutil, subprocess, sys
@@ -88,11 +89,11 @@ NOTES="Pocketgeist Android $(python3 -c "import json;print(json.load(open('$TRAV
 
 Download and install: https://github.com/$DEPOT#download"
 if "$GH" release view "$ETIQUETTE" -R "$DEPOT" >/dev/null 2>&1; then
-  "$GH" release upload "$ETIQUETTE" -R "$DEPOT" --clobber "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-cloud.zip "$FICHIERS"/versions.json
+  "$GH" release upload "$ETIQUETTE" -R "$DEPOT" --clobber "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-linux.zip "$FICHIERS"/versions.json
 else
   # en brouillon d'abord : la release ne devient visible (et « la dernière ») qu'une fois ses fichiers vérifiés
   "$GH" release create "$ETIQUETTE" -R "$DEPOT" --target "$CIBLE" --draft --title "Pocketgeist $ETIQUETTE" --notes "$NOTES" \
-    "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-cloud.zip "$FICHIERS"/versions.json
+    "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-linux.zip "$FICHIERS"/versions.json
 fi
 # vérifier que les fichiers publiés sont bien ceux de versions.json avant de les montrer et de l'annoncer aux appareils
 VERIF="$(mktemp -d)"

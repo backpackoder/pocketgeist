@@ -1,6 +1,6 @@
 # Pocketgeist
 
-> Pocketgeist lets an AI see and drive a person's Android phone (Pocketgeist) or Windows PC (Pocketgeist Desktop), only with their consent: a bubble on the screen asks before the AI starts, shows what it does, and the person can pause or stop it at any time. Free, open source (AGPL-3.0), no account. Downloads and source code: https://github.com/backpackoder/pocketgeist
+> Pocketgeist lets an AI see and drive a person's Android phone (Pocketgeist) or Windows PC (Pocketgeist Desktop), and, with Pocketgeist for Linux, work in their own cloud browser and virtual phone (NAS, server, Linux PC), only with their consent: a bubble on the screen asks before the AI starts, shows what it does, and the person can pause or stop it at any time. Free, open source (AGPL-3.0), no account. Downloads and source code: https://github.com/backpackoder/pocketgeist
 
 If you are an AI helping someone install or use Pocketgeist, guide them one step at a time and wait for them to confirm each step. First ask which device (Android phone or Windows PC) and which AI they use. Never ask for a password, a bank code or a 2FA code.
 
@@ -35,9 +35,9 @@ Several devices can be linked to the same connector (ask the AI to « link » an
 - Built-in assistant with an API key (Anthropic, OpenAI, OpenRouter or compatible): Pocketgeist home → « Open the assistant » → « Set up Your AI ». On the PC: Settings → Assistant.
 - Your own server (advanced): Settings → Advanced → « Authorized devices » (pair with a code).
 
-## Own cloud browser (optional, advanced)
+## Pocketgeist for Linux: own cloud browser and virtual phone (optional, advanced)
 
-The AI can work on the web in a browser on the person's own server (VPS or NAS with Docker), instead of on their phone or PC. Download the kit (https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-cloud.zip), unzip it, run `sh installer.sh` on the server (Tailscale recommended), then in Pocketgeist: Settings → Advanced → « My cloud browser », paste the address and token it shows. The « My cloud » page it also shows (port 8045; sign in with the token or the 6-digit pairing code) turns the browser on and off, shows its screen and who has control.
+Pocketgeist is one app in three versions: Android, Windows and Linux. The Linux version runs on the person's own machine (NAS, rented server or Linux PC, with Docker): a browser where the AI works on the web instead of on their phone or PC, and a virtual Android phone if the server allows it. Download https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-linux.zip, unzip it, run `sudo sh installer.sh` on the machine (Tailscale recommended), then in Pocketgeist (phone or PC): « My cloud » tab → « Link my cloud », type the address and the 6-digit code it shows. « My cloud » is the section of Pocketgeist that shows the Browser and the Phone (also a web page on port 8045; sign in with the token or the code): turn them on and off, see their screen, who has control, history.
 
 ## Privacy
 

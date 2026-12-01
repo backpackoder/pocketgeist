@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Mon cloud</title>
+<title>Mon cloud · Pocketgeist</title>
 <meta name="theme-color" content="#f6f4f0">
 <script>(function(){try{var q=new URLSearchParams(location.search).get('theme');
 if(q&&/^(clair|sombre|nuit|systeme)$/.test(q))localStorage.setItem('pg-theme',q);
@@ -200,21 +200,152 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   #connexion p { margin:0; color:var(--doux); font-size:15px; }
   #connexion code { font-size:13px; background:var(--fond); padding:1px 5px; border-radius:6px; overflow-wrap:anywhere; }
   #connexion .erreur { color:var(--erreur); font-size:14px; min-height:1.2em; }
-  /* Sur ordinateur (01/12/2026, remarque de Thibaut : « beaucoup trop mode téléphone ») : contenu centré et limité en
-     largeur, choix Navigateur / Téléphone compact, feuilles en fenêtre au centre, texte un peu plus petit. */
+  /* Ce qui n'existe que sur ordinateur : caché sur téléphone (la page du téléphone reste telle quelle) */
+  #panneau, .etiquette, .feuille .fermer { display:none; }
+  .scene { display:contents; }
+
+  /* ----- Sur ordinateur (au moins 900 px de large et une souris) : une vraie page d'ordinateur (01/12/2026, remarque
+     de Thibaut : « une page de téléphone étirée sur un PC », boutons seuls dans les coins). À gauche, un panneau :
+     Pocketgeist, la section Mon cloud, les deux appareils en cartes (au lieu des deux moitiés), les actions de
+     l'appareil choisi, puis Réglages et Historique. À droite, l'écran le plus grand possible, et collée dessous une
+     barre de commandes centrée sur lui (la main, plein écran, zoom), boutons avec icône et texte, de même hauteur.
+     Les feuilles s'ouvrent en fenêtre au centre. ----- */
   @media (min-width: 900px) and (hover: hover) {
     html, body { font-size:15px; }
-    body:not(.plein) { max-width:1280px; margin:0 auto; }
-    body:not(.plein) .appareils { max-width:420px; margin-left:18px; }
-    .feuille { top:50%; bottom:auto; left:50%; right:auto; width:min(520px, 92vw); margin:0; border-radius:22px;
-               padding:18px 20px 20px; max-height:80dvh; transform:translate(-50%, -46%) scale(.98); opacity:0;
-               pointer-events:none; transition:transform .2s, opacity .2s; }
+    body { flex-direction:row; }
+    header, .appareils, .bandeau { display:none; }
+
+    /* le panneau de gauche */
+    #panneau { display:flex; flex-direction:column; gap:6px; width:300px; flex:none; padding:18px 14px 14px;
+               background:var(--carte); border-right:1px solid var(--trait); overflow-y:auto; }
+    body.plein #panneau { display:none; }
+    .marque { font-size:17px; font-weight:700; letter-spacing:-.2px; padding:0 6px 14px; margin-bottom:8px;
+              border-bottom:1px solid var(--trait); }
+    .section { display:flex; align-items:center; gap:10px; padding:4px 6px 10px; }
+    .section svg { width:22px; height:22px; color:var(--bouton); }
+    .section h1 { font-size:20px; margin:0; flex:1; min-width:0; }
+    .section small { color:var(--doux); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:110px; }
+    .carte-app { display:flex; align-items:center; gap:12px; width:100%; text-align:left; cursor:pointer; padding:12px;
+                 border:1px solid var(--trait); border-radius:14px; background:var(--fond);
+                 transition:border-color .2s, box-shadow .2s, background .2s, transform .12s, opacity .2s; }
+    .carte-app:hover { border-color:var(--gris); }
+    .carte-app:active { transform:scale(.98); }
+    .carte-app.choisi { border-color:var(--bouton); box-shadow:inset 0 0 0 1px var(--bouton); }
+    .carte-app.indispo { opacity:.55; }
+    .carte-app .ic { width:42px; height:42px; flex:none; border-radius:12px; background:var(--trait); color:var(--doux);
+                     display:flex; align-items:center; justify-content:center; transition:background .2s, color .2s; }
+    .carte-app.choisi .ic { background:var(--bouton); color:var(--sur-bouton); }
+    .carte-app .ic svg { width:22px; height:22px; }
+    .carte-app .infos { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+    .carte-app .infos b { font-size:15px; }
+    .carte-app .infos span { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--doux);
+                             white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .carte-app .infos span > span { display:block; overflow:hidden; text-overflow:ellipsis; }
+    .carte-app .l-etat i { width:8px; height:8px; flex:none; border-radius:50%; background:var(--gris); transition:background .25s; }
+    .carte-app[data-etat="allume"] .l-etat i { background:var(--vert); }
+    .carte-app[data-etat="demarrage"] .l-etat i { background:var(--orange); animation:battre 1s infinite; }
+    .carte-app .l-main svg { width:14px; height:14px; }
+    .carte-app .l-main.moi { color:var(--vert); }
+    .carte-app .l-main.autre { color:var(--orange); }
+    .cartes { display:flex; flex-direction:column; gap:8px; }
+    .actions { display:flex; flex-direction:column; gap:8px; }
+    #p-actions { margin-top:14px; padding-top:14px; border-top:1px solid var(--trait); }
+    .actions .ligne-reglage { padding:10px 14px; border-radius:12px; font-size:14.5px; font-weight:600; gap:10px; }
+    .actions .ligne-reglage svg { width:19px; height:19px; }
+    .actions .ligne-reglage[hidden] { display:none; }
+    .actions.bas { margin-top:auto; padding-top:14px; border-top:1px solid var(--trait); }
+    .ligne-reglage:hover { border-color:var(--gris); }
+    .ligne-reglage.fort:hover, .ligne-reglage.vert:hover { filter:brightness(1.08); }
+    button:focus-visible { outline:2px solid var(--bouton); outline-offset:2px; }
+
+    /* la zone de l'écran : l'écran au centre, la barre de commandes collée dessous (--ecart : la place libre sous
+       l'écran, que la barre remonte pour s'y coller ; calculée par accrocherBarre) */
+    .scene { display:flex; flex-direction:column; flex:1; min-width:0; }
+    main { padding:22px 0 0; }
+    .ecran { border-radius:12px; border-width:2px; }
+    body.vue-telephone .ecran { border-radius:20px; }
+    #barre-bas, #defilement { transform:translateY(calc(-1 * var(--ecart, 0px))); transition:transform .2s; }
+    #barre-bas { justify-content:center; gap:10px; padding:12px 16px 18px; }
+    #barre-bas .rond { width:auto; height:40px; border-radius:11px; padding:0 15px 0 13px; gap:8px; font-size:14.5px; font-weight:600; }
+    #barre-bas .rond svg { width:19px; height:19px; }
+    #barre-bas .rond:hover:not(:disabled) { border-color:var(--gris); }
+    #barre-bas .rond:active { transform:scale(.96); }
+    #bouton-main:hover, #bouton-main.moi:hover { filter:brightness(1.08); }
+    .etiquette { display:inline; white-space:nowrap; }
+    #bouton-main { order:1; } #bouton-plein { order:2; }
+    body.eteint #bouton-main, body.absent #bouton-main { display:none; }   /* éteint : pas de main à prendre */
+    #barre-zoom { order:3; flex:none; gap:0; height:40px; border:1px solid var(--trait); border-radius:11px; background:var(--carte); padding-left:13px; }
+    #barre-zoom .etiquette { display:inline-flex; align-items:center; gap:8px; font-size:14.5px; font-weight:600; padding-right:6px; }
+    #barre-zoom .etiquette svg { width:19px; height:19px; }
+    #barre-zoom .rond { border:0; border-left:1px solid var(--trait); border-radius:0; background:transparent; padding:0 11px; height:38px; }
+    #barre-zoom .rond:last-child { border-radius:0 11px 11px 0; }
+    #barre-zoom .rond:hover:not(:disabled) { background:var(--trait); }
+    #barre-zoom b { min-width:62px; font-size:14.5px; border-left:1px solid var(--trait); line-height:38px; }
+    body.sans-zoom #barre-zoom { display:none; }
+    #defilement { margin:8px auto 0; width:min(560px, 70%); height:26px; }
+    /* plein écran : seulement l'écran et sa barre, sur fond noir */
+    body.plein main { padding:12px 0 0; }
+    body.plein #barre-bas { position:static; background:none; padding:10px 16px 14px; }
+    body.plein #barre-bas .rond, body.plein #barre-zoom { background:#1c1c22; border-color:#34343d; color:#eee; }
+    body.plein #barre-zoom .rond { background:transparent; }
+    body.plein #barre-zoom b, body.plein #barre-zoom .rond, body.plein #barre-zoom .etiquette { color:#eee; border-color:#34343d; }
+    body.plein #barre-bas #bouton-main { background:var(--bouton); border-color:var(--bouton); color:var(--sur-bouton); }
+    body.plein #barre-bas #bouton-main.moi { background:var(--vert); border-color:var(--vert); color:var(--sur-vert); }
+    body.plein #defilement { position:static; margin:8px auto 0; }
+
+    /* les messages en bas d'écran : en haut de la zone de l'écran, au milieu d'elle */
+    .toast { top:18px; bottom:auto; left:calc(50% + 150px); transform:translate(-50%, -20px); }
+    .toast.vu { transform:translate(-50%, 0); }
+    body.plein .toast { left:50%; }
+
+    /* les feuilles : une fenêtre au centre, avec un bouton Fermer (et la touche Échap) */
+    .feuille { top:50%; bottom:auto; left:50%; right:auto; width:min(520px, 92vw); margin:0; border-radius:20px;
+               padding:20px 22px 22px; max-height:84dvh; transform:translate(-50%, -47%) scale(.98); opacity:0;
+               pointer-events:none; transition:transform .2s, opacity .2s; box-shadow:0 24px 60px rgba(0,0,0,.35); }
     .feuille::before { display:none; }
     .ouverte .feuille { transform:translate(-50%, -50%); opacity:1; pointer-events:auto; }
+    .feuille h2 { font-size:18px; min-height:36px; }
+    .feuille:has(.fermer) h2 { padding-right:112px; }
+    .feuille .fermer { display:inline-flex; align-items:center; gap:6px; position:absolute; top:18px; right:18px; height:36px;
+                       padding:0 12px 0 10px; border-radius:10px; border:1px solid var(--trait); background:var(--fond);
+                       cursor:pointer; font-size:14px; font-weight:600; transition:border-color .15s; }
+    .feuille .fermer:hover { border-color:var(--gris); }
+    .feuille .fermer svg { width:17px; height:17px; }
+    #f-historique .feuille { width:min(620px, 92vw); }
+    #r-historique { display:none; }   /* l'historique a son bouton dans le panneau */
+    .ligne-reglage { padding:12px 14px; }
   }
 </style>
 </head>
 <body class="eteint">
+<!-- Panneau de gauche, sur ordinateur seulement : Pocketgeist, la section Mon cloud, les appareils, leurs actions -->
+<aside id="panneau">
+  <div class="marque">Pocketgeist</div>
+  <div class="section">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg>
+    <h1 data-t="titre"></h1><small id="p-nom"></small>
+  </div>
+  <div class="cartes">
+    <button class="carte-app choisi" id="carte-navigateur" data-vue="navigateur">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></svg></span>
+      <span class="infos"><b data-t="navigateur"></b><span class="l-etat"><i></i><span></span></span><span class="l-main"></span></span>
+    </button>
+    <button class="carte-app indispo" id="carte-telephone" data-vue="telephone">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+      <span class="infos"><b data-t="telephone"></b><span class="l-etat"><i></i><span></span></span><span class="l-main"></span></span>
+    </button>
+  </div>
+  <div class="actions" id="p-actions">
+    <button class="ligne-reglage" id="p-main"></button>
+    <button class="ligne-reglage" id="p-marche"></button>
+    <button class="ligne-reglage" id="p-options"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span data-t="options"></span></button>
+  </div>
+  <div class="actions bas">
+    <button class="ligne-reglage" id="p-reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-t="reglages"></span></button>
+    <button class="ligne-reglage" id="p-historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></button>
+  </div>
+</aside>
+
 <header>
   <div class="titre">
     <h1 id="titre">Mon cloud</h1>
@@ -237,6 +368,7 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
   <button class="petit clair" id="bandeau-options"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span data-t="options"></span></button>
 </div>
 
+<div class="scene" id="scene">
 <main id="zone"><div class="piste" id="piste"><div class="diapo">
   <div class="ecran" id="ecran">
     <iframe id="vue" allow="fullscreen; clipboard-read; clipboard-write"></iframe>
@@ -254,12 +386,14 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
 <nav id="barre-bas">
   <button class="rond" id="bouton-plein"></button>
   <div id="barre-zoom">
+    <span class="etiquette"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-t="zoom"></span></span>
     <button class="rond" id="zoom-moins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-4-4"/></svg></button>
     <b id="zoom-niveau">100 %</b>
     <button class="rond" id="zoom-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M20 20l-4-4"/></svg></button>
   </div>
   <button class="rond" id="bouton-main"></button>
 </nav>
+</div>
 
 <!-- Feuille générique : confirmations, demande de main -->
 <div class="feuille-boite" id="f-question">
@@ -269,12 +403,12 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
 
 <div class="feuille-boite" id="f-info">
   <div class="voile"></div>
-  <div class="feuille"><h2 id="i-titre"></h2><div class="fiche" id="i-fiche"></div><div id="i-boutons" style="display:flex;flex-direction:column;gap:8px"></div></div>
+  <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button><h2 id="i-titre"></h2><div class="fiche" id="i-fiche"></div><div id="i-boutons" style="display:flex;flex-direction:column;gap:8px"></div></div>
 </div>
 
 <div class="feuille-boite" id="f-reglages">
   <div class="voile"></div>
-  <div class="feuille">
+  <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button>
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-t="reglages"></span></h2>
     <button class="ligne-reglage" id="r-historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></button>
     <button class="ligne-reglage" id="bouton-toujours"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/><circle cx="12" cy="12" r="4"/></svg><span data-t="toujours"></span><i class="interrupteur"></i></button>
@@ -311,7 +445,7 @@ var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElem
 
 <div class="feuille-boite" id="f-historique">
   <div class="voile"></div>
-  <div class="feuille">
+  <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button>
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></h2>
     <div class="histo" id="histo"></div>
   </div>
@@ -399,7 +533,8 @@ const T = {
     occupe: q => (q || 'Quelqu\'un') + ' a la main : demande-la d\'abord', action_en_cours: 'Une action est déjà en cours.',
     telephone_indisponible: 'Pas de téléphone sur ce serveur.',
     plein: 'Plein écran', sortir_plein: 'Quitter le plein écran', zoomer: 'Zoomer l\'écran', dezoomer: 'Dézoomer l\'écran',
-    defilement: 'Partie de l\'écran montrée : fais glisser', lacher_main: 'Lâcher la main', demander_main: 'Demander la main', ecran: 'Écran du navigateur'
+    defilement: 'Partie de l\'écran montrée : fais glisser', lacher_main: 'Lâcher la main', demander_main: 'Demander la main', ecran: 'Écran du navigateur',
+    zoom: 'Zoom', fermer: 'Fermer', annuler_demande: 'Annuler la demande'
   },
   en: {
     titre: 'My cloud', navigateur: 'Browser', telephone: 'Phone', options: 'Options', compris: 'Got it',
@@ -469,7 +604,8 @@ const T = {
     occupe: q => (q || 'Someone') + ' has control: ask for it first', action_en_cours: 'An action is already running.',
     telephone_indisponible: 'No phone on this server.',
     plein: 'Full screen', sortir_plein: 'Exit full screen', zoomer: 'Zoom in', dezoomer: 'Zoom out',
-    defilement: 'Part of the screen shown: drag it', lacher_main: 'Release control', demander_main: 'Ask for control', ecran: 'Browser screen'
+    defilement: 'Part of the screen shown: drag it', lacher_main: 'Release control', demander_main: 'Ask for control', ecran: 'Browser screen',
+    zoom: 'Zoom', fermer: 'Close', annuler_demande: 'Cancel the request'
   },
   es: {
     titre: 'Mi nube', navigateur: 'Navegador', telephone: 'Teléfono', options: 'Opciones', compris: 'Entendido',
@@ -539,7 +675,8 @@ const T = {
     occupe: q => (q || 'Alguien') + ' tiene el control: pídelo primero', action_en_cours: 'Ya hay una acción en curso.',
     telephone_indisponible: 'No hay teléfono en este servidor.',
     plein: 'Pantalla completa', sortir_plein: 'Salir de pantalla completa', zoomer: 'Acercar', dezoomer: 'Alejar',
-    defilement: 'Parte de la pantalla mostrada: deslízala', lacher_main: 'Soltar el control', demander_main: 'Pedir el control', ecran: 'Pantalla del navegador'
+    defilement: 'Parte de la pantalla mostrada: deslízala', lacher_main: 'Soltar el control', demander_main: 'Pedir el control', ecran: 'Pantalla del navegador',
+    zoom: 'Zoom', fermer: 'Cerrar', annuler_demande: 'Cancelar la solicitud'
   }
 };
 const LANGUES = { fr: 'Français', en: 'English', es: 'Español' };
@@ -551,7 +688,7 @@ const td = (cle, ...a) => vue === 'telephone' && (T[langue][cle + '_tel'] ?? T.e
 function traduire() {
   document.documentElement.lang = langue;
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
-  document.title = t('titre'); $('titre').textContent = t('titre');
+  document.title = t('titre') + ' · Pocketgeist'; $('titre').textContent = t('titre');   // Mon cloud : une section de Pocketgeist
   $('bouton-reglages').title = $('bouton-reglages').ariaLabel = t('reglages');
   $('zoom-plus').title = $('zoom-plus').ariaLabel = t('zoomer');
   $('zoom-moins').title = $('zoom-moins').ariaLabel = t('dezoomer');
@@ -615,18 +752,28 @@ async function api(chemin, corps) {
 let tailleActuelle = 0;
 // largeur / hauteur de l'écran : navigateur 1280 × 800, téléphone 1080 × 2400
 let RAPPORT = 1280 / 800;
+// ordinateur : au moins 900 px de large et une souris (la même condition que le @media du style)
+const PC = matchMedia('(min-width: 900px) and (hover: hover)');
 function taille() {
   RAPPORT = vue === 'telephone' ? 1080 / 2400 : 1280 / 800;
   const z = $('zone'), plein = document.body.classList.contains('plein');
-  const h = $('piste').clientHeight - (plein ? 0 : 10);
-  const l = Math.floor(Math.min(h * RAPPORT, z.clientWidth - (plein ? 0 : 28)));
-  if (l === tailleActuelle || l <= 0) return;
+  const h = $('piste').clientHeight - (plein || PC.matches ? 0 : 10);
+  const l = Math.floor(Math.min(h * RAPPORT, z.clientWidth - (plein ? 0 : PC.matches ? 56 : 28)));
+  if (l === tailleActuelle || l <= 0) { accrocherBarre(); return; }
   tailleActuelle = l;
   z.style.setProperty('--l', l + 'px');
   setTimeout(appliquerZoom, 0);
 }
+// ordinateur : la barre de commandes remonte se coller sous l'écran (la place libre reste au-dessus et au-dessous
+// de l'ensemble, à parts égales)
+function accrocherBarre() {
+  if (!PC.matches) { document.body.style.removeProperty('--ecart'); return; }
+  const z = $('zone').getBoundingClientRect(), e = $('ecran').getBoundingClientRect();
+  document.body.style.setProperty('--ecart', Math.max(0, Math.round(z.bottom - Math.min(z.bottom, e.bottom))) + 'px');
+}
 window.addEventListener('resize', taille);
 new ResizeObserver(taille).observe($('piste'));
+PC.addEventListener('change', () => { tailleActuelle = 0; taille(); });
 // spectateur : un toucher sur l'écran explique pourquoi rien ne se passe
 $('vitre').onclick = () => { const a = dev(); toast(a && a.main ? t('vitre_autre', a.main.qui) : td('vitre_libre')); };
 
@@ -641,6 +788,34 @@ function adresseEcran() {
   const lecteur = OPTIONS.get('lecteur') || (window.VideoDecoder ? 'webcodecs' : 'mse');
   return base + '/#!action=stream&udid=' + encodeURIComponent(udid) + '&player=' + lecteur + '&ws=' + encodeURIComponent(ws);
 }
+
+// l'état d'un appareil en une ligne : « Allumé · toujours allumé », « Éteint », « Démarrage… »
+function texteEtat(id) {
+  const a = etat[id], ici = id === vue;
+  const vu = ici && occupe === 'allumer' ? 'demarrage' : a.etat;
+  const toujours = id === 'telephone' ? etat.reglages.tel_toujours : etat.reglages.toujours;
+  let st = (ici && occupe === 'eteindre') || a.occupe === 'eteindre' ? t('arret') : t(vu);
+  if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
+  return st.replace(/ · $/, '');
+}
+// qui a la main sur un appareil, vu de cette page
+function texteMain(id) {
+  const a = etat[id];
+  if (a.main && a.main.qui === qui) return a.demande ? t('demande_la', a.demande.qui) : t('tu_as');
+  if (a.main) return a.demande && a.demande.qui === qui ? t('envoyee', a.main.qui) : t('a_la_main', a.main.qui);
+  return t('libre');
+}
+// le geste de la main possible sur l'appareil regardé : prendre, demander, annuler sa demande, lâcher
+// (court : le bandeau du téléphone ; long : le panneau et la barre de l'ordinateur)
+function actionMain(a) {
+  if (a.main && a.main.qui === qui) return { icone: 'libre', court: t('lacher'), long: t('lacher_main'), fort: false, fn: confirmerLacher };
+  if (a.main && a.demande && a.demande.qui === qui)
+    return { icone: 'non', court: t('annuler'), long: t('annuler_demande'), fort: false, fn: async () => afficher(await api('main/annuler', {})) };
+  if (a.main) return { icone: 'main', court: t('demander'), long: t('demander_main'), fort: true, fn: confirmerDemande };
+  return { icone: 'main', court: t('prendre'), long: t('prendre'), fort: true, fn: confirmerPrendre };
+}
+// un bouton (ou une ligne) : une icône puis un texte
+function boutonAvec(el, icone, texte) { el.innerHTML = svg(icone) + '<span></span>'; el.lastChild.textContent = texte; }
 
 let versionPage = null, demandeVue = null;
 function afficher(e) {
@@ -658,30 +833,38 @@ function afficher(e) {
   ['eteint', 'demarrage', 'allume', 'absent'].forEach(c => document.body.classList.toggle(c, c === vu));
   const moi = !!(a.main && a.main.qui === qui);
   document.body.classList.toggle('spectateur', !moi);
-  const toujours = vue === 'telephone' ? r.tel_toujours : r.toujours;
-  let st = occupe === 'eteindre' || a.occupe === 'eteindre' ? t('arret') : t(vu);
-  if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
-  $('etat').textContent = st.replace(/ · $/, '');
+  $('etat').textContent = texteEtat(vue);
   // bandeau : qui a la main
   const nom = t(vue) + (e.nom ? ' · ' + e.nom : '');
-  const band = $('bandeau'), act = $('bandeau-action');
+  const band = $('bandeau'), act = $('bandeau-action'), am = actionMain(a);
   band.className = 'bandeau' + (moi ? ' moi' : (a.main ? ' autre' : ''));
   $('bandeau-titre').textContent = nom;
-  if (moi) {
-    $('bandeau-icone').innerHTML = ICONES.main;
-    $('bandeau-sous').textContent = a.demande ? t('demande_la', a.demande.qui) : t('tu_as');
-    act.innerHTML = svg('libre') + '<span></span>'; act.lastChild.textContent = t('lacher'); act.className = 'petit clair'; act.onclick = confirmerLacher;
-  } else if (a.main) {
-    $('bandeau-icone').innerHTML = ICONES.verrou;
-    const attend = a.demande && a.demande.qui === qui;
-    $('bandeau-sous').textContent = attend ? t('envoyee', a.main.qui) : t('a_la_main', a.main.qui);
-    if (attend) { act.innerHTML = svg('non') + '<span></span>'; act.lastChild.textContent = t('annuler'); act.className = 'petit clair'; act.onclick = async () => afficher(await api('main/annuler', {})); }
-    else { act.innerHTML = svg('main') + '<span></span>'; act.lastChild.textContent = t('demander'); act.className = 'petit'; act.onclick = confirmerDemande; }
-  } else {
-    $('bandeau-icone').innerHTML = ICONES.libre;
-    $('bandeau-sous').textContent = t('libre');
-    act.innerHTML = svg('main') + '<span></span>'; act.lastChild.textContent = t('prendre'); act.className = 'petit'; act.onclick = confirmerPrendre;
+  $('bandeau-icone').innerHTML = ICONES[moi ? 'main' : a.main ? 'verrou' : 'libre'];
+  $('bandeau-sous').textContent = texteMain(vue);
+  boutonAvec(act, am.icone, am.court); act.className = 'petit' + (am.fort ? '' : ' clair'); act.onclick = am.fn;
+  // ordinateur : le panneau de gauche (les deux appareils en cartes, les actions de celui qu'on regarde)
+  $('p-nom').textContent = e.nom || '';
+  for (const id of ['navigateur', 'telephone']) {
+    const c = $('carte-' + id), x = e[id], possible = id === 'navigateur' || telOk();
+    c.classList.toggle('choisi', id === vue);
+    c.classList.toggle('indispo', !possible);
+    c.dataset.etat = possible ? (id === vue && occupe === 'allumer' ? 'demarrage' : x.etat) : 'absent';
+    c.querySelector('.l-etat span').textContent = possible ? texteEtat(id) : t('tel_impossible');
+    const lm = c.querySelector('.l-main');
+    lm.hidden = !possible || x.etat === 'absent' || x.etat === 'eteint';   // éteint : personne n'a la main à prendre
+    if (!lm.hidden) {
+      const lui = !!(x.main && x.main.qui === qui);
+      lm.className = 'l-main' + (lui ? ' moi' : x.main ? ' autre' : '');
+      boutonAvec(lm, lui ? 'main' : x.main ? 'verrou' : 'libre', texteMain(id));
+    }
   }
+  const pm = $('p-main');
+  boutonAvec(pm, am.icone, am.long); pm.className = 'ligne-reglage' + (moi ? ' vert' : am.fort ? ' fort' : ''); pm.onclick = am.fn;
+  pm.hidden = vu === 'absent' || vu === 'eteint';
+  const pa = $('p-marche');
+  pa.hidden = vu === 'absent';
+  boutonAvec(pa, 'marche', vu === 'eteint' ? td('b_allumer') : occupe === 'eteindre' || a.occupe === 'eteindre' ? t('arret') : td('b_eteindre'));
+  pa.className = 'ligne-reglage' + (vu === 'eteint' ? ' vert' : '');
   // quelqu'un me demande la main
   if (moi && a.demande && demandeVue !== a.demande.depuis && !$('f-question').classList.contains('ouverte')) {
     demandeVue = a.demande.depuis; repondreDemande(a);
@@ -701,10 +884,11 @@ function afficher(e) {
   remplirDuree($('d-main-page'), r.main_page_min, { min: 1, max: 1440 }, m => ({ main_page_min: m }));
   remplirDuree($('d-main-ia'), r.main_ia_min, { min: 5, max: 10080 }, m => ({ main_ia_min: m }));
   remplirChoix($('choix-langue'), Object.keys(LANGUES), langue, l => LANGUES[l], null, l => { langue = l; localStorage.setItem('langue', l); traduire(); });
-  // la main : bouton de la barre du bas (comme celui du bandeau)
+  // la main : bouton de la barre du bas (comme celui du bandeau ; son texte ne se voit que sur ordinateur)
   const bm = $('bouton-main');
-  bm.innerHTML = svg(moi ? 'libre' : 'main'); bm.classList.toggle('moi', moi);
-  bm.title = bm.ariaLabel = moi ? t('lacher_main') : a.main ? t('demander_main') : t('prendre');
+  bm.innerHTML = svg(moi ? 'libre' : 'main') + '<span class="etiquette"></span>'; bm.lastChild.textContent = am.long;
+  bm.classList.toggle('moi', moi);
+  bm.title = bm.ariaLabel = am.long;
   // écran
   const ecran = $('ecran');
   if (vu === 'allume') {
@@ -851,14 +1035,25 @@ function expliquerTelephone(raison) {
 }
 $('vue-navigateur').onclick = () => choisirVue('navigateur');
 $('vue-telephone').onclick = () => telOk() ? choisirVue('telephone') : etat && expliquerTelephone(etat.telephone.raison || 'inconnu');
+// ordinateur : les cartes des appareils font le même choix, et le panneau a les mêmes actions que le téléphone
+$('carte-navigateur').onclick = $('vue-navigateur').onclick;
+$('carte-telephone').onclick = $('vue-telephone').onclick;
+$('p-marche').onclick = marcheArret;
+$('p-options').onclick = ouvrirInfo;
 
 // ----- réglages et historique -----
-$('bouton-reglages').onclick = () => { $('champ-nom').value = qui; ouvrir('f-reglages'); };
+$('bouton-reglages').onclick = $('p-reglages').onclick = () => { $('champ-nom').value = qui; ouvrir('f-reglages'); };
+document.querySelectorAll('.feuille .fermer').forEach(b => b.onclick = fermerFeuille);
+document.addEventListener('keydown', ev => {   // Échap ferme la fenêtre ouverte (le plein écran, lui, se quitte seul)
+  if (ev.key === 'Escape' && FEUILLES.some(id => $(id).classList.contains('ouverte'))) { ev.preventDefault(); fermerFeuille(); }
+});
 $('bouton-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { toujours: !etat.reglages.toujours, appareil: 'navigateur' })); };
 $('bouton-tel-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { tel_toujours: !etat.reglages.tel_toujours, appareil: 'telephone' })); };
 $('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { partir(); qui = v; localStorage.setItem('qui', qui); toast(t('vu_comme', qui)); envoyerVivant(); } };
 $('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexion', { method: 'POST', credentials: 'same-origin' }); fermerFeuille(); deconnecte(); };
-$('r-historique').onclick = () => apres(async () => {
+$('r-historique').onclick = () => apres(ouvrirHistorique);
+$('p-historique').onclick = ouvrirHistorique;
+async function ouvrirHistorique() {
   ouvrir('f-historique');
   const boite = $('histo'); boite.innerHTML = '<div class="vide">…</div>';
   const d = await api('historique?jours=14');
@@ -880,17 +1075,18 @@ $('r-historique').onclick = () => apres(async () => {
     const s = document.createElement('small'); s.textContent = t(l.appareil === 'telephone' ? 'telephone' : 'navigateur') + (l.detail && typeof h !== 'function' ? ' · ' + l.detail : ''); x.appendChild(s);
     boite.appendChild(ev);
   });
-});
+}
 
 // ----- zoom de tout l'écran du navigateur (pas de la page affichée) : − / + ; zoomé, la barre de défilement sous
 // l'écran montre la partie vue, on fait glisser son pouce (ou on touche la barre) pour voir plus à gauche ou à droite -----
 let zoom = 1, decalage = 0;
-function hauteurDispo() { return $('zone').clientHeight - (document.body.classList.contains('plein') ? 150 : 0); }
+// (plein écran du téléphone : 150 px pour la barre posée sur l'écran ; sur ordinateur, la barre est sous l'écran)
+function hauteurDispo() { return $('zone').clientHeight - (document.body.classList.contains('plein') && !PC.matches ? 150 : 0); }
 function zoomMax() { return Math.max(1, Math.min(4, hauteurDispo() * RAPPORT / (tailleActuelle || 1))); }
 function appliquerZoom() {
   const ecran = $('ecran');
   const remettre = () => { ecran.classList.remove('zoome'); ecran.style.left = ecran.style.top = ecran.style.width = ecran.style.height = ''; };
-  if (!tailleActuelle) { remettre(); return; }
+  if (!tailleActuelle) { remettre(); accrocherBarre(); return; }
   const zMax = zoomMax();
   document.body.classList.toggle('sans-zoom', zMax < 1.1);
   zoom = zMax < 1.1 ? 1 : Math.min(Math.max(1, zoom), zMax);
@@ -900,7 +1096,7 @@ function appliquerZoom() {
   const W = $('zone').clientWidth, largeur = tailleActuelle * zoom, hauteur = largeur / RAPPORT;
   const deborde = largeur > W + 1, zoome = zoom > 1.001;
   document.body.classList.toggle('zoome', zoome && deborde);
-  if (!zoome) { remettre(); return; }
+  if (!zoome) { remettre(); accrocherBarre(); return; }
   decalage = deborde ? Math.min(1, Math.max(0, decalage)) : 0.5;
   ecran.classList.add('zoome');
   ecran.style.width = largeur + 'px'; ecran.style.height = hauteur + 'px';
@@ -908,6 +1104,7 @@ function appliquerZoom() {
   ecran.style.top = Math.max(0, (hauteurDispo() - hauteur) / 2) + 'px';
   const pouce = $('defilement').firstElementChild;   // le pouce = la partie vue
   pouce.style.width = (100 * W / largeur) + '%'; pouce.style.left = (decalage * (100 - 100 * W / largeur)) + '%';
+  accrocherBarre();
 }
 function changerZoom(sens) {
   const zMax = zoomMax();
@@ -1000,7 +1197,8 @@ async function quitterPlein() {
 const ICONE_PLEIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ICONE_SORTIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 function iconePlein() { const p = document.body.classList.contains('plein'), b = $('bouton-plein');
-  b.innerHTML = p ? ICONE_SORTIR : ICONE_PLEIN; b.title = b.ariaLabel = p ? t('sortir_plein') : t('plein'); }
+  b.innerHTML = (p ? ICONE_SORTIR : ICONE_PLEIN) + '<span class="etiquette"></span>';   // le texte : sur ordinateur seulement
+  b.title = b.ariaLabel = b.lastChild.textContent = p ? t('sortir_plein') : t('plein'); }
 $('bouton-plein').onclick = () => document.body.classList.contains('plein')
   ? ((history.state && history.state.plein) ? history.back() : quitterPlein()) : entrerPlein();
 new MutationObserver(iconePlein).observe(document.body, { attributes: true, attributeFilter: ['class'] });

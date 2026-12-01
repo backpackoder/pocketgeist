@@ -1,6 +1,6 @@
 #!/bin/sh
-# Assemble le kit cloud (le contenu de pocketgeist-cloud.zip) dans un dossier : compose, scripts, notice, et les
-# programmes Pocketgeist Distant et Mon cloud (sources Python), et l'écran du téléphone (ws-scrcpy, construit sur
+# Assemble Pocketgeist pour Linux (le contenu de pocketgeist-linux.zip) dans un dossier : compose, scripts, notice, et
+# les programmes Pocketgeist Distant et Mon cloud (sources Python), et l'écran du téléphone (ws-scrcpy, construit sur
 # place). Utilisé par site/publier.sh, et pour essayer le kit.
 #   sh cloud/assembler-kit.sh <dossier>
 set -e
