@@ -159,6 +159,52 @@ input.code{font:700 26px Consolas,"Cascadia Mono",monospace;letter-spacing:6px;t
 .lien-b:hover{background:color-mix(in srgb,var(--violet) 8%,transparent)}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--carte2);border:1px solid var(--bord);color:var(--texte);
 padding:10px 16px;border-radius:14px;font-size:14px;z-index:30;max-width:90%;box-shadow:0 8px 24px #0006;animation:monte .2s ease both}
+/* « Parler à Claude » (01/12/2026) : blocs qui glissent, fils repliables, état du message */
+#talk{display:flex;flex-direction:column;gap:12px}
+#talk .entete{margin-bottom:2px}#talk .carte{margin:0}
+#talk h1{font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.rond{padding:0;font:inherit;flex:none}
+.t-etat{display:flex;align-items:flex-start;gap:8px;color:var(--doux);font-size:13.5px;margin-top:3px;line-height:1.4}
+.t-etat i{width:8px;height:8px;border-radius:50%;background:var(--doux);flex:none;margin-top:6px;transition:background .2s}
+.t-etat i.ia{background:var(--accent);animation:clign 1.6s ease-in-out infinite}.t-etat i.att{background:var(--alerte);animation:clign 1.2s ease-in-out infinite}
+.fondu-t{opacity:0;transition:opacity .14s ease}.t-etat span,.t-statut .t,#t-envoyer-lib{transition:opacity .14s ease}
+.bloc{display:grid;grid-template-rows:1fr;opacity:1;transform:none;transition:grid-template-rows .24s cubic-bezier(.2,.8,.2,1),opacity .2s ease,transform .24s cubic-bezier(.2,.8,.2,1),margin-top .24s ease}
+.bloc>.dedans{min-height:0;overflow:hidden;padding:2px}.bloc>.dedans>*{margin:0}
+.bloc.cache{grid-template-rows:0fr;opacity:0;transform:translateY(-6px);margin-top:-12px;pointer-events:none}
+.t-attente{border:1px solid color-mix(in srgb,var(--alerte) 55%,var(--bord));background:color-mix(in srgb,var(--alerte) 6%,var(--carte))}
+.t-attente .etiquette{color:var(--alerte)}.t-attente .qtexte{font-size:17px;margin:2px 0 10px}.t-attente .boutons{margin-top:12px}
+.arrive{animation:monte .24s cubic-bezier(.2,.8,.2,1) both}
+.t-saisie-zone{display:flex;flex-direction:column;gap:10px}
+.t-saisie{padding:12px}.t-saisie textarea{min-height:84px;border-radius:12px;user-select:text;resize:none;display:block}
+.t-envoi{display:flex;align-items:center;gap:12px;margin-top:10px}.t-envoi .doux{flex:1;min-width:0}
+#t-envoyer{display:inline-flex;align-items:center;gap:8px;min-width:132px;justify-content:center}
+#t-envoyer .ic{display:inline-block;transition:transform .25s ease}#t-envoyer:hover .ic{transform:translateX(2px)}
+#t-envoyer.envoi .ic{animation:file .5s ease-in-out infinite alternate}@keyframes file{to{transform:translateX(5px)}}
+.t-secondaires{display:flex;gap:10px}.t-secondaires:empty{display:none}
+.t-secondaires .b{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px}
+.secoue{animation:secoue .32s ease}@keyframes secoue{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.t-repli{padding:0;overflow:hidden}
+.t-tete{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;font-weight:600;border-radius:var(--rayon);transition:background .15s}
+.t-tete:hover{background:color-mix(in srgb,var(--texte) 4%,transparent)}.t-tete:focus-visible{outline:2px solid var(--violet);outline-offset:-2px}
+.t-tete .t-titre{flex:1}.t-tete .t-ic{font-size:16px;width:22px;text-align:center}
+.t-nb{font:600 12px "Segoe UI",sans-serif;color:var(--accent);background:color-mix(in srgb,var(--violet) 14%,transparent);border-radius:20px;padding:2px 9px;min-width:24px;text-align:center}
+.t-chev{display:grid;place-items:center;color:var(--doux)}.t-chev svg{width:18px;height:18px;transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+.t-repli.ouvert .t-chev svg{transform:rotate(180deg)}
+.repliable{display:grid;grid-template-rows:0fr;transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1)}
+.t-repli.ouvert .repliable{grid-template-rows:1fr}.repliable>.dedans{min-height:0;overflow:hidden}
+.t-repli .fil-bulles{padding:2px 16px 16px;max-height:340px;overflow-y:auto}
+.t-ech{display:flex;flex-direction:column;gap:4px}
+.t-ech .bul{max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.t-ech .bul.ia{border-bottom-left-radius:6px}.t-ech .bul.moi{border-bottom-right-radius:6px}
+.t-qui{font-size:12px;color:var(--doux);margin:4px 0 0 4px}
+.t-statut{align-self:flex-end;display:flex;gap:5px;font-size:12px;color:var(--doux);margin:0 4px 6px 0}
+.t-statut.ok .i{color:var(--ok)}.t-statut.att .i{color:var(--alerte)}
+.t-acts{list-style:none;margin:0;padding:0 10px 12px;max-height:300px;overflow-y:auto}
+.t-act{display:flex;align-items:flex-start;gap:10px;padding:8px 6px;border-top:1px solid var(--bord);font-size:13.5px;color:var(--doux)}
+.t-act:first-child{border-top:0}.t-act .t-ic{width:22px;text-align:center;flex:none}.t-act .t-txt{flex:1;overflow-wrap:anywhere}
+.t-act .t-num{font:600 11.5px "Segoe UI",sans-serif;color:var(--doux);opacity:.75;flex:none;margin-top:2px}
+.t-act.derniere{color:var(--texte)}.t-act.derniere .t-num{color:var(--accent);opacity:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -295,7 +341,7 @@ reglages(){const r=R(),a=A(),n=(r.applis_liste||[]).length;
  `<div class="section">${T('Pendant le pilotage','While an AI is in control','Mientras una IA controla')}</div><div class="carte">
  <div class="titre-r">${T('Quand je touche la souris ou le clavier','When I touch the mouse or keyboard','Cuando toco el ratón o el teclado')}</div>${choix('quand_je_touche',[['pause',T('Je reprends la main (conseillé)','I take over (recommended)','Retomo el control (recomendado)'),T('Un clic ou une touche met l\'IA en pause : ce premier clic ne touche à rien, et ▶ dans la bulle la relance. Bouger la souris ne fait rien : l\'IA attend juste qu\'elle soit immobile pour agir.','A click or a key pauses the AI: that first click does nothing else, and ▶ in the bubble resumes it. Moving the mouse does nothing: the AI just waits until it is still to act.','Un clic o una tecla pausa la IA: ese primer clic no toca nada, y ▶ en la burbuja la reanuda. Mover el ratón no hace nada: la IA solo espera a que esté quieto para actuar.')],['a_deux',T('À deux','Together','A dos'),T('Souris et clavier libres, l\'IA continue. Il n\'y a qu\'une souris : vos gestes peuvent se croiser.','Mouse and keyboard free, the AI carries on. There is only one mouse: your moves may cross.','Ratón y teclado libres, la IA sigue. Solo hay un ratón: vuestros gestos pueden cruzarse.')]])}
  <div class="titre-r">${T('Avant que l\'IA commence','Before the AI starts','Antes de que la IA empiece')}</div>${choix('accord',[['demander',T('Me demander (conseillé)','Ask me (recommended)','Preguntarme (recomendado)'),T('La bulle demande ✓ Autoriser ou ✕ Refuser.','The bubble asks ✓ Allow or ✕ Decline.','La burbuja pregunta ✓ Permitir o ✕ Rechazar.')],['rebours',T('Compte à rebours de 3 s','3-second countdown','Cuenta atrás de 3 s'),T('Elle commence seule si tu ne refuses pas.','It starts by itself unless you decline.','Empieza sola si no rechazas.')],['rien',T('Tout de suite','Right away','Enseguida'),'']])}
- <div style="margin-top:10px">${inter('sons',T('Sons du pilotage','Control sounds','Sonidos del control'),T('Au début, à la fin, à une demande d\'accord, et quand c\'est à toi d\'agir.','Two notes at the start and end, one when consent is asked.','Dos notas al empezar y al terminar, una cuando se pide permiso.'))}</div></div>
+ <div style="margin-top:10px">${inter('sons',T('Sons du pilotage','Control sounds','Sonidos del control'),T('Au début, à la fin, à une demande d\'accord, et quand c\'est à toi d\'agir.','Two notes at the start and end, one when consent is asked.','Dos notas al empezar y al terminar, una cuando se pide permiso.'))}${inter('notif_demandes',T('Notifications des demandes de l\'IA','Notifications of the AI\'s requests','Notificaciones de las peticiones de la IA'),T('Une notification de Windows quand l\'IA attend ton accord, ton geste, ta réponse ou ton ▶ ; elle s\'efface dès que c\'est fait.','A Windows notification when the AI is waiting for your consent, gesture, answer or ▶; it goes away once done.','Una notificación de Windows cuando la IA espera tu permiso, tu gesto, tu respuesta o tu ▶; desaparece en cuanto está hecho.'))}</div></div>
  <div class="section">${T('Protections','Protections','Protecciones')}</div><div class="carte"><div class="doux petit">${T('Protégé par défaut : l\'IA te demande alors de faire le geste toi-même (« À toi »).','Protected by default: the AI then asks you to do the gesture yourself (“Your turn”).','Protegido por defecto: la IA te pide entonces que hagas el gesto tú («Te toca»).')}</div>
  ${inter('mdp_ia',T('L\'IA peut écrire dans les mots de passe','The AI may type passwords','La IA puede escribir contraseñas'),T('Désactivé : dans un champ mot de passe, l\'IA te demande de le taper toi-même.','Off: in a password field, the AI asks you to type it yourself.','Desactivado: en un campo de contraseña, la IA te pide que la escribas tú.'))}
  ${inter('reglages_ia',T('L\'IA peut agir dans les réglages de Windows','The AI may act in Windows settings','La IA puede actuar en los ajustes de Windows'),T('Paramètres, Panneau de configuration, Gestionnaire des tâches… (lire reste possible).','Settings, Control Panel, Task Manager… (reading stays possible).','Configuración, Panel de control… (leer sigue siendo posible).'))}
@@ -339,24 +385,7 @@ applis(){const r=R();return entete(T('Applis : ne pas déranger, interdites','Ap
  `<div class="carte"><div class="doux petit">${T('Comme les applis de Tailscale : toutes sauf celles que tu coches, ou seulement celles que tu coches. Dans une appli interdite, l\'IA ne lit ni n\'agit ; elle peut seulement en sortir. Ne pas déranger : dans ces applis (un jeu, par exemple), aucune demande de permission n\'apparaît, l\'IA attend que tu en sortes ; si tu as déjà accepté, la séance continue.','Like Tailscale\'s apps: all except the ones you tick, or only the ones you tick. In a forbidden app the AI neither reads nor acts; it can only leave. Do not disturb: in these apps (a game, for example) no permission request appears, the AI waits until you leave; if you already accepted, the session goes on.','Como las apps de Tailscale: todas menos las que marques, o solo las que marques. No molestar: en estas apps (un juego, por ejemplo) no aparece ninguna petición de permiso, la IA espera a que salgas; si ya aceptaste, la sesión continúa.')}</div>
  ${choix('applis_mode',[['sauf',T('Toutes sauf celles cochées','All except the ticked ones','Todas menos las marcadas'),''],['seulement',T('Seulement celles cochées','Only the ticked ones','Solo las marcadas'),'']])}</div>
  <div class="carte"><input type="text" id="cherche" placeholder="${T('Chercher ou ajouter (ex. keepass.exe)','Search or add (e.g. keepass.exe)','Buscar o añadir (p. ej. keepass.exe)')}" oninput="filtrer()" onkeydown="if(event.key==='Enter')ajouter()"><div id="liste" style="margin-top:10px"><div class="vide">…</div></div></div>`},
-question(){const q=E.question||{},qui=esc(E.seance.qui);
- /* les échanges avec l'IA (26/11/2026) : ce qui m'attend en haut, un seul champ pour répondre ou écrire, l'historique en bulles replié */
- const etat=q.attend?T(`${qui} attend ta réponse.`,`${qui} is waiting for your answer.`,`${qui} espera tu respuesta.`)
-  :!q.en_seance?T('Aucune IA ne travaille en ce moment.','No AI is working right now.','Ninguna IA está trabajando ahora.')
-  :q.en_pause?T(`${qui} est en pause pendant que tu écris.`,`${qui} is paused while you write.`,`${qui} está en pausa mientras escribes.`)
-  :T(`${qui} travaille. Ton message lui arrivera tout de suite.`,`${qui} is working. Your message will reach it right away.`,`${qui} está trabajando. Tu mensaje le llegará enseguida.`);
- const num=['①','②','③','④','⑤','⑥'];
- const ch=(q.choix||[]).map((c,i)=>`<button class="b second choix" onclick="choisir(${i})"><span class="num">${num[i]||'•'}</span>${esc(c)}</button>`).join('');
- const hist=(q.echanges||[]).slice().reverse().map(x=>(x[0]?`<div class="bul ia">❓ ${esc(x[0])}</div>`:'')+`<div class="bul moi">${esc(x[1])}</div>`).join('');
- const et=(E.seance.annonces||[]).slice(-15).reverse().map(a=>`<div class="doux petit">· ${esc(a)}</div>`).join('');
- const envoyer=q.attend?'repondreQ()':'ecrireIA()';
- return `<div class="entete"><div class="rond retour" onclick="aller('accueil')">←</div><div><h1>💬 ${T(`Échanges avec ${qui}`,`Talk with ${qui}`,`Conversación con ${qui}`)}</h1><div class="doux petit">${etat}</div></div></div>
- ${q.attend?`<div class="carte question-ia"><div class="etiquette">❓ ${T('Sa question','Its question','Su pregunta')}</div><div class="qtexte">${esc(q.texte)}</div>${ch?`<div class="choix-liste">${ch}</div>`:''}</div>`:''}
- ${q.en_seance?`<div class="carte"><div class="saisie"><textarea id="reponse" rows="3" placeholder="${q.attend?T('Ta réponse…','Your answer…','Tu respuesta…'):T(`Une question, une précision pour ${qui}…`,`A question or a detail for ${qui}…`,`Una pregunta o una precisión para ${qui}…`)}" onkeydown="if(event.key==='Enter'&&event.ctrlKey)${envoyer}"></textarea></div>
- <div class="boutons"><button class="b" onclick="${envoyer}">➤ ${T('Envoyer','Send','Enviar')}</button>${q.en_pause&&!q.attend?`<button class="b second" onclick="action('reprendre')">▶ ${T('Reprendre sans écrire','Resume without writing','Reanudar sin escribir')}</button>`:''}<button class="b second danger-texte" onclick="action('arreter')">■ ${T('Arrêter l\'IA','Stop the AI','Detener la IA')}</button></div>
- <div class="doux petit" style="margin-top:8px">🔒 ${T('Jamais de mot de passe ni de code ici.','Never a password or a code here.','Nunca una contraseña ni un código aquí.')}</div></div>`:''}
- ${hist?`<details class="carte repli" id="repli-q" ${OUVERTS.has('repli-q')?'open':''} ontoggle="garderOuvert(this)"><summary>🕘 ${T('Échanges précédents','Earlier messages','Mensajes anteriores')} (${(q.echanges||[]).length})</summary><div class="fil-bulles">${hist}</div></details>`:''}
- ${et?`<details class="carte repli" id="repli-et" ${OUVERTS.has('repli-et')?'open':''} ontoggle="garderOuvert(this)"><summary>📋 ${T(`Ce que ${qui} a fait`,`What ${qui} did`,`Lo que ${qui} hizo`)}</summary>${et}</details>`:''}`},
+question(){return pageTalk()},
 commande(){const c=E.commande||{};
  if(!c.texte)return entete(T('Commande','Command','Comando'),T('Aucune commande n\'attend ton accord.','No command is waiting for you.','Ningún comando espera tu permiso.'),'accueil');
  return entete(T('Commande à autoriser','Command to allow','Comando por autorizar'),T(`${esc(E.seance.qui)} veut lancer cette commande sur ce PC. Elle peut modifier ou effacer quelque chose : lis-la en entier.`,`${esc(E.seance.qui)} wants to run this command on this PC. It may change or delete something: read all of it.`,`${esc(E.seance.qui)} quiere ejecutar este comando en este PC. Puede modificar o borrar algo: léelo entero.`),'accueil')+
@@ -396,10 +425,107 @@ function filtrer(){const f=($('#cherche')?.value||'').trim().toLowerCase(),r=R()
 async function cocher(k,p,oui){const l=new Set(R()[k]||[]);oui?l.add(p):l.delete(p);await api('regler',{[k]:[...l]});E=await api('etat')}
 async function ajouter(){let f=($('#cherche').value||'').trim().toLowerCase();if(!f)return;if(!f.endsWith('.exe'))f+='.exe';if(!PROGS.includes(f))PROGS.push(f);PROGS.sort();$('#cherche').value='';filtrer()}
 const OUVERTS=new Set();function garderOuvert(d){d.open?OUVERTS.add(d.id):OUVERTS.delete(d.id)} /* une section ouverte le reste quand la page se redessine */
-function choisir(i){const c=((E.question||{}).choix||[])[i];if(c==null)return;const r=$('#reponse'),plus=(r&&r.value||'').trim();repondreQ(plus?c+' — '+plus:c)} /* un appui l'envoie tout de suite */
-async function ecrireIA(){const r=$('#reponse'),t=(r&&r.value||'').trim();if(!t){r&&r.focus();return}const x=await api('action',{quoi:'ecrire_ia',texte:t});if(x&&x.erreur){r.placeholder=x.erreur;return}r.value='';OUVERTS.add('repli-q');rafraichir(true)} /* le message apparaît dans les échanges, ouverts */
-async function repondreQ(choisi){const r=$('#reponse'),t=(choisi||(r&&r.value)||'').trim();if(!t){r&&(r.placeholder=T('Écris ta réponse ou choisis-en une.','Write your answer or pick one.','Escribe tu respuesta o elige una.'));r&&r.focus();return}
- await api('action',{quoi:'repondre_question',texte:t});r.value='';aller('accueil');setTimeout(()=>rafraichir(true),300)}
+/* ---- « Parler à Claude » (page « question », refaite le 01/12/2026) ----
+   Avant, toute la page était réécrite à chaque seconde : un clic tombait parfois entre deux dessins, les sections
+   repliées se refermaient, tout apparaissait d'un coup. Maintenant : la page est construite une fois (pageTalk), puis
+   chaque morceau est mis à jour à sa place (majTalk) ; ce qui apparaît ou disparaît glisse (blocs « .bloc »), les
+   nouveaux messages et actions arrivent un par un, et prefers-reduced-motion coupe les animations. Hiérarchie : le champ
+   et « Envoyer » d'abord ; « Reprendre » et « Arrêter l'IA » en dessous, de même taille ; puis les deux fils repliables
+   (messages en bulles, actions en liste avec icônes), chacun seulement s'il a quelque chose à montrer. */
+const REPLIS={msgs:true,acts:false}; /* ouvert ou fermé, gardé tant que la fenêtre est ouverte */
+const CHEV='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+const MOINS_DE_MOUVEMENT=matchMedia('(prefers-reduced-motion: reduce)');
+function cleTalk(){return L+'|'+((E&&E.seance&&E.seance.qui)||'')}
+function repli(id,icone,titre,corps){return `<section class="carte t-repli ${REPLIS[id]?'ouvert':''}" id="r-${id}"><button class="t-tete" onclick="basculerRepli('${id}')" aria-expanded="${!!REPLIS[id]}"><span class="t-ic">${icone}</span><span class="t-titre">${titre}</span><span class="t-nb" id="nb-${id}">0</span><span class="t-chev">${CHEV}</span></button><div class="repliable"><div class="dedans">${corps}</div></div></section>`}
+function basculerRepli(id){REPLIS[id]=!REPLIS[id];const r=$('#r-'+id);if(!r)return;r.classList.toggle('ouvert',REPLIS[id]);r.querySelector('.t-tete').setAttribute('aria-expanded',REPLIS[id])}
+function montrerBloc(id,oui){const b=$('#'+id);if(!b)return;if(b.classList.contains('cache')===!oui)return;b.classList.toggle('cache',!oui);b.inert=!oui}
+function pageTalk(){const qui=esc(E.seance.qui);
+ return `<div id="talk" data-cle="${esc(cleTalk())}">
+ <div class="entete"><button class="rond retour" onclick="aller('accueil')" title="${T('Retour','Back','Volver')}">←</button><div style="min-width:0"><h1>💬 ${T(`Parler à ${qui}`,`Talk with ${qui}`,`Hablar con ${qui}`)}</h1><div class="t-etat" id="t-etat"><i></i><span></span></div></div></div>
+ <div class="bloc cache" id="b-attente"><div class="dedans"><div class="carte t-attente" id="t-attente"></div></div></div>
+ <div class="bloc cache" id="b-vide"><div class="dedans"><div class="carte vide-etat"><div class="grand-icone" style="font-size:30px">💬</div><h2>${T('Aucune IA ne travaille','No AI is working','Ninguna IA está trabajando')}</h2><div class="doux">${T('Quand une IA pilote ce PC, tu peux lui écrire ici : elle reçoit ton message à sa prochaine action.','When an AI is controlling this PC, you can write to it here: it gets your message at its next action.','Cuando una IA controla este PC, puedes escribirle aquí: recibe tu mensaje en su próxima acción.')}</div></div></div></div>
+ <div class="bloc cache" id="b-saisie"><div class="dedans"><div class="t-saisie-zone">
+  <div class="carte t-saisie"><textarea id="reponse" rows="3" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();envoyerTalk()}"></textarea>
+  <div class="t-envoi"><span class="doux petit">🔒 ${T('Jamais de mot de passe ni de code ici','Never a password or a code here','Nunca una contraseña ni un código aquí')}</span><button class="b" id="t-envoyer" onclick="envoyerTalk()"><span class="ic">➤</span><span id="t-envoyer-lib">${T('Envoyer','Send','Enviar')}</span></button></div></div>
+  <div class="t-secondaires" id="t-secondaires"></div></div></div></div>
+ <div class="bloc cache" id="b-msgs"><div class="dedans">${repli('msgs','🗨️',T('Messages','Messages','Mensajes'),'<div class="fil-bulles" id="t-msgs"></div>')}</div></div>
+ <div class="bloc cache" id="b-acts"><div class="dedans">${repli('acts','📋',T(`Ce que ${qui} a fait`,`What ${qui} did`,`Lo que ${qui} hizo`),'<ol class="t-acts" id="t-acts"></ol>')}</div></div>
+ </div>`}
+/* un texte qui change passe par un court fondu (pas de saut) */
+function changerTexte(el,txt){if(!el||el.dataset.txt===txt)return;const premier=el.dataset.txt===undefined;el.dataset.txt=txt;
+ if(premier||MOINS_DE_MOUVEMENT.matches){el.textContent=txt;return}el.classList.add('fondu-t');setTimeout(()=>{el.textContent=el.dataset.txt;el.classList.remove('fondu-t')},140)}
+function iconeAction(a){const t=String(a).toLowerCase();
+ if(/^(commande|command|comando)/.test(t))return '⌨️';if(/^(à toi|your turn|te toca)/.test(t))return '✋';if(/^(demande|request|petición)/.test(t))return '🔔';
+ if(/(ouvr|open|abr|va sur|go to)/.test(t))return '↗️';if(/(cliqu|click|puls)/.test(t))return '🖱️';if(/(écri|ecri|tape|type|escrib)/.test(t))return '✏️';
+ if(/(lis|lit|lire|read|lee|regard|look|mir|cherch|search|busc)/.test(t))return '👁️';return '▸'}
+function statutMessage(x,q,qui){if(x[2]==='remis')return ['ok','✓',T(`Remis à ${qui}`,`Delivered to ${qui}`,`Entregado a ${qui}`)];
+ if(x[2]==='')return ['ok','✓',T('Réponse envoyée','Answer sent','Respuesta enviada')];
+ if(!q.en_seance)return ['att','⏳',T('Pas remis : la séance est finie','Not delivered: the session ended','No entregado: la sesión terminó')];
+ if(q.ia_attend)return ['att','⏳',T('Envoi…','Sending…','Enviando…')];
+ if(q.outil_en_cours)return ['att','⏳',T(`Sera remis à ${qui} à la fin de son action`,`Will reach ${qui} when its current action ends`,`Llegará a ${qui} al terminar su acción`)];
+ return ['att','⏳',T(`Sera remis à ${qui} à sa prochaine action`,`Will reach ${qui} at its next action`,`Llegará a ${qui} en su próxima acción`)]}
+function majMsgs(ech,q,qui){const c=$('#t-msgs');if(!c)return;if(c.children.length>ech.length)c.innerHTML='';
+ ech.forEach((x,i)=>{let r=c.children[i];
+  if(!r){r=document.createElement('div');r.className='t-ech arrive';
+   r.innerHTML=(x[0]?`<div class="t-qui">❓ ${T(`${esc(qui)} a demandé`,`${esc(qui)} asked`,`${esc(qui)} preguntó`)}</div><div class="bul ia">${esc(x[0])}</div>`:'')+`<div class="bul moi">${esc(x[1])}</div><div class="t-statut"><span class="i"></span><span class="t"></span></div>`;
+   c.append(r)}
+  const [cl,ic,txt]=statutMessage(x,q,qui),st=r.querySelector('.t-statut');if(st.dataset.cle!==cl+txt){st.dataset.cle=cl+txt;st.className='t-statut '+cl;st.querySelector('.i').textContent=ic;changerTexte(st.querySelector('.t'),txt)}});
+ const nb=$('#nb-msgs');if(nb)nb.textContent=ech.length}
+function majActs(s){const c=$('#t-acts');if(!c)return;const ann=s.annonces||[],premier=s.premier||1;
+ const voulus=new Set(ann.map((a,i)=>String(premier+i)));[...c.children].forEach(li=>{if(!voulus.has(li.dataset.n))li.remove()});
+ const la=new Set([...c.children].map(li=>li.dataset.n));
+ ann.forEach((a,i)=>{const n=String(premier+i);if(la.has(n))return;const li=document.createElement('li');li.className='t-act arrive';li.dataset.n=n;
+  li.innerHTML=`<span class="t-ic">${iconeAction(a)}</span><span class="t-txt">${esc(a)}</span><span class="t-num">${n}</span>`;c.prepend(li)}); /* la plus récente en haut */
+ [...c.children].forEach((li,i)=>li.classList.toggle('derniere',i===0&&!!s.active));
+ const nb=$('#nb-acts');if(nb)nb.textContent=ann.length?premier+ann.length-1:0}
+function majTalk(){if(!$('#talk')||!E)return;const q=E.question||{},s=E.seance||{},qui=s.qui||'',Q=esc(qui),cmd=E.commande||{};
+ /* l'état, en une ligne, avec quand le message arrivera */
+ const quand=q.ia_attend?T('Ton message lui arrive tout de suite.','Your message reaches it right away.','Tu mensaje le llega enseguida.')
+  :q.outil_en_cours?T('Ton message lui arrivera à la fin de son action en cours.','Your message will reach it when its current action ends.','Tu mensaje le llegará al terminar su acción actual.')
+  :T('Ton message lui arrivera à sa prochaine action.','Your message will reach it at its next action.','Tu mensaje le llegará en su próxima acción.');
+ let pt='',txt;
+ if(!q.en_seance)txt=T('Aucune IA ne travaille en ce moment.','No AI is working right now.','Ninguna IA está trabajando ahora.');
+ else if(q.attend){pt='att';txt=T(`${qui} attend ta réponse.`,`${qui} is waiting for your answer.`,`${qui} espera tu respuesta.`)}
+ else if(q.pause==='a_toi'){pt='att';txt=(cmd.attend?T(`${qui} attend ton ▶ pour une commande.`,`${qui} is waiting for your ▶ on a command.`,`${qui} espera tu ▶ para un comando.`):T(`${qui} attend ton geste.`,`${qui} is waiting for your gesture.`,`${qui} espera tu gesto.`))+' '+quand}
+ else if(s.demande){pt='att';txt=T(`${qui} attend ton accord dans la bulle.`,`${qui} is waiting for your consent in the bubble.`,`${qui} espera tu permiso en la burbuja.`)+' '+quand}
+ else if(q.en_pause){pt='att';txt=(q.pause==='manuelle'?T(`${qui} est en pause pendant que tu écris.`,`${qui} is paused while you write.`,`${qui} está en pausa mientras escribes.`):T(`${qui} est en pause.`,`${qui} is paused.`,`${qui} está en pausa.`))+' '+quand}
+ else{pt='ia';txt=(q.ia_attend?T(`${qui} attend.`,`${qui} is waiting.`,`${qui} espera.`):q.outil_en_cours?T(`${qui} agit.`,`${qui} is acting.`,`${qui} está actuando.`):T(`${qui} réfléchit.`,`${qui} is thinking.`,`${qui} está pensando.`))+' '+quand}
+ const et=$('#t-etat');if(et){et.querySelector('i').className=pt;changerTexte(et.querySelector('span'),txt)}
+ /* ce qui t'attend : sa question, son « À toi », une commande */
+ let cle='',html='';
+ if(q.attend){cle='q'+q.num;const num=['①','②','③','④','⑤','⑥'];
+  html=`<div class="etiquette">❓ ${T('Sa question','Its question','Su pregunta')}</div><div class="qtexte">${esc(q.texte)}</div>${(q.choix||[]).length?`<div class="choix-liste">${q.choix.map((c,i)=>`<button class="b second choix" onclick="choisir(${i})"><span class="num">${num[i]||'•'}</span>${esc(c)}</button>`).join('')}</div>`:''}<div class="doux petit">${T('Choisis une réponse, ou écris la tienne ci-dessous.','Pick an answer, or write your own below.','Elige una respuesta o escribe la tuya abajo.')}</div>`}
+ else if(q.pause==='a_toi'&&cmd.attend){cle='c'+cmd.id;
+  html=`<div class="etiquette">⌨️ ${T('Commande à autoriser','Command to allow','Comando por autorizar')}</div><div class="doux">${T(`${Q} veut lancer une commande sur ce PC. Lis-la avant de l'autoriser.`,`${Q} wants to run a command on this PC. Read it before allowing it.`,`${Q} quiere ejecutar un comando en este PC. Léelo antes de autorizarlo.`)}</div><div class="boutons"><button class="b" onclick="aller('commande')">👁️ ${T('Voir la commande','See the command','Ver el comando')}</button></div>`}
+ else if(q.pause==='a_toi'){cle='a'+q.a_toi;
+  html=`<div class="etiquette">✋ ${T('À toi','Your turn','Te toca')}</div><div class="qtexte">${esc(q.a_toi)}</div><div class="doux petit">${T('Fais-le, puis appuie sur ▶. Si quelque chose bloque, écris-le ci-dessous : il le reçoit tout de suite.','Do it, then press ▶. If something blocks you, write it below: it gets it right away.','Hazlo y pulsa ▶. Si algo te bloquea, escríbelo abajo: lo recibe enseguida.')}</div><div class="boutons"><button class="b" onclick="action('pause')">▶ ${T('C\'est fait','Done','Hecho')}</button></div>`}
+ const at=$('#t-attente');if(at&&at.dataset.cle!==cle){if(cle){at.innerHTML=html;at.classList.remove('arrive');void at.offsetWidth;at.classList.add('arrive')}at.dataset.cle=cle}
+ montrerBloc('b-attente',!!cle);
+ const ech=q.echanges||[];
+ montrerBloc('b-vide',!q.en_seance&&!ech.length);
+ montrerBloc('b-saisie',!!q.en_seance);
+ const r=$('#reponse');if(r){const ph=q.attend?T('Ta réponse…','Your answer…','Tu respuesta…'):T(`Une question, une précision pour ${qui}… (Ctrl+Entrée pour envoyer)`,`A question or a detail for ${qui}… (Ctrl+Enter to send)`,`Una pregunta o una precisión para ${qui}… (Ctrl+Intro para enviar)`);if(r.placeholder!==ph)r.placeholder=ph}
+ changerTexte($('#t-envoyer-lib'),q.attend?T('Répondre','Answer','Responder'):T('Envoyer','Send','Enviar'));
+ /* les deux actions secondaires, de même taille, toujours dans le même ordre */
+ const sec=[];if(q.en_seance&&q.en_pause&&!q.attend&&q.pause!=='a_toi')sec.push(`<button class="b second" onclick="action('reprendre')">▶ ${q.pause==='manuelle'?T('Reprendre sans écrire','Resume without writing','Reanudar sin escribir'):T('Reprendre','Resume','Reanudar')}</button>`);
+ if(q.en_seance)sec.push(`<button class="b second danger-texte" onclick="action('arreter')">■ ${T('Arrêter l\'IA','Stop the AI','Detener la IA')}</button>`);
+ const sc=$('#t-secondaires'),cs=sec.join('');if(sc&&sc.dataset.cle!==cs){sc.dataset.cle=cs;sc.innerHTML=cs}
+ majMsgs(ech,q,qui);montrerBloc('b-msgs',ech.length>0);
+ majActs(s);montrerBloc('b-acts',(s.annonces||[]).length>0)}
+let envoiEnCours=false;
+async function envoyerTalk(choisi){const q=E.question||{},r=$('#reponse'),t=(choisi||(r&&r.value)||'').trim(),qui=E.seance.qui;
+ if(!t){if(r){r.focus();r.classList.remove('secoue');void r.offsetWidth;r.classList.add('secoue')}return}
+ if(envoiEnCours)return;envoiEnCours=true;const b=$('#t-envoyer');if(b){b.disabled=true;b.classList.add('envoi')}
+ let x;try{x=await api('action',q.attend?{quoi:'repondre_question',texte:t}:{quoi:'ecrire_ia',texte:t})}catch(e){x={erreur:T('Pocketgeist ne répond pas.','Pocketgeist is not answering.','Pocketgeist no responde.')}}
+ envoiEnCours=false;if(b){b.disabled=false;b.classList.remove('envoi')}
+ if(x&&x.erreur){toast('⚠ '+(x.erreur==='plus de question'?T('La question n\'attend plus de réponse.','The question no longer needs an answer.','La pregunta ya no espera respuesta.'):x.erreur));return}
+ if(r)r.value='';
+ REPLIS.msgs=true;const rm=$('#r-msgs');if(rm){rm.classList.add('ouvert');rm.querySelector('.t-tete').setAttribute('aria-expanded',true)}
+ toast('✓ '+(q.attend?T(`Réponse envoyée à ${qui}`,`Answer sent to ${qui}`,`Respuesta enviada a ${qui}`):T(`Envoyé à ${qui}`,`Sent to ${qui}`,`Enviado a ${qui}`)),2200);
+ await rafraichir(false);
+ const der=$('#t-msgs')&&$('#t-msgs').lastElementChild;if(der)der.scrollIntoView({block:'nearest',behavior:MOINS_DE_MOUVEMENT.matches?'auto':'smooth'})}
+function choisir(i){const c=((E.question||{}).choix||[])[i];if(c==null)return;const r=$('#reponse'),plus=(r&&r.value||'').trim();envoyerTalk(plus?c+' — '+plus:c)} /* un appui l'envoie tout de suite */
+const ecrireIA=()=>envoyerTalk(),repondreQ=c=>envoyerTalk(c); /* anciens noms */
 async function envoyer(){const t=$('#ordre').value.trim();if(!t)return;$('#ordre').value='';await asst({quoi:'envoyer',texte:t})}
 function confirmer(q,f){const d=document.createElement('div');d.className='fond-modal';d.innerHTML=`<div class="modal"><h3>${q}</h3><div class="boutons" style="justify-content:flex-end"><button class="b second" id="non">${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="oui">${T('Effacer','Delete','Borrar')}</button></div></div>`;document.body.append(d);d.querySelector('#non').onclick=()=>d.remove();d.querySelector('#oui').onclick=()=>{d.remove();f()}}
 function proposerTuto(){const d=document.createElement('div');d.className='fond-modal';d.innerHTML=`<div class="modal"><h3>${T('Découvrir Pocketgeist ?','Discover Pocketgeist?','¿Descubrir Pocketgeist?')}</h3><div class="doux">${T('Veux-tu découvrir Pocketgeist en deux minutes ? Il te guide lui-même, étape par étape, par le texte sous la bulle. Tu pourras le refaire depuis l\'accueil.','Would you like to discover Pocketgeist in two minutes? It guides you step by step with the text under the bubble. You can replay it from the home page.','¿Quieres descubrir Pocketgeist en dos minutos? Te guía paso a paso con el texto bajo la burbuja.')}</div><div class="boutons" style="justify-content:flex-end"><button class="b second" id="non">${T('Plus tard','Later','Más tarde')}</button><button class="b" id="oui">${T('Lancer le tutoriel','Start the tutorial','Iniciar el tutorial')}</button></div></div>`;document.body.append(d);d.querySelector('#non').onclick=()=>d.remove();d.querySelector('#oui').onclick=()=>{d.remove();action('tutoriel')}}
@@ -469,7 +595,10 @@ function signalerVerrou(){bandeau(travaille()?T('🔒 Cadenas fermé : l\'IA tra
 function basculerVerrou(){verrouV=!verrouV;const libre=majVerrou();if(libre)$('#vue')&&$('#vue').focus();
  bandeau(libre?T('🔓 Cadenas ouvert : tes clics et ton clavier passent','🔓 Unlocked: your clicks go through','🔓 Candado abierto: tus clics pasan'):T('🔒 Cadenas fermé : tes clics et ton clavier ne passent plus','🔒 Locked: your clicks no longer go through','🔒 Candado cerrado: tus clics ya no pasan'),false,2000);
  const n=$('#sous-ecran');if(n){const t=document.createElement('div');t.innerHTML=PAGES.ecran();const x=t.querySelector('#sous-ecran');if(x)n.textContent=x.textContent}}
-function dessiner(force){dessinerOnglets();const html=(PAGES[page]||PAGES.accueil)();if(!force&&html===derniere)return;
+function dessiner(force){dessinerOnglets();
+ /* « Parler à Claude » : construite une fois, puis mise à jour par morceaux (les clics, la saisie et les sections ouvertes tiennent) */
+ if(page==='question'&&$('#talk')&&$('#talk').dataset.cle===cleTalk()){majTalk();return}
+ const html=(PAGES[page]||PAGES.accueil)();if(!force&&html===derniere)return;
  if(page==='ecran'&&$('#vue')&&E.ecran&&E.ecran.adresse){const f=$('#vue'),v=E.ecran;derniere=html; // même vue : on change seulement le mode
   if(f.dataset.src!==v.adresse){f.dataset.src=v.adresse;f.src=v.adresse}const libre=majVerrou(); // cadenas fermé : ni clics ni clavier
   const t=document.createElement('div');t.innerHTML=html;const n=t.querySelector('#sous-ecran');if(n)$('#sous-ecran').textContent=n.textContent;$('#halo')&&($('#halo').className='halo '+(!v.occupe?'':E.seance.pause?'moi':'ia'));$('#fini-ecran').style.display=E.seance.distant&&E.seance.pause==='a_toi'?'':'none';
@@ -479,7 +608,7 @@ function dessiner(force){dessinerOnglets();const html=(PAGES[page]||PAGES.accuei
  const ordre=$('#ordre')?.value,cherche=$('#cherche')?.value,rep=$('#reponse')?.value,actif=document.activeElement?.id;
  derniere=html;$('#m').innerHTML=html;
  if(ordre&&$('#ordre'))$('#ordre').value=ordre;if(rep&&$('#reponse'))$('#reponse').value=rep;if(cherche&&$('#cherche'))$('#cherche').value=cherche;if(actif&&$('#'+actif))$('#'+actif).focus();
- if(page==='ecran')majVerrou();if(page==='applis')filtrer();if(page==='assistant'&&bas)$('#m').scrollTop=$('#m').scrollHeight}
+ if(page==='ecran')majVerrou();if(page==='applis')filtrer();if(page==='question'){majTalk();setTimeout(()=>{const r=$('#reponse');if(r&&!r.closest('.cache')&&!(E.question||{}).attend)r.focus()},280)}if(page==='assistant'&&bas)$('#m').scrollTop=$('#m').scrollHeight}
 let perdu=0;
 function connexion(ok){const b=$('#perdu');if(ok){const revenue=perdu>=3||!!b;perdu=0;b&&b.remove();if(revenue)setTimeout(()=>dessiner(true),0);return} /* Pocketgeist relancé : la page se redessine d'elle-même */
  if(++perdu<3||b)return;const d=document.createElement('div');d.id='perdu';d.className='perdu';

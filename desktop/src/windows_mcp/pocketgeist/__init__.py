@@ -74,6 +74,7 @@ DEFAUTS = {
     "quand_je_touche": "pause",   # "pause", "a_deux", "rien"
     "accord": "demander",         # "demander", "rebours", "rien"
     "sons": True,
+    "notif_demandes": True,       # une notification de Windows quand l'IA a besoin de moi (accord, À toi, question, ▶)
     "maj_auto": True,             # mises à jour installées seules, hors séance (site de Pocketgeist)
     "duree_seance_minutes": 10,
     "mdp_ia": False,              # l'IA peut écrire dans un champ mot de passe
@@ -277,7 +278,10 @@ class Seance:
         # question de l'IA (16/11/2026) : la séance attend ma réponse, donnée dans la page « Question » de la fenêtre
         self.humain_depuis = False      # la personne a cliqué, tapé ou repris depuis le dernier outil de l'IA
         self.relire = False             # reprise après une pause : l'IA relit l'écran avant son prochain geste (26/11/2026)
-        self.messages_a_donner: list[str] = []  # ce que la personne écrit à l'IA, remis avec la réponse de son prochain outil
+        self.messages_a_donner: list[str] = []  # ce que la personne écrit à l'IA, pas encore remis (prendre_messages)
+        self.attentes = 0               # outils de l'IA qui attendent la personne en ce moment (accord, ▶, réponse) :
+                                        # un message écrit maintenant leur arrive tout de suite (fenêtre : « remis »)
+        self.pause_depuis = 0.0         # début de la pause en cours (notifications des demandes)
         self.pause_pour_ecrire = False  # la page des échanges ouverte depuis la bulle a mis en pause : l'envoi fait reprendre
         self.premier_plan_vu: tuple[str, str] = ("", "")  # la fenêtre au premier plan à la fin du dernier outil de l'IA
         self.question_texte = ""
@@ -319,6 +323,81 @@ class Seance:
 
     def en_pause(self) -> bool:
         return self.pause is not None
+
+    # ---- messages de la personne à l'IA (fenêtre « Parler à Claude ») --------------------------------------------
+    # 01/12/2026 : un message écrit pendant un « À toi » restait dans la file, l'outil continuait d'attendre ▶ et l'IA ne
+    # le voyait jamais. Maintenant, toute attente (accord, ▶ d'une pause, « À toi », commande, question, autorisation)
+    # s'arrête dès qu'un message arrive, et l'outil rend le message à l'IA avec ce qui attend encore ; un outil qui allait
+    # agir ne le fait pas avant que l'IA ait lu le message (avant_outil).
+    def prendre_messages(self) -> list[str]:
+        """Les messages pas encore remis à l'IA (vidés) ; dans l'historique, ils passent à « remis »."""
+        with self._verrou:
+            ms, self.messages_a_donner = self.messages_a_donner, []
+            if ms:
+                self.echanges = [(e[0], e[1], "remis") if len(e) > 2 and e[2] == "attente" else e for e in self.echanges]
+        if ms:
+            from windows_mcp.pocketgeist import journal as _j
+
+            _j.note("message_remis", nombre=len(ms))
+        return ms
+
+    @staticmethod
+    def texte_messages(ms: list[str]) -> str:
+        """Ce que l'IA lit : chaque message, puis la consigne d'en tenir compte."""
+        if not ms:
+            return ""
+        lignes = [f"MESSAGE de la personne (écrit dans la fenêtre Pocketgeist) : « {m} »" for m in ms]
+        lignes.append("Lis-le avant tout : s'il te pose une question, réponds-lui (outil Question si tu as besoin de sa "
+                      "réponse pour continuer, sinon dans ta réponse finale) ; s'il change la tâche, adapte-toi.")
+        return "\n".join(lignes)
+
+    def ce_qui_attend(self) -> str:
+        """Ce qui attend encore la personne, pour l'IA qui vient de recevoir un message pendant une attente."""
+        d = self.demande_droit
+        if self.pause == "a_toi" and self.commande_a_autoriser:
+            return ("Toujours en attente : la commande attend le ▶ de la personne (rien n'a été lancé). Rappelle le même "
+                    "outil pour attendre encore, ou renonce selon son message.")
+        if self.pause == "a_toi":
+            return (f"Toujours en attente : le geste demandé (« {self.a_toi_texte} ») attend son ▶ (la consigne reste "
+                    "affichée). Rappelle AToi avec le même geste pour attendre encore, ou demande autre chose selon son message.")
+        if self.pause == "question":
+            return ("Toujours en attente : ta question attend sa réponse (toujours affichée). Rappelle Question avec la même "
+                    "question pour attendre encore, ou avec retirer=true si son message y répond.")
+        if self.pause:
+            return "Toujours en attente : le pilotage est en pause ; ton prochain outil attendra son ▶."
+        if d and not d.get("reponse"):
+            return ("Toujours en attente : ta demande d'autorisation attend sa réponse dans la bulle. Rappelle Autoriser "
+                    "avec le même réglage pour attendre encore.")
+        if not self._accord:
+            return ("Toujours en attente : ta demande d'accord est affichée dans la bulle (pas encore de réponse) ; rien "
+                    "n'a été fait sur le PC. Rappelle le même outil pour attendre encore.")
+        return "Plus rien n'attend la personne : continue en tenant compte de son message."
+
+    def _message_recu(self, outil_non_fait: bool = False) -> str:
+        """Un message attend : le texte qui termine l'attente (message + ce qui attend encore) ; "" sinon."""
+        if not self.messages_a_donner:
+            return ""
+        ms = self.prendre_messages()
+        if not ms:
+            return ""
+        fin = "Ton outil n'a PAS été exécuté : rappelle-le si c'est toujours ce qu'il faut faire.\n" if outil_non_fait else ""
+        return self.texte_messages(ms) + "\n" + fin + self.ce_qui_attend()
+
+    def _attendre(self):
+        """Compte les outils qui attendent la personne (with self._attendre(): …)."""
+        seance = self
+
+        class _Compte:
+            def __enter__(self_):
+                with seance._verrou:
+                    seance.attentes += 1
+
+            def __exit__(self_, *exc):
+                with seance._verrou:
+                    seance.attentes = max(0, seance.attentes - 1)
+                return False
+
+        return _Compte()
 
     def qui(self) -> str:
         return self.nom_ia or texte("Une IA", "An AI", "Una IA")
@@ -403,6 +482,10 @@ class Seance:
         # réponse, l'outil reposait la même demande)
         if not ((nom == "AToi" and self.pause == "a_toi") or (nom == "Question" and self.pause == "question")):
             self.attendre_reprise()
+        # un message de la personne attend : l'IA le lit avant d'agir (« arrête », « pas celui-là »…)
+        message = self._message_recu(outil_non_fait=nom not in ("AToi", "Question", "Autoriser"))
+        if message:
+            raise Refus(message)
         if nom not in SANS_SOURIS:
             self.derniere_action_ecran = time.monotonic()
         with self._verrou:
@@ -465,28 +548,36 @@ class Seance:
 
                 sons.demande()
             debut = time.monotonic()
-            while True:
-                self.derniere_demande = time.monotonic()
-                if self._reponse is True or (self.rebours_fin and time.monotonic() >= self.rebours_fin):
-                    break
-                self._attendre_hors_appli_calme()  # elle ouvre son jeu pendant la demande : la demande se cache
-                if self._reponse is None and not self.demande:
-                    self.demande, self.derniere_demande = True, time.monotonic()
-                if self._reponse is False:
-                    self.demande = False
-                    if self.autre_appareil:
-                        m, self.autre_appareil = self.autre_appareil, ""
-                        raise Refus(m)
-                    raise Refus("REFUSED: l'utilisateur a refusé dans la bulle / the user declined. Ne réessaie "
-                                "pas tout seul : parle-lui dans la conversation.")
-                if _trop_long(debut):
-                    # la demande reste dans la bulle ; l'IA rappelle l'outil pour attendre encore
-                    raise Refus("PAUSE: la personne n'a pas encore répondu dans la bulle / no answer yet. Rappelle le "
-                                "même outil pour attendre encore (la demande reste affichée).")
-                time.sleep(0.2)
+            with self._attendre():
+                self._attendre_accord(debut)
             self.demande = False
             self.rebours_fin = 0.0
             self._ouvrir()
+
+    def _attendre_accord(self, debut: float) -> None:
+        """L'attente de ✓ / ✕ dans la bulle (un message de la personne l'arrête : la demande reste affichée)."""
+        while True:
+            self.derniere_demande = time.monotonic()
+            if self._reponse is True or (self.rebours_fin and time.monotonic() >= self.rebours_fin):
+                break
+            message = self._message_recu(outil_non_fait=True)
+            if message:  # la demande reste affichée ; l'IA lit le message et rappelle l'outil
+                raise Refus(message)
+            self._attendre_hors_appli_calme()  # elle ouvre son jeu pendant la demande : la demande se cache
+            if self._reponse is None and not self.demande:
+                self.demande, self.derniere_demande = True, time.monotonic()
+            if self._reponse is False:
+                self.demande = False
+                if self.autre_appareil:
+                    m, self.autre_appareil = self.autre_appareil, ""
+                    raise Refus(m)
+                raise Refus("REFUSED: l'utilisateur a refusé dans la bulle / the user declined. Ne réessaie "
+                            "pas tout seul : parle-lui dans la conversation.")
+            if _trop_long(debut):
+                # la demande reste dans la bulle ; l'IA rappelle l'outil pour attendre encore
+                raise Refus("PAUSE: la personne n'a pas encore répondu dans la bulle / no answer yet. Rappelle le "
+                            "même outil pour attendre encore (la demande reste affichée).")
+            time.sleep(0.2)
 
     def choisir_autre_appareil(self) -> None:
         """Dans la demande, c'est moi qui choisis où l'IA travaille : ce PC, ou le navigateur du NAS."""
@@ -584,10 +675,8 @@ class Seance:
                          "si ça se répète, demande-lui de ne pas toucher pendant que tu agis.")
         if self.pause:
             notes.append("⏸ Le pilotage est en pause en ce moment : ton prochain outil attendra qu'elle appuie sur ▶.")
-        while self.messages_a_donner:
-            m = self.messages_a_donner.pop(0)
-            notes.append(f"💬 La personne t'écrit : « {m} ». Tiens-en compte avant de continuer ; si elle te pose une "
-                         "question, réponds-lui (dans ta réponse finale, ou avec l'outil Question si tu as besoin d'elle).")
+        # les messages de la personne ne passent plus par ici : control_notifications les ajoute au résultat de chaque
+        # outil (Page, Commande et AToi compris), et une attente s'arrête dès qu'un message arrive (_message_recu)
         return "\n".join(notes)
 
     def attendre_reprise(self) -> None:
@@ -599,9 +688,18 @@ class Seance:
 
     def _attendre_reprise(self) -> None:
         debut = time.monotonic()
+        with self._attendre():
+            self._attendre_reprise_boucle(debut)
+        if not self._accord:
+            raise Refus(ARRET)
+
+    def _attendre_reprise_boucle(self, debut: float) -> None:
         while self.pause is not None:
             if not self._accord:
                 raise Refus(ARRET)
+            message = self._message_recu(outil_non_fait=True)
+            if message:
+                raise Refus(message)
             if _trop_long(debut):
                 raise Refus("PAUSE: la personne a mis en pause (elle a touché le PC) et n'a pas encore appuyé sur ▶ / "
                             "still paused. Rappelle le même outil pour attendre encore ; si ça dure, demande-lui dans "
@@ -611,8 +709,6 @@ class Seance:
             with self._verrou:
                 self._derniere = time.monotonic()
             time.sleep(0.3)
-        if not self._accord:
-            raise Refus(ARRET)
 
     def mettre_en_pause(self, raison: str = "manuelle") -> None:
         with self._verrou:
@@ -621,6 +717,7 @@ class Seance:
                     from windows_mcp.pocketgeist import journal as _j
 
                     _j.note("pause", raison=raison)
+                    self.pause_depuis = time.monotonic()
                 self.pause = raison
         if self.distant and raison == "manuelle":
             from windows_mcp.pocketgeist import distant
@@ -690,6 +787,8 @@ class Seance:
             if r.startswith("PAUSE"):
                 return ("PAUSE: la personne n'a pas encore autorisé " + ("le programme" if programme else "la commande") +
                         " : rappelle le même outil pour attendre encore.")
+            if r.startswith("MESSAGE"):  # la commande reste affichée, rien n'est lancé : l'IA lit le message
+                return r
             vue = self.commande_a_autoriser == c and self.commande_vue_id == ident
             self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id = "", 0.0, ""
             if not vue:
@@ -805,31 +904,45 @@ class Seance:
         cle = _cle_droit(cle)
         if not cle:
             return "Réglage inconnu. Réglages possibles : " + ", ".join(DROITS) + ", ou appli:<programme.exe>"
-        if _droit_acquis(cle):
-            return "Déjà autorisé."
         from windows_mcp.pocketgeist import journal as _j, sons
 
-        _j.note("droit_demande", reglage=cle, raison=(raison or "")[:200])
-        if not R.get("texte_visible", True):
-            regler(texte_visible=True)  # la question doit se lire
-        self.demande_droit = {"cle": cle, "raison": (raison or "").strip().replace("\n", " ")[:200], "reponse": None}
-        sons.a_toi()
+        d = self.demande_droit
+        # rappel après un message de la personne : la même demande reste affichée, rien n'est reposé
+        if not (d and d["cle"] == cle and d.get("garder")):
+            if _droit_acquis(cle):
+                return "Déjà autorisé."
+            _j.note("droit_demande", reglage=cle, raison=(raison or "")[:200])
+            if not R.get("texte_visible", True):
+                regler(texte_visible=True)  # la question doit se lire
+            self.demande_droit = {"cle": cle, "raison": (raison or "").strip().replace("\n", " ")[:200], "reponse": None}
+            sons.a_toi()
+        else:
+            d["garder"] = False
         debut = time.monotonic()
+        garder = False
         try:
-            while True:
-                d = self.demande_droit
-                if d and d["reponse"]:
-                    _j.note("droit_reponse", reglage=cle, reponse=d["reponse"])
-                    return {"seance": "Autorisé pour cette séance : réessaie.", "toujours": "Autorisé pour toujours : réessaie.",
-                            "non": "REFUSED: la personne a refusé d'activer ce réglage. Fais autrement, ou parle-lui."}[d["reponse"]]
-                if not self._accord:
-                    raise Refus(ARRET)
-                if _trop_long(debut):
-                    return "PAUSE: la personne n'a pas encore répondu. Rappelle le même outil pour attendre encore."
-                self._derniere = self.derniere_activite = time.monotonic()
-                time.sleep(0.2)
+            with self._attendre():
+                while True:
+                    d = self.demande_droit
+                    if d and d["reponse"]:
+                        _j.note("droit_reponse", reglage=cle, reponse=d["reponse"])
+                        return {"seance": "Autorisé pour cette séance : réessaie.", "toujours": "Autorisé pour toujours : réessaie.",
+                                "non": "REFUSED: la personne a refusé d'activer ce réglage. Fais autrement, ou parle-lui."}[d["reponse"]]
+                    if not self._accord:
+                        raise Refus(ARRET)
+                    message = self._message_recu()
+                    if message:  # la demande reste dans la bulle ; l'IA la rappelle pour attendre encore
+                        garder = True
+                        if d:
+                            d["garder"] = True
+                        return message
+                    if _trop_long(debut):
+                        return "PAUSE: la personne n'a pas encore répondu. Rappelle le même outil pour attendre encore."
+                    self._derniere = self.derniere_activite = time.monotonic()
+                    time.sleep(0.2)
         finally:
-            self.demande_droit = None
+            if not garder:
+                self.demande_droit = None
 
     def repondre_droit(self, reponse: str) -> None:
         d = self.demande_droit
@@ -872,13 +985,17 @@ class Seance:
                                  f"Te toca: {self.a_toi_texte}"))
             self.mettre_en_pause("a_toi")
         debut = time.monotonic()
-        while self.pause == "a_toi":
-            if not self._accord:
-                raise Refus(ARRET)
-            if _trop_long(debut):
-                return ("PAUSE: pas encore de ▶ : rappelle AToi avec le même geste pour attendre encore (la consigne "
-                        "reste affichée), ou demande-lui dans la conversation.")
-            time.sleep(0.3)
+        with self._attendre():
+            while self.pause == "a_toi":
+                if not self._accord:
+                    raise Refus(ARRET)
+                message = self._message_recu()
+                if message:  # la consigne reste affichée, la pause aussi : l'IA lit le message et décide
+                    return message
+                if _trop_long(debut):
+                    return ("PAUSE: pas encore de ▶ : rappelle AToi avec le même geste pour attendre encore (la consigne "
+                            "reste affichée), ou demande-lui dans la conversation.")
+                time.sleep(0.3)
         self.a_toi_element = ""
         if not self._accord:
             raise Refus(ARRET)
@@ -929,14 +1046,20 @@ class Seance:
         t = (texte_ or "").strip()[:2000]
         if not t or not (self.active() or self.demande_en_cours()):
             return False
-        self.messages_a_donner.append(t)
-        self.echanges.append(("", t))  # dans l'historique : un message de la personne (sans question avant)
-        _j.note("message_personne")
-        if self.distant:
+        _j.note("message_personne", ia_attend=self.attentes > 0)
+        if self.distant:  # la séance est sur l'appareil distant : le message part à son IA, pas à un outil d'ici
             from windows_mcp.pocketgeist import distant
 
             distant.repondre("message", t)
+            self.echanges.append(("", t, "remis"))
+            return True
+        with self._verrou:
+            # dans l'historique : un message de la personne (sans question avant), « attente » jusqu'à ce que l'IA le reçoive
+            self.echanges.append(("", t, "attente"))
+            self.messages_a_donner.append(t)
         if self.pause_pour_ecrire and self.pause == "manuelle":
+            # la page ouverte depuis la bulle avait mis en pause : la pause finit, et l'outil qui attendait rend le message
+            # à l'IA avant d'agir (avant_outil)
             self.pause_pour_ecrire = False
             self.reprendre()
         return True
@@ -983,15 +1106,19 @@ class Seance:
             return "Question vide."
         num = self.poser_question(question, choix)
         debut = time.monotonic()
-        while self.question_etat == "attente" and self.question_num == num:
-            if not self._accord:
-                raise Refus(ARRET)
-            if _trop_long(debut):
-                return ("PAUSE: pas encore de réponse. Rappelle Question avec la même question pour attendre encore (elle n'est "
-                        "pas reposée) ; si la personne t'a répondu dans la conversation, rappelle-la avec retirer=true.")
-            with self._verrou:
-                self._derniere = time.monotonic()  # l'IA attend : la séance ne s'éteint pas
-            time.sleep(0.3)
+        with self._attendre():
+            while self.question_etat == "attente" and self.question_num == num:
+                if not self._accord:
+                    raise Refus(ARRET)
+                message = self._message_recu()
+                if message:
+                    return message
+                if _trop_long(debut):
+                    return ("PAUSE: pas encore de réponse. Rappelle Question avec la même question pour attendre encore (elle n'est "
+                            "pas reposée) ; si la personne t'a répondu dans la conversation, rappelle-la avec retirer=true.")
+                with self._verrou:
+                    self._derniere = time.monotonic()  # l'IA attend : la séance ne s'éteint pas
+                time.sleep(0.3)
         if not self._accord:
             raise Refus(ARRET)
         if self.question_etat == "repondue" and self.question_num == num:
@@ -1020,6 +1147,7 @@ class Seance:
             if self.question_etat == "attente":
                 self.question_etat = "retiree"
             self.echanges = []
+            self.messages_a_donner = []  # une nouvelle séance ne reçoit pas les messages de la précédente
             self.pilote = None
             self.demande = False
             self._reponse = False if self._reponse is None else self._reponse

@@ -51,7 +51,8 @@ def register(mcp, *, get_desktop, get_analytics):
             "when you can: its exact name (several allowed, separated by « | »), or its position « x,y » for an icon "
             "without a name (circled in orange). The control pauses and this tool waits until they "
             "press ▶ (up to 4 minutes, then it answers PAUSE: call it again to keep waiting). Then check on screen that it is done; if not, ask again saying what is "
-            "missing."
+            "missing. If the user writes to you meanwhile (Pocketgeist window), any waiting tool returns at once with "
+            "MESSAGE: their text and what is still pending: read it and react before going on."
         ),
         annotations=ToolAnnotations(
             title="AToi",
