@@ -43,5 +43,45 @@ class TestMiseAJour(unittest.TestCase):
         self.assertIsNone(m.lire_versions('{"android": {}}'))
 
 
+try:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+except ImportError:  # pragma: no cover
+    Ed25519PrivateKey = None
+
+
+@unittest.skipIf(Ed25519PrivateKey is None, "cryptography absent")
+class TestSignature(unittest.TestCase):
+    def setUp(self):
+        import base64
+        self.cle = Ed25519PrivateKey.generate()
+        self.pub = base64.b64encode(self.cle.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+        self.b64 = base64.b64encode
+
+    def test_signature_bonne(self):
+        t = versions().encode()
+        self.assertTrue(m.signature_valide(t, self.b64(self.cle.sign(t)).decode(), self.pub))
+
+    def test_liste_modifiee_refusee(self):
+        t = versions().encode()
+        sig = self.b64(self.cle.sign(t)).decode()
+        self.assertFalse(m.signature_valide(versions(sha256="c" * 64).encode(), sig, self.pub))
+
+    def test_autre_cle_refusee(self):
+        t = versions().encode()
+        autre = Ed25519PrivateKey.generate()
+        self.assertFalse(m.signature_valide(t, self.b64(autre.sign(t)).decode(), self.pub))
+
+    def test_signature_vide_ou_illisible(self):
+        t = versions().encode()
+        for s in ("", "pas du base64 !", "AAAA"):
+            self.assertFalse(m.signature_valide(t, s, self.pub), s)
+
+    def test_vraie_cle_de_publication(self):
+        # la clé du programme est bien une clé Ed25519 de 32 octets
+        import base64
+        self.assertEqual(len(base64.b64decode(m.CLE_PUBLIQUE)), 32)
+
+
 if __name__ == "__main__":
     unittest.main()

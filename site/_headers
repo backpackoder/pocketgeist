@@ -1,6 +1,9 @@
 /versions.json
   Cache-Control: no-cache
   Access-Control-Allow-Origin: *
+/versions.json.sig
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: no-cache
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

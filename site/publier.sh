@@ -8,7 +8,8 @@
 # …/releases/latest/download/<nom> donne toujours la dernière. versions.json est recalculé (taille, empreinte SHA-256,
 # adresse GitHub de la release) ; les appareils le lisent toutes les 6 heures et s'installent la nouvelle version hors
 # séance. pages.dev ne garde que versions.json, llms.txt, la page de confidentialité et un renvoi vers GitHub.
-# --essai prépare tout sans rien publier.
+# versions.json est signé (versions.json.sig, Ed25519, clé ~/.config/pocketgeist/maj-signature.pem, jamais publiée) :
+# Pocketgeist Desktop refuse une liste sans signature valide. --essai prépare tout sans rien publier.
 set -euo pipefail
 ICI="$(cd "$(dirname "$0")" && pwd)"
 TRAVAIL="$HOME/workspace/pocketgeist-site"
@@ -96,6 +97,11 @@ for cle in ("android", "pc"):
     print(cle, "vérifié", len(d), "octets")
 PY
 cp "$TRAVAIL/versions.json" "$SITE/versions.json"
+# signature de la liste (Ed25519, clé de publication gardée seulement ici) : sans elle, Pocketgeist Desktop n'installe rien
+CLE="$HOME/.config/pocketgeist/maj-signature.pem"
+openssl pkeyutl -sign -inkey "$CLE" -rawin -in "$SITE/versions.json" | base64 -w0 > "$SITE/versions.json.sig"
+openssl pkey -in "$CLE" -pubout -out /tmp/pg-maj-pub.pem
+openssl pkeyutl -verify -pubin -inkey /tmp/pg-maj-pub.pem -rawin -in "$SITE/versions.json" -sigfile <(base64 -d "$SITE/versions.json.sig") >/dev/null || { echo "signature ratée"; exit 1; }
 export CLOUDFLARE_API_TOKEN="$(tr -d ' \n' < ~/.config/cloudflare/token)"
 cd "$ICI/../connecteur-cloudflare"  # wrangler y est déjà installé
 npx wrangler@3 pages deploy "$SITE" --project-name pocketgeist --branch main --commit-dirty=true
