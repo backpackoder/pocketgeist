@@ -93,7 +93,21 @@ def note_personne(tel) -> str:
     return "\n".join(notes)
 
 
-SESSION_ID = __import__("secrets").token_hex(8)  # cette session d'IA (une seule pilote le téléphone à la fois)
+def _session_de_la_conversation():
+    """L'identifiant de séance donné au téléphone : celui de la conversation d'IA (le processus parent, avec sa date de
+    démarrage pour qu'un numéro réutilisé ne compte pas), pas celui de ce serveur. Une même conversation qui relance
+    son serveur MCP (sous-agent, reconnexion) reste la même IA pour le téléphone : avant, elle se retrouvait derrière
+    elle-même (« une autre IA attend ») et tout s'arrêtait (09/12/2026)."""
+    import hashlib
+    try:
+        with open(f"/proc/{os.getppid()}/stat") as f:
+            debut = f.read().rsplit(")", 1)[1].split()[19]
+        return hashlib.sha256(f"{os.uname().nodename}|{os.getppid()}|{debut}".encode()).hexdigest()[:16]
+    except (OSError, IndexError):
+        return __import__("secrets").token_hex(8)
+
+
+SESSION_ID = _session_de_la_conversation()  # cette conversation d'IA (une seule pilote le téléphone à la fois)
 # où en est la séance de cette conversation (Claude Code : le processus parent) : le crochet « pocketgeist-presence »
 # s'en sert pour dire dans la bulle ce que fait l'IA entre deux outils du téléphone (24/11/2026)
 ETAT_SEANCE = os.path.join(os.path.expanduser("~/.local/state/pocketgeist"), f"seance-{os.getppid()}.json")

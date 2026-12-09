@@ -406,8 +406,6 @@
     <string name="pg_seance_detail_cloud">Your phone stays free. You can stop the AI at any time.</string>
     <string name="pg_seance_arretee_detail">You stopped %1$s.</string>
     <string name="pg_seance_expiree_detail">%1$s went silent for 3 minutes: Pocketgeist ended the control.</string>
-    <string name="pg_fiche_attente">%1$s is waiting for the current AI to finish. You can stop the current AI with ■</string>
-    <string name="pg_autre_ia">Another AI</string>
     <string name="pg_bulle_ecrire">Write to the AI</string>
     <string name="pg_echanges_titre">Talk with %1$s</string>
     <string name="pg_echanges_attend">%1$s is waiting for your answer.</string>
@@ -522,4 +520,9 @@
     <string name="pg_bulle_reglage_detail">AI requests always arrive as a notification too. Without the bubble, the glow shows when the AI is working.</string>
     <string name="pg_bulle_mode_bulle">Bubble and notifications</string>
     <string name="pg_bulle_mode_notifs">Notifications only</string>
+    <plurals name="pg_autres_ia_attente"><item quantity="one">Another AI is waiting for its turn</item><item quantity="other">%d other AIs are waiting for their turn</item></plurals>
+    <string name="pg_autres_ia_attente_detail">It starts when the current AI is done. ■ in the bubble stops the current AI.</string>
+    <string name="pg_geste_capture">a screenshot</string>
+    <string name="pg_reprise_a_toi">Checking what you did</string>
+    <string name="pg_reprise_relit">Reading the screen again</string>
 </resources>
