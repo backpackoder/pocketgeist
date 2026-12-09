@@ -173,7 +173,8 @@ object Pilotage {
         var pilote = sessionPilote
         // (plus de relève au bout de 30 s : une IA qui réfléchit garde sa séance ; elle se termine seule après 3 min sans signe de vie)
         if (pilote != null && pilote != id && (seanceOuverte || accordDonne || demandeAccord)) {
-            autreIAEnAttente = SystemClock.elapsedRealtime() // la bulle le dit (avant, rien ne se voyait : 26/11/2026)
+            autresIA[id] = SystemClock.elapsedRealtime() // une petite notification le dit (09/12/2026 : plus dans la bulle)
+            contexteService?.let { cx -> principal.post { majAutresIA(cx) } }
             return "PAUSE: OCCUPE: une autre IA pilote déjà ce téléphone ; attends qu'elle ait fini (tes outils réessaient tout seuls)"
         }
         sessionPilote = id
@@ -1133,6 +1134,14 @@ object Pilotage {
     fun reprendre() {
         Journal.note("reprise", "apres" to raisonPause)
         if (raisonPause in setOf("utilisateur", "ecran", "manuelle", "a_toi")) relire = true
+        // ▶ après « À toi » : la personne a fait le geste ; la bulle ne répète plus la consigne (09/12/2026)
+        contexteService?.let { c ->
+            when (raisonPause) {
+                "a_toi" -> annoncer(c.getString(com.backpackoder.pocketgeist.R.string.pg_reprise_a_toi))
+                "utilisateur", "ecran", "manuelle" -> annoncer(c.getString(com.backpackoder.pocketgeist.R.string.pg_reprise_relit))
+            }
+        }
+        if (raisonPause == "a_toi") { cibleAToi = null; principal.post { majSurbrillance() } }
         if (distant) contexteService?.let { Distant.repondre(it, "reprendre") }
         repriseA = SystemClock.elapsedRealtime()
         pauseJusqua = 0; raisonPause = null; principal.post { actualiserHalo() }
@@ -1238,6 +1247,7 @@ object Pilotage {
         derniereDemande = 0L // pas de délai : l'animation de fin part tout de suite
         contexteService?.let { Sons.fin(it) }
         if (!tacheEnCours) notifierSeance(true)
+        autresIA.clear(); contexteService?.let { cx -> principal.post { majAutresIA(cx) } }
         principal.post { actualiserHalo() }
     }
 
@@ -1416,12 +1426,18 @@ object Pilotage {
     @Volatile private var derniereNotification = 0L
     fun surEvenement(service: AccessibilityService, event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) { derniereNotification = SystemClock.elapsedRealtime(); return }
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val paquet = event.packageName?.toString() ?: return
         val accueil = try {
             service.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
                 .addCategory(android.content.Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         } catch (_: Exception) { null }
+        // capture d'écran (boutons ou geste à trois doigts) : sa fenêtre vient de l'appli de capture du fabricant
+        // (com.miui.screenshot, com.oplus.screenshot…), pas de systemui ; avant, elle ne mettait pas en pause (09/12/2026)
+        if (paquet.contains("screenshot", ignoreCase = true) || paquet.contains("screenrecord", ignoreCase = true)) {
+            if (pilotageActif() && !enPause()) Journal.note("fenetre_capture", "paquet" to paquet)
+            gesteUtilisateur(service, "capture"); return
+        }
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val systeme = paquet == "com.android.systemui" || paquet == "android"
         if (systeme && SystemClock.elapsedRealtime() - derniereNotification < 2_500) return // une notification qui s'affiche
         val classe = event.className?.toString() ?: ""
@@ -2223,7 +2239,16 @@ object Pilotage {
 
     /** L'annonce d'une IA qui attend son tour : pas affichée tout de suite, mais gardée pour sa demande d'accord. */
     @Volatile private var raisonEnAttente = ""
-    @Volatile private var autreIAEnAttente = 0L // une deuxième IA a demandé le téléphone pendant une séance
+    /** Les autres IA qui ont demandé le téléphone pendant une séance (identifiant → dernière demande). */
+    private val autresIA = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Combien d'autres IA attendent (une demande il y a moins de 15 s) ; la notification suit. */
+    fun majAutresIA(cx: Context) {
+        val t = SystemClock.elapsedRealtime()
+        autresIA.entries.removeIf { t - it.value > 15_000L || !seanceOuverte }
+        NotifDemandes.autresEnAttente(cx, autresIA.size)
+        if (autresIA.isNotEmpty()) principal.postDelayed({ majAutresIA(cx) }, 5_000L)
+    }
     fun garderRaison(texte: String) { raisonEnAttente = texte.trim().replace('\n', ' ').take(220) }
 
     /** Pas d'annonce de l'IA : ce que fait l'action sert de raison à la demande d'accord. */
@@ -2571,8 +2596,6 @@ object Pilotage {
             enPause() && raisonPause == "a_toi" -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_a_toi, texteAToi, complementIA(cx))
             enPause() && raisonPause == "question" -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_question, qui, questionTexte)
             enPause() && raisonPause == "ecran" -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_ecran_demande, qui)
-            seanceOuverte && SystemClock.elapsedRealtime() - autreIAEnAttente < 8_000L ->
-                cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_attente, cx.getString(com.backpackoder.pocketgeist.R.string.pg_autre_ia))
             seanceOuverte && !enPause() && SystemClock.elapsedRealtime() - derniereDemande > 60_000L ->
                 cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_silence, qui, ((SystemClock.elapsedRealtime() - derniereDemande) / 60_000L).toInt())
             pauseReprenable() && !(Tutoriel.enCours && derniereEstConsigne) -> cx.getString(com.backpackoder.pocketgeist.R.string.pg_fiche_pause, qui)

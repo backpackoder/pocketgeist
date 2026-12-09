@@ -410,8 +410,6 @@
     <string name="pg_seance_detail_cloud">Tu teléfono queda libre. Puedes detener la IA en cualquier momento.</string>
     <string name="pg_seance_arretee_detail">Has detenido a %1$s.</string>
     <string name="pg_seance_expiree_detail">%1$s no ha dado señales en 3 minutos: Pocketgeist ha terminado el control.</string>
-    <string name="pg_fiche_attente">%1$s espera a que la IA actual termine. Puedes detener la IA actual con ■</string>
-    <string name="pg_autre_ia">Otra IA</string>
     <string name="pg_bulle_ecrire">Escribir a la IA</string>
     <string name="pg_echanges_titre">Conversación con %1$s</string>
     <string name="pg_echanges_attend">%1$s espera tu respuesta.</string>
@@ -526,4 +524,9 @@
     <string name="pg_bulle_reglage_detail">Las solicitudes de la IA siempre llegan también como notificación. Sin burbuja, el halo muestra cuándo trabaja la IA.</string>
     <string name="pg_bulle_mode_bulle">Burbuja y notificaciones</string>
     <string name="pg_bulle_mode_notifs">Solo notificaciones</string>
+    <plurals name="pg_autres_ia_attente"><item quantity="one">Otra IA espera su turno</item><item quantity="other">%d IA más esperan su turno</item></plurals>
+    <string name="pg_autres_ia_attente_detail">Empezará cuando la IA actual termine. ■ en la burbuja detiene la IA actual.</string>
+    <string name="pg_geste_capture">una captura de pantalla</string>
+    <string name="pg_reprise_a_toi">Compruebo lo que has hecho</string>
+    <string name="pg_reprise_relit">Vuelvo a leer la pantalla</string>
 </resources>

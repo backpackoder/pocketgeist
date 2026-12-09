@@ -124,6 +124,30 @@ object NotifDemandes {
         try { nm.notify(NOTIF, n); signature = sig; cleAffichee = d.cle + "#" + jeton } catch (_: SecurityException) { }
     }
 
+    private const val NOTIF_ATTENTE = 4246
+    @Volatile private var attenteAffichee = -1
+
+    /** Les autres IA qui attendent leur tour (09/12/2026) : une petite notification à part, silencieuse, avec leur
+     *  nombre, au lieu de remplacer le texte de la bulle ; elle part dès que plus personne n'attend. */
+    fun autresEnAttente(c: Context, n: Int) {
+        if (n == attenteAffichee) return
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return
+        attenteAffichee = n
+        if (n <= 0) { try { nm.cancel(NOTIF_ATTENTE) } catch (_: Exception) { }; return }
+        creerCanal(c)
+        val texte = c.resources.getQuantityString(R.plurals.pg_autres_ia_attente, n, n)
+        val note = NotificationCompat.Builder(c, CANAL)
+            .setSmallIcon(R.drawable.ic_pocketgeist_monochrome)
+            .setContentTitle(texte)
+            .setContentText(c.getString(R.string.pg_autres_ia_attente_detail))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(diffusion(c, MONTRER_BULLE, "", 7093))
+            .build()
+        try { nm.notify(NOTIF_ATTENTE, note) } catch (_: SecurityException) { }
+    }
+
     fun effacer(c: Context) {
         if (signature == null && cleAffichee == null) return
         signature = null; cleAffichee = null

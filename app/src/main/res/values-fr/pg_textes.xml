@@ -410,8 +410,6 @@
     <string name="pg_seance_detail_cloud">Ton téléphone reste libre. Tu peux arrêter l\'IA à tout moment.</string>
     <string name="pg_seance_arretee_detail">Tu as arrêté %1$s.</string>
     <string name="pg_seance_expiree_detail">%1$s n\'a plus donné de nouvelles depuis 3 minutes : Pocketgeist a arrêté le pilotage.</string>
-    <string name="pg_fiche_attente">%1$s attend que l\'IA actuelle ait fini. Tu peux arrêter l\'IA actuelle avec ■</string>
-    <string name="pg_autre_ia">Une autre IA</string>
     <string name="pg_bulle_ecrire">Écrire à l\'IA</string>
     <string name="pg_echanges_titre">Échanges avec %1$s</string>
     <string name="pg_echanges_attend">%1$s attend ta réponse.</string>
@@ -526,4 +524,9 @@
     <string name="pg_bulle_reglage_detail">Les demandes de l\'IA arrivent toujours aussi en notification. Sans bulle, le halo montre quand l\'IA travaille.</string>
     <string name="pg_bulle_mode_bulle">Bulle et notifications</string>
     <string name="pg_bulle_mode_notifs">Notifications seulement</string>
+    <plurals name="pg_autres_ia_attente"><item quantity="one">Une autre IA attend son tour</item><item quantity="other">%d autres IA attendent leur tour</item></plurals>
+    <string name="pg_autres_ia_attente_detail">Elle commencera quand l\'IA actuelle aura fini. ■ dans la bulle arrête l\'IA actuelle.</string>
+    <string name="pg_geste_capture">une capture d\'écran</string>
+    <string name="pg_reprise_a_toi">Je vérifie ce que tu as fait</string>
+    <string name="pg_reprise_relit">Je relis l\'écran</string>
 </resources>

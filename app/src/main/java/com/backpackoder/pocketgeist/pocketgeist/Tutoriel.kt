@@ -199,6 +199,7 @@ object Tutoriel {
         "recentes" -> R.string.pg_geste_recentes
         "retour" -> R.string.pg_geste_retour
         "ecran" -> R.string.pg_geste_ecran
+        "capture" -> R.string.pg_geste_capture
         "systeme" -> R.string.pg_geste_systeme
         "touche" -> R.string.pg_geste_touche
         else -> R.string.pg_geste_inconnu
