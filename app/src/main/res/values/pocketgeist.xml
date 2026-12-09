@@ -34,18 +34,6 @@
     <color name="pg_clair_sur_bouton">#FFFFFF</color>
 
     <!-- Nuit (provisoire) : noir, couleurs adoucies -->
-    <color name="pg_nuit_fond">#000000</color>
-    <color name="pg_nuit_carte">#0D0B14</color>
-    <color name="pg_nuit_carte2">#141020</color>
-    <color name="pg_nuit_bord">#1E1830</color>
-    <color name="pg_nuit_texte">#CFC8E6</color>
-    <color name="pg_nuit_texte_doux">#7D7699</color>
-    <color name="pg_nuit_accent">#8E7AD6</color>
-    <color name="pg_nuit_accent_fonce">#5E48B8</color>
-    <color name="pg_nuit_ok">#3FAF78</color>
-    <color name="pg_nuit_alerte">#C98A3E</color>
-    <color name="pg_nuit_erreur">#C25A64</color>
-    <color name="pg_nuit_sur_bouton">#000000</color>
 
     <!-- Le thème de l'appli : chaque couleur renvoie aux attributs pg* de la palette. Ses valeurs sont celles de Sombre
          (contextes sans écran : services, bulle) ; chaque écran reçoit ensuite la palette choisie (pocketgeist/Apparence.kt). -->
@@ -123,22 +111,5 @@
         <item name="android:isLightTheme">true</item>
     </style>
 
-    <style name="PgPalette.Nuit" parent="">
-        <item name="pgFond">@color/pg_nuit_fond</item>
-        <item name="pgCarte">@color/pg_nuit_carte</item>
-        <item name="pgCarte2">@color/pg_nuit_carte2</item>
-        <item name="pgBord">@color/pg_nuit_bord</item>
-        <item name="pgTexte">@color/pg_nuit_texte</item>
-        <item name="pgTexteDoux">@color/pg_nuit_texte_doux</item>
-        <item name="pgAccent">@color/pg_nuit_accent</item>
-        <item name="pgAccentFonce">@color/pg_nuit_accent_fonce</item>
-        <item name="pgOk">@color/pg_nuit_ok</item>
-        <item name="pgAlerte">@color/pg_nuit_alerte</item>
-        <item name="pgErreur">@color/pg_nuit_erreur</item>
-        <item name="pgSurBouton">@color/pg_nuit_sur_bouton</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:isLightTheme">false</item>
-    </style>
 
 </resources>

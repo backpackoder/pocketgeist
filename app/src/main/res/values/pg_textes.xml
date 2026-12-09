@@ -491,11 +491,10 @@
     <string name="pg_mc_retirer_texte">This phone forgets its address and token. To link it again, you will need a new code from your server.</string>
     <string name="pg_section_apparence">Appearance</string>
     <string name="pg_theme">Theme</string>
-    <string name="pg_theme_detail">System follows Android\'s light or dark mode. Night: black background and softer colours, for the evening.</string>
+    <string name="pg_theme_detail">System follows Android\'s light or dark mode.</string>
     <string name="pg_theme_systeme">System</string>
     <string name="pg_theme_clair">Light</string>
     <string name="pg_theme_sombre">Dark</string>
-    <string name="pg_theme_nuit">Night</string>
     <!-- Notifications « Demandes de l'IA » et réglage « Bulle » (01/12/2026) -->
     <string name="pg_dem_canal">AI requests</string>
     <string name="pg_dem_canal_detail">When the AI is waiting for your consent, an answer or an action from you.</string>

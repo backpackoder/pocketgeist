@@ -8,7 +8,8 @@ import com.backpackoder.pocketgeist.R
 import java.lang.ref.WeakReference
 
 /**
- * Le thème de l'appli (Réglages → Apparence, 01/12/2026) : Système (Clair ou Sombre, comme Android), Clair, Sombre, Nuit.
+ * Le thème de l'appli (Réglages → Apparence) : Système (Clair ou Sombre, comme Android), Clair (lavande), Sombre ; choisis
+ * le 09/12/2026, sans thème Nuit.
  * Les couleurs sont dans values/pocketgeist.xml (une palette par thème) ; ici, seulement le choix et sa pose sur chaque
  * écran, avant que ses vues soient construites. La bulle et la vue du navigateur gardent leurs couleurs sombres.
  */
@@ -16,21 +17,20 @@ object Apparence {
     const val SYSTEME = "systeme"
     const val CLAIR = "clair"
     const val SOMBRE = "sombre"
-    const val NUIT = "nuit"
-    val CHOIX = listOf(SYSTEME, CLAIR, SOMBRE, NUIT)
+    val CHOIX = listOf(SYSTEME, CLAIR, SOMBRE)
 
     private const val PREFS = "pg_apparence"
     private val ecrans = mutableListOf<WeakReference<Activity>>()
     @Volatile private var fonduAttendu = false
 
     fun choix(c: Context): String =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("theme", SYSTEME).takeIf { it in CHOIX } ?: SYSTEME
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("theme", SYSTEME)
+            .let { if (it == "nuit") SOMBRE else it }.takeIf { it in CHOIX } ?: SYSTEME // « Nuit » retiré : le plus proche
 
     /** La palette à poser, d'après le choix et (pour Système) le mode d'Android de cet écran. */
     fun palette(choix: String, androidSombre: Boolean): Int = when (choix) {
         CLAIR -> R.style.PgPalette_Clair
         SOMBRE -> R.style.PgPalette_Sombre
-        NUIT -> R.style.PgPalette_Nuit
         else -> if (androidSombre) R.style.PgPalette_Sombre else R.style.PgPalette_Clair
     }
 

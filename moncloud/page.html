@@ -7,21 +7,18 @@
 <title>Mon cloud · Pocketgeist</title>
 <meta name="theme-color" content="#f6f4f0">
 <script>(function(){try{var q=new URLSearchParams(location.search).get('theme');
-if(q&&/^(clair|sombre|nuit|systeme)$/.test(q))localStorage.setItem('pg-theme',q);
-var t=localStorage.getItem('pg-theme');if(t&&t!=='systeme')document.documentElement.classList.add('theme-'+t);}catch(e){}})();</script>
+if(q==='nuit')q='sombre';if(q&&/^(clair|sombre|systeme)$/.test(q))localStorage.setItem('pg-theme',q);
+var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='systeme')document.documentElement.classList.add('theme-'+t);}catch(e){}})();</script>
 <style>
-  /* Thèmes de Pocketgeist (01/12/2026) : la page suit le thème de l'appli (?theme=clair|sombre|nuit, gardé ensuite),
-     sinon celui de l'appareil. Couleurs du clair et de la nuit provisoires : elles attendent le choix du propriétaire. */
+  /* Thèmes de Pocketgeist : la page suit le thème de l'appli (?theme=clair|sombre, gardé ensuite), sinon celui de
+     l'appareil. Clair lavande et sombre, choisis le 09/12/2026. */
   :root, html.theme-sombre { --fond:#13101E; --carte:#1E1830; --texte:#EEE9FF; --doux:#A69DC4; --trait:#2E2645;
           --vert:#5EE6A0; --orange:#FFB45E; --orange-doux:#3A2A1A; --gris:#6F6790; --bouton:#B39DFF; --sur-bouton:#13101E;
           --vert-doux:#183428; --vert-trait:#2A5C44; --orange-trait:#5A4020; --erreur:#FF7A85; --sur-vert:#13101E; --sur-orange:#13101E; }
   html.theme-clair { --fond:#F6F3FF; --carte:#FFFFFF; --texte:#1C1630; --doux:#5E5680; --trait:#DDD5F5;
           --vert:#0E9F62; --orange:#B86A00; --orange-doux:#FBEBD6; --gris:#8A82A8; --bouton:#6A4BE8; --sur-bouton:#FFFFFF;
           --vert-doux:#E3F5EC; --vert-trait:#B5E2CB; --orange-trait:#EDCB9C; --erreur:#C62F3C; --sur-vert:#FFFFFF; --sur-orange:#FFFFFF; }
-  html.theme-nuit { --fond:#000000; --carte:#0D0B14; --texte:#CFC8E6; --doux:#7D7699; --trait:#1E1830;
-          --vert:#3FAF78; --orange:#C98A3E; --orange-doux:#24190D; --gris:#5D5778; --bouton:#8E7AD6; --sur-bouton:#000000;
-          --vert-doux:#0E2219; --vert-trait:#1D4632; --orange-trait:#4A3418; --erreur:#C25A64; --sur-vert:#000000; --sur-orange:#000000; }
-  @media (prefers-color-scheme: light) { html:not(.theme-sombre):not(.theme-nuit) { --fond:#F6F3FF; --carte:#FFFFFF; --texte:#1C1630; --doux:#5E5680; --trait:#DDD5F5;
+  @media (prefers-color-scheme: light) { html:not(.theme-sombre) { --fond:#F6F3FF; --carte:#FFFFFF; --texte:#1C1630; --doux:#5E5680; --trait:#DDD5F5;
           --vert:#0E9F62; --orange:#B86A00; --orange-doux:#FBEBD6; --gris:#8A82A8; --bouton:#6A4BE8; --sur-bouton:#FFFFFF;
           --vert-doux:#E3F5EC; --vert-trait:#B5E2CB; --orange-trait:#EDCB9C; --erreur:#C62F3C; --sur-vert:#FFFFFF; --sur-orange:#FFFFFF; } }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }

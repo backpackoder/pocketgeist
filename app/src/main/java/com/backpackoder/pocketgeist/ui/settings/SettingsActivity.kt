@@ -286,13 +286,13 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         })
     }
 
-    /** Apparence : le thème (Système, Clair, Sombre, Nuit), choisi dans une feuille. */
+    /** Apparence : le thème (Système, Clair, Sombre), choisi dans une feuille. */
     private fun carteApparence(): android.widget.LinearLayout {
         val A = com.backpackoder.pocketgeist.pocketgeist.Apparence
         val carte = e.carte(getString(R.string.pg_section_apparence))
         val noms = mapOf(A.SYSTEME to R.string.pg_theme_systeme, A.CLAIR to R.string.pg_theme_clair,
-            A.SOMBRE to R.string.pg_theme_sombre, A.NUIT to R.string.pg_theme_nuit)
-        val icones = mapOf(A.SYSTEME to "📱", A.CLAIR to "☀", A.SOMBRE to "🌙", A.NUIT to "🌑")
+            A.SOMBRE to R.string.pg_theme_sombre)
+        val icones = mapOf(A.SYSTEME to "📱", A.CLAIR to "☀", A.SOMBRE to "🌙")
         val actuel = A.choix(this)
         e.bouton(carte, icones.getValue(actuel) + "  " + getString(R.string.pg_theme) + " : " + getString(noms.getValue(actuel))) {
             Feuille.ouvrir(this, getString(R.string.pg_theme), getString(R.string.pg_theme_detail),

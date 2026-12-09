@@ -29,7 +29,7 @@ class PalettesTest {
     @Test
     fun chaquePalette_donneToutesLesCouleurs() {
         assertEquals(12, attributs.size)
-        for (style in listOf("Theme.Pocketgeist", "PgPalette.Sombre", "PgPalette.Clair", "PgPalette.Nuit")) {
+        for (style in listOf("Theme.Pocketgeist", "PgPalette.Sombre", "PgPalette.Clair")) {
             val corps = Regex("<style name=\"${Regex.escape(style)}\".*?</style>", RegexOption.DOT_MATCHES_ALL).find(xml)!!.value
             val donnes = Regex("<item name=\"(pg[A-Z][A-Za-z0-9]*)\">").findAll(corps).map { it.groupValues[1] }.toSet()
             assertEquals("$style : couleurs manquantes", attributs, donnes)
@@ -41,7 +41,7 @@ class PalettesTest {
 
     @Test
     fun texteDesBoutonsPleins_lisibleDansChaqueTheme() {
-        for (p in listOf("sombre", "clair", "nuit")) {
+        for (p in listOf("sombre", "clair")) {
             val sur = couleur("pg_${p}_sur_bouton")
             val accent = contraste(sur, couleur("pg_${p}_accent"))
             assertTrue("$p : texte sur accent $accent", accent >= 4.5)

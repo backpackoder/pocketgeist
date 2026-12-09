@@ -219,8 +219,8 @@ class TestFenetreMonCloud(Base):
 
     def test_reglages_de_la_page(self):
         """La page change le thème, jamais l'adresse de Mon cloud ; le jeton n'est pas renvoyé à la page."""
-        fenetre.regler({"theme": "nuit", "moncloud_adresse": "http://ailleurs", "moncloud_nom": "x"})
-        self.assertEqual(pg.R["theme"], "nuit")
+        fenetre.regler({"theme": "clair", "moncloud_adresse": "http://ailleurs", "moncloud_nom": "x"})
+        self.assertEqual(pg.R["theme"], "clair")
         self.assertEqual(pg.R["moncloud_adresse"], "http://100.64.0.1:8045")
         self.assertIn("theme", fenetre.REGLAGES_PERMIS)
         self.assertNotIn("moncloud_adresse", fenetre.REGLAGES_PERMIS)
@@ -239,11 +239,11 @@ class TestThemes(unittest.TestCase):
 
     def test_classes_dans_la_page(self):
         self.assertNotIn("/*THEMES*/", page.PAGE)
-        for nom in ("clair", "sombre", "nuit", "systeme"):
+        for nom in ("clair", "sombre", "systeme"):
             self.assertIn(f"html.theme-{nom}", page.PAGE)
         self.assertIn("prefers-color-scheme: light", page.PAGE)
         self.assertEqual(pg.DEFAUTS["theme"], "systeme")
-        for v in ("'systeme'", "'clair'", "'sombre'", "'nuit'"):
+        for v in ("'systeme'", "'clair'", "'sombre'"):
             self.assertIn(v, page.PAGE)
 
     def test_texte_des_boutons(self):

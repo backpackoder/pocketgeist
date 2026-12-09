@@ -495,11 +495,10 @@
     <string name="pg_mc_retirer_texte">Este teléfono olvida su dirección y su token. Para vincularla de nuevo, necesitarás un código nuevo de tu servidor.</string>
     <string name="pg_section_apparence">Apariencia</string>
     <string name="pg_theme">Tema</string>
-    <string name="pg_theme_detail">Sistema sigue el modo claro u oscuro de Android. Noche: fondo negro y colores suaves, para la noche.</string>
+    <string name="pg_theme_detail">Sistema sigue el modo claro u oscuro de Android.</string>
     <string name="pg_theme_systeme">Sistema</string>
     <string name="pg_theme_clair">Claro</string>
     <string name="pg_theme_sombre">Oscuro</string>
-    <string name="pg_theme_nuit">Noche</string>
     <!-- Notifications « Demandes de l'IA » et réglage « Bulle » (01/12/2026) -->
     <string name="pg_dem_canal">Solicitudes de la IA</string>
     <string name="pg_dem_canal_detail">Cuando la IA espera tu permiso, una respuesta o un gesto tuyo.</string>
