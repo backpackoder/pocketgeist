@@ -495,11 +495,10 @@
     <string name="pg_mc_retirer_texte">Ce téléphone oublie son adresse et son jeton. Pour le relier de nouveau, il faudra un nouveau code de ton serveur.</string>
     <string name="pg_section_apparence">Apparence</string>
     <string name="pg_theme">Thème</string>
-    <string name="pg_theme_detail">Système suit le mode clair ou sombre d\'Android. Nuit : fond noir et couleurs adoucies, pour le soir.</string>
+    <string name="pg_theme_detail">Système suit le mode clair ou sombre d\'Android.</string>
     <string name="pg_theme_systeme">Système</string>
     <string name="pg_theme_clair">Clair</string>
     <string name="pg_theme_sombre">Sombre</string>
-    <string name="pg_theme_nuit">Nuit</string>
     <!-- Notifications « Demandes de l'IA » et réglage « Bulle » (01/12/2026) -->
     <string name="pg_dem_canal">Demandes de l\'IA</string>
     <string name="pg_dem_canal_detail">Quand l\'IA attend ton accord, une réponse ou un geste de ta part.</string>

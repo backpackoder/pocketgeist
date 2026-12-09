@@ -1,9 +1,9 @@
 """Pocketgeist Desktop : la page de la fenêtre de l'appli (HTML, CSS et JavaScript d'un seul tenant), servie par
 fenetre.py. Même style que l'appli du téléphone (couleurs, cartes, boutons). Textes en français, anglais, espagnol.
 
-Thèmes (01/12/2026) : réglage « theme » (systeme, clair, sombre, nuit). Toutes les couleurs sont dans THEMES, plus bas,
-et nulle part ailleurs : les changer là suffit. « Système » suit Windows (clair ou sombre). Clair et Nuit sont des
-couleurs d'attente, pas encore choisies par le propriétaire. La bulle (panneau.py, Tk) garde ses propres couleurs."""
+Thèmes : réglage « theme » (systeme, clair, sombre ; choisis le 09/12/2026 : clair lavande, sombre, pas de nuit).
+Toutes les couleurs sont dans THEMES, plus bas, et nulle part ailleurs : les changer là suffit. « Système » suit
+Windows (clair ou sombre). La bulle (panneau.py, Tk) garde ses propres couleurs."""
 
 PAGE = r"""<!doctype html>
 <html lang="fr">
@@ -220,8 +220,8 @@ let LIC=null,MAJ=null,MAJ_SUIVI=0;
 function aRelier(){const c=(E&&E.connecteur)||{},a=(E&&E.assistant)||{};return c.comptes===0&&!a.configure}
 /* thèmes (01/12/2026) : une classe sur <html> (couleurs dans THEMES, page.py) ; gardé aussi dans la page pour que la
    fenêtre s'ouvre tout de suite dans le bon thème, avant la première réponse de Pocketgeist */
-const THEMES_PG=['systeme','clair','sombre','nuit'];
-function appliquerTheme(t,anime){if(!THEMES_PG.includes(t))t='systeme';const h=document.documentElement;if(h.classList.contains('theme-'+t))return;
+const THEMES_PG=['systeme','clair','sombre'];
+function appliquerTheme(t,anime){if(t==='nuit')t='sombre';if(!THEMES_PG.includes(t))t='systeme';const h=document.documentElement;if(h.classList.contains('theme-'+t))return;
  if(anime){h.classList.add('fondu');setTimeout(()=>h.classList.remove('fondu'),400)}
  THEMES_PG.forEach(x=>h.classList.toggle('theme-'+x,x===t));try{localStorage.setItem('pg_theme',t)}catch(e){}}
 appliquerTheme((()=>{try{return localStorage.getItem('pg_theme')}catch(e){return ''}})()||'systeme');
@@ -309,7 +309,7 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  <li>${T('Demande à Claude : « regarde mon écran ». La bulle te demandera ton accord.','Ask Claude: “look at my screen”. The bubble will ask for your consent.','Pide a Claude: «mira mi pantalla». La burbuja te pedirá permiso.')}</li></ol>
  <div class="doux petit" style="margin-top:8px">${T('Une autre IA (clé d\'API, ton serveur) : Avancé → Assistant.','Another AI (API key, your server): Advanced → Assistant.','Otra IA (clave de API, tu servidor): Avanzado → Asistente.')}</div></div>`:''}
  <div class="section">${T('Langue','Language','Idioma')}</div><div class="carte">${choix('langue',[['auto',T('Celle de Windows','Windows language','La de Windows'),''],['fr','Français',''],['en','English',''],['es','Español','']])}</div>
- <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),''],['nuit','⚫ '+T('Nuit','Night','Noche'),T('Noir, pour le soir','Black, for the evening','Negro, para la noche')]])}</div>
+ <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),'']])}</div>
  <details class="plus" ${window.plusOuvert?'open':''} ontoggle="window.plusOuvert=this.open"><summary>${T('Avancé','Advanced','Avanzado')}</summary>
  <div class="section">${T('Assistant','Assistant','Asistente')}</div>
  <div class="carte"><div class="ligne" onclick="aller('assistant')"><div class="t"><b>${T('Donner un ordre à ton IA','Give your AI an order','Dar una orden a tu IA')}</b><span>${a.configure?T('Marche avec ','Runs on ','Funciona con ')+(a.moteur==='serveur'?T('mon serveur','my server','mi servidor'):esc(a.modeles[a.modele]||a.modele)):T('Pas encore réglé : une clé d\'API ou ton serveur','Not set up yet: an API key or your server','Aún sin configurar: una clave de API o tu servidor')}</span></div><div class="chev">›</div></div></div>
@@ -639,15 +639,9 @@ THEMES = {
     "sombre": {"fond": "#13101E", "carte": "#1E1830", "carte2": "#251E3B", "bord": "#2E2645", "texte": "#EEE9FF",
                "doux": "#A69DC4", "accent": "#B39DFF", "violet": "#7C5CFA", "ok": "#5EE6A0", "alerte": "#FFB45E",
                "erreur": "#FF7A85", "bouton": "#7C5CFA", "sur-bouton": "#FFFFFF", "danger": "#E5484D", "schema": "dark"},
-    # couleurs d'attente (à choisir par le propriétaire)
     "clair": {"fond": "#F6F3FF", "carte": "#FFFFFF", "carte2": "#EFEAFF", "bord": "#DDD5F5", "texte": "#1C1630",
               "doux": "#5E5680", "accent": "#6A4BE8", "violet": "#7C5CFA", "ok": "#0E9F62", "alerte": "#B86A00",
               "erreur": "#C62F3C", "bouton": "#6A4BE8", "sur-bouton": "#FFFFFF", "danger": "#C62F3C", "schema": "light"},
-    # couleurs d'attente ; noir pur (écrans OLED). Texte noir sur les boutons : leur fond est l'accent, plus clair que
-    # le violet (noir sur #5E48B8 se lirait mal)
-    "nuit": {"fond": "#000000", "carte": "#0D0B14", "carte2": "#141020", "bord": "#1E1830", "texte": "#CFC8E6",
-             "doux": "#7D7699", "accent": "#8E7AD6", "violet": "#5E48B8", "ok": "#3FAF78", "alerte": "#C98A3E",
-             "erreur": "#C25A64", "bouton": "#8E7AD6", "sur-bouton": "#000000", "danger": "#C25A64", "schema": "dark"},
 }
 THEME_SYSTEME_CLAIR, THEME_SYSTEME_SOMBRE = "clair", "sombre"  # « Système » : Windows en clair, en sombre
 
