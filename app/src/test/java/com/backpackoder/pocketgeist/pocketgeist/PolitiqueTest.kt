@@ -24,7 +24,7 @@ class PolitiqueTest {
         "clipboard/get", "clipboard/set",
         "overlay_offset", "overlay/offset", "overlay/set-visible", "overlay/visible", "overlay/is-visible", "socket_port",
         "screenshot", "state", "state_full", "state/liste", "a11y_tree", "a11y_tree_full", "phone_state",
-        "fichiers/lister", "fichiers/copier", "files/list", "files/download",
+        "fichiers/lister", "fichiers/copier", "fichiers/supprimer", "fichiers/espace", "files/list", "files/download",
         "files/upload", "files/delete", "files/fetch", "files/push",
         "files/upload-desactive", "files/delete-desactive", "files/fetch-desactive", "files/push-desactive",
         "install", "distant/etat", "distant/appel", "liaison/confirmer",
@@ -32,6 +32,13 @@ class PolitiqueTest {
         "/tap", "action.tap", "/action/tap", "/state_full?filter=true", "/screenshot?hideOverlay=true&format=jpeg",
         "/keyboard/input", "/session/question", "/fichiers/lister",
     )
+
+    @Test fun supprimerDesFichiersPasseParLeReglageDesFichiers() {
+        assertEquals(Politique.Categorie.FICHIERS, Politique.categorie("fichiers/supprimer"))
+        assertEquals(Politique.Categorie.ACCORD, Politique.categorie("fichiers/espace"))
+        // les anciennes routes d'effacement restent fermées
+        assertEquals(Politique.Categorie.REFUSE, Politique.categorie("files/delete"))
+    }
 
     @Test fun chaqueNomAccepteAUneCategorie() {
         for (nom in NOMS_ACCEPTES) assertNotNull("« $nom » n'a pas de catégorie", Politique.categorie(nom))

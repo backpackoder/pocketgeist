@@ -133,9 +133,10 @@ class ActionDispatcher(
                 val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
                 val ancienne = nom.startsWith("files/")
                 if (!ancienne) pilote.signalerSansEcran() // un outil sans écran : l'écran m'est rendu
-                val cle = if (nom == "fichiers/lister" || nom == "files/list") F.LISTER else F.COPIER
+                val cle = when (nom) { "fichiers/lister", "files/list" -> F.LISTER; "fichiers/supprimer" -> F.SUPPRIMER; else -> F.COPIER }
+                val quoi = when (cle) { F.LISTER -> "lister les fichiers du téléphone"; F.SUPPRIMER -> "supprimer des fichiers du téléphone"; else -> "copier des fichiers du téléphone" }
                 if (!F.permis(c, cle)) return ApiResponse.Error(if (ancienne) "FICHIERS_PROTEGES: réglage $cle désactivé." else
-                    "FICHIERS_PROTEGES: l'utilisateur n'a pas autorisé l'IA à ${if (cle == F.LISTER) "lister les fichiers du téléphone" else "copier des fichiers du téléphone"} " +
+                    "FICHIERS_PROTEGES: l'utilisateur n'a pas autorisé l'IA à $quoi " +
                         "(Pocketgeist → Réglages → Protections). Propose de l'activer (telephone_autoriser ou action autoriser, reglage=$cle).")
                 null
             }
@@ -558,6 +559,22 @@ class ActionDispatcher(
             }
 
             // les réglages des fichiers (Fichiers.permis) sont vérifiés par la porte (catégorie FICHIERS)
+            "fichiers/espace" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Fichiers.espace(c)) } catch (e: Exception) { ApiResponse.Error("Espace : ${e.message}") }
+            }
+            "fichiers/supprimer" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
+                F.acces()?.let { return ApiResponse.Error(it) }
+                fun liste(cle: String): List<String> = params.optJSONArray(cle)?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                    ?: params.optString(cle, "").split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }
+                val ids = liste("ids").mapNotNull { it.toLongOrNull() }
+                val chemins = params.optJSONArray("chemins")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                    ?: params.optString("chemins", "").split('\n').map { it.trim() }.filter { it.isNotEmpty() } // une virgule peut être dans un nom
+                if (ids.isEmpty() && chemins.isEmpty()) return ApiResponse.Error("Rien à supprimer : donne « ids » ou « chemins ».")
+                try { ApiResponse.RawObject(F.supprimer(c, ids, chemins)) } catch (e: Exception) { ApiResponse.Error("Suppression : ${e.message}") }
+            }
             "fichiers/lister", "fichiers/copier" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers

@@ -560,7 +560,34 @@ def outil_fichiers(a):
                     break
         os.replace(chemin + ".partiel", chemin)
         return f"Copié : {chemin} ({taille} octets), SHA-256 {empreinte.hexdigest()}."
-    raise Erreur("quoi : « lister » ou « copier ».")
+    if quoi == "espace":
+        r = appel(tel, "POST", "/fichiers/espace", {})
+        r = r.get("result", r) if isinstance(r, dict) else r
+        texte = f"Stockage : {r['libre'] / 1e9:.1f} Go libres sur {r['total'] / 1e9:.1f} Go."
+        if r.get("applis"):
+            texte += "\nApplis (appli + données, cache à part) :\n" + "\n".join(
+                f"{x['nom']} ({x['paquet']}) · {x['total'] / 1e9:.2f} Go (données {x['donnees'] / 1e9:.2f} Go, cache {x['cache'] / 1e9:.2f} Go)"
+                for x in r["applis"][:25])
+        elif r.get("applis_note"):
+            texte += "\n" + r["applis_note"]
+        return texte
+    if quoi == "supprimer":
+        ids = [int(x) for x in (a.get("ids") or ([a["id"]] if a.get("id") not in (None, "") else []))]
+        chemins = [str(x) for x in (a.get("chemins") or ([a["chemin"]] if a.get("chemin") else []))]
+        if not ids and not chemins:
+            raise Erreur("supprimer : donne « ids » (de la liste) ou « chemins » (ex. « Download/x.mp4 »).")
+        if any("\n" in c for c in chemins):
+            raise Erreur("supprimer : un chemin ne peut pas contenir de retour à la ligne.")
+        r = appel(tel, "POST", "/fichiers/supprimer", {"ids": ",".join(map(str, ids)), "chemins": "\n".join(chemins)}, delai=300)
+        r = r.get("result", r) if isinstance(r, dict) else r
+        if r.get("erreur"):
+            raise Erreur(r["erreur"])
+        lignes = [f"supprimé : {x['chemin']} · {x['taille']} o" for x in r.get("supprimes", [])]
+        lignes += [f"PAS supprimé : {x['demande']} ({x['raison']})" for x in r.get("echecs", [])]
+        return (f"{len(r.get('supprimes', []))} fichier(s) supprimé(s), {r.get('octets', 0) / 1e6:.1f} Mo ; "
+                f"{len(r.get('echecs', []))} échec(s). Espace libre après : {r['libre'] / 1e9:.2f} Go sur {r['total'] / 1e9:.1f} Go.\n"
+                + "\n".join(lignes))
+    raise Erreur("quoi : « lister », « copier », « espace » ou « supprimer ».")
 
 
 def outil_api(a):
@@ -579,7 +606,7 @@ def outil_autoriser(a):
     if "sans_seance" in str(r):
         return "Pas encore de séance acceptée : la personne doit d'abord t'autoriser (✓ dans la bulle) ; fais ton premier outil, puis redemande."
     if "inconnu" in str(r):
-        return ("Réglage inconnu : mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, "
+        return ("Réglage inconnu : mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, fichiers_supprimer, "
                 "presse_papiers_ia, arret_applis_ia, envoi_ia, ou appli:<paquet>.")
     fin = time.time() + 230
     while time.time() < fin:
@@ -667,16 +694,22 @@ OUTILS = {
     "telephone_terminer": (outil_terminer, "À appeler quand tu as FINI d'utiliser le téléphone (tâche faite ou abandonnée ; pour une question, telephone_question, sans terminer) : le halo s'éteint avec une animation de fin et la personne voit clairement que tu as terminé. La séance s'ouvre toute seule au premier outil.", {}, []),
     "telephone_a_toi": (outil_a_toi, "Quand la personne doit faire elle-même un geste que tu ne peux pas faire (Installer de Play Protect, saisir un mot de passe, valider une empreinte…) : geste = ce qu'elle doit faire, à l'impératif et court (ex. « appuie sur Installer »). C'est affiché sous la bulle, le pilotage se met en pause, et l'outil attend qu'elle appuie sur ▶ (10 min au plus). element = ce qu'il faut toucher, à donner CHAQUE FOIS que c'est possible : son texte exact (ex. « Installer » ; plusieurs noms séparés par « | », ex. « Mettre à jour|Update »), ou pour une icône sans texte son identifiant (« id:topbar_action_Settings ») ou sa position (« 1008,204 ») : Pocketgeist l'entoure en orange. Après ▶, vérifie à l'écran que c'est fait.",
                         {"geste": {"type": "string"}, "element": {"type": "string"}}, ["geste"]),
-    "telephone_autoriser": (outil_autoriser, "La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES, APPLI_PROTEGEE ou FICHIERS_PROTEGES) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, presse_papiers_ia, arret_applis_ia, envoi_ia (envoyer, payer, supprimer, publier : réponse « PROTEGE: ENVOI »), ou appli:<paquet> pour une appli interdite ; raison = une phrase, dans sa langue : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. Ensuite réessaie, ou fais autrement si elle refuse ; n'insiste jamais après un non.",
+    "telephone_autoriser": (outil_autoriser, "La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES, APPLI_PROTEGEE ou FICHIERS_PROTEGES) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, fichiers_lister, fichiers_copier, fichiers_supprimer, presse_papiers_ia, arret_applis_ia, envoi_ia (envoyer, payer, supprimer, publier : réponse « PROTEGE: ENVOI »), ou appli:<paquet> pour une appli interdite ; raison = une phrase, dans sa langue : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. Ensuite réessaie, ou fais autrement si elle refuse ; n'insiste jamais après un non.",
                             {"reglage": {"type": "string"}, "raison": {"type": "string"}}, ["reglage"]),
     "telephone_fichiers": (outil_fichiers, "Les fichiers du téléphone, sans toucher à l'écran (à préférer à l'appli Fichiers). quoi=lister : tous les fichiers "
                            "d'un type (type = photos, videos, audio, documents, archives, telechargements, tout) ou d'un dossier (dossier = début du chemin, "
                            "ex. « DCIM/Camera »), corbeille comprise (corbeille=false pour l'exclure) : nombre, taille, et la liste complète dans un fichier "
                            "JSON sur ce serveur. quoi=copier : copie le fichier « id » (de la liste ; « nom » pour le nommer) sur ce serveur et donne son "
-                           "empreinte SHA-256. Chaque action a son réglage dans Pocketgeist, désactivé par défaut : FICHIERS_PROTEGES = propose-le "
-                           "avec telephone_autoriser (reglage fichiers_lister ou fichiers_copier) ; FICHIERS_ACCES = il manque l'accès à tous les fichiers.",
-                           {"quoi": {"type": "string", "enum": ["lister", "copier"]}, "type": {"type": "string"}, "dossier": {"type": "string"},
-                            "corbeille": {"type": "boolean"}, "id": {"type": "integer"}, "nom": {"type": "string"}}, ["quoi"]),
+                           "empreinte SHA-256. quoi=espace : stockage libre et total, et la taille de chaque appli si Pocketgeist a l'accès aux données "
+                           "d'utilisation. quoi=supprimer : supprime DÉFINITIVEMENT (sans corbeille) les fichiers « ids » (de la liste) et/ou « chemins » "
+                           "(ex. « Download/Meta AI/x.mp4 » ; 500 au plus par appel ; jamais un dossier ni Android/) ; la galerie est mise à jour tout de "
+                           "suite ; la réponse liste ce qui est supprimé avec les tailles, les échecs, et l'espace libre après. Ne supprime que ce dont "
+                           "une copie vérifiée existe ailleurs, ou ce que la personne a demandé. Lister, copier et supprimer ont chacun leur réglage dans "
+                           "Pocketgeist, désactivé par défaut : FICHIERS_PROTEGES = propose-le avec telephone_autoriser (reglage fichiers_lister, "
+                           "fichiers_copier ou fichiers_supprimer) ; FICHIERS_ACCES = il manque l'accès à tous les fichiers.",
+                           {"quoi": {"type": "string", "enum": ["lister", "copier", "espace", "supprimer"]}, "type": {"type": "string"}, "dossier": {"type": "string"},
+                            "corbeille": {"type": "boolean"}, "id": {"type": "integer"}, "nom": {"type": "string"},
+                            "ids": {"type": "array", "items": {"type": "integer"}}, "chemins": {"type": "array", "items": {"type": "string"}}}, ["quoi"]),
     "telephone_api": (outil_api, "Appel direct à l'API locale de Pocketgeist (cas non couverts : presse-papiers, fichiers, réglages…). Doc : mcp/README.md du dépôt Pocketgeist.",
                       {"methode": {"type": "string", "enum": ["GET", "POST"]}, "chemin": {"type": "string"}, "donnees": {"type": "object"}}, ["chemin"]),
 }

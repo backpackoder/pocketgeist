@@ -528,4 +528,8 @@
     <string name="pg_geste_capture">une capture d\'écran</string>
     <string name="pg_reprise_a_toi">Je vérifie ce que tu as fait</string>
     <string name="pg_reprise_relit">Je relis l\'écran</string>
+    <string name="pg_fichiers_supprimer">Laisser l\'IA supprimer des fichiers</string>
+    <string name="pg_fichiers_supprimer_detail">Désactivé : l\'IA ne peut rien effacer. Activé : l\'IA peut supprimer définitivement des fichiers qu\'elle désigne (photos, vidéos, téléchargements), sans corbeille. Les dossiers des applis restent hors d\'atteinte.</string>
+    <string name="pg_avert_fichiers_supprimer">L\'IA pourra effacer définitivement des fichiers de ton téléphone, sans corbeille ni confirmation à chaque fois. Active-le seulement si tes fichiers sont copiés ailleurs et si tu fais confiance à l\'IA que tu utilises.</string>
+    <string name="pg_droit_fichiers_supprimer">supprimer définitivement des fichiers du téléphone</string>
 </resources>

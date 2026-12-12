@@ -782,6 +782,12 @@ const OUTILS = {
   telephone_touche: ["Touche système : " + Object.keys(TOUCHES).join(", ") + ".", { touche: { type: "string", enum: Object.keys(TOUCHES) } }, ["touche"], async (s, a) => (await GESTES.touche(s, a)) + (await apres(s))],
   telephone_ecrire: ["Écrit du texte dans le champ désigné par champ (son texte ou indice), sinon dans le champ actif.",
     { texte: { type: "string" }, champ: { type: "string" }, effacer: { type: "boolean" } }, ["texte"], async (s, a) => (await ecrire(s, a)) + (await apres(s, 500))],
+  telephone_stockage: ["Espace de stockage du téléphone : libre et total, et la taille de chaque appli (les plus grosses d'abord) si Pocketgeist a l'accès aux données d'utilisation.", {}, [], async (s) => {
+    const r = await geste(s, "fichiers/espace", {});
+    let t = `Stockage : ${(r.libre / 1e9).toFixed(1)} Go libres sur ${(r.total / 1e9).toFixed(1)} Go.`;
+    if (r.applis && r.applis.length) t += "\n" + r.applis.slice(0, 25).map((x) => `${x.nom} (${x.paquet}) · ${(x.total / 1e9).toFixed(2)} Go (données ${(x.donnees / 1e9).toFixed(2)} Go, cache ${(x.cache / 1e9).toFixed(2)} Go)`).join("\n");
+    else if (r.applis_note) t += "\n" + r.applis_note;
+    return t; }],
   telephone_applis: ["Liste les applis lançables (nom = paquet).", {}, [], async (s) => { const r = await geste(s, "packages", {}); return ((r && r.packages) || r || []).map((p) => `${p.label} = ${p.packageName}`).join("\n"); }],
   telephone_ouvrir: ["Ouvre une appli par son nom affiché ou son paquet.", { appli: { type: "string" } }, ["appli"], async (s, a) => (await ouvrir(s, a)) + (await apres(s, 1500))],
   telephone_raccourci: ["Action Android directe sans menus : type=alarme (heure, minute, message), minuteur (secondes, message), web (url), carte (lieu), numero (numero : clavier d'appel sans appeler), reglages (page : " + Object.keys(REGLAGES).join(", ") + ").",

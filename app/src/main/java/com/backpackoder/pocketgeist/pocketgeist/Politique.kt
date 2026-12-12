@@ -25,11 +25,11 @@ object Politique {
         ACTION,
         /** Installe des applis (télécharge un APK) : comme ACTION, jamais par le serveur local HTTP. */
         INSTALLATION,
-        /** Lit des fichiers du téléphone : accord + réglages des fichiers (Fichiers.permis). */
+        /** Les fichiers du téléphone (lister, copier, supprimer) : accord + le réglage de chacun (Fichiers.permis). */
         FICHIERS,
         /** Un réglage de Pocketgeist : seulement la liaison locale, depuis le serveur local HTTP, avec « réglages » accordé. */
         REGLAGE_POCKETGEIST,
-        /** Toujours refusé : écrire, effacer ou envoyer des fichiers ; changer les liaisons de Pocketgeist (connecteur, distant). */
+        /** Toujours refusé : écrire ou envoyer des fichiers, les anciennes routes ; changer les liaisons de Pocketgeist (connecteur, distant). */
         REFUSE,
         /** Traité par le connecteur (Connecteur.executer) avant le dispatcher : refusé s'il arrive jusqu'au dispatcher. */
         CONNECTEUR_SEUL,
@@ -84,8 +84,9 @@ object Politique {
         "app/stop" to Regle(Categorie.ACTION, droit = DROIT_ARRET_APPLIS),
         "clipboard/set" to Regle(Categorie.ACTION, droit = DROIT_PRESSE_PAPIERS),
         "install" to Regle(Categorie.INSTALLATION, Liaisons.SANS_HTTP),
-        // fichiers (lecture seulement)
-        "fichiers/lister" to F, "fichiers/copier" to F, "files/list" to F, "files/download" to F,
+        // fichiers : lister, copier, supprimer (chacun son réglage) ; l'espace de stockage avec l'accord seulement
+        "fichiers/lister" to F, "fichiers/copier" to F, "fichiers/supprimer" to F, "files/list" to F, "files/download" to F,
+        "fichiers/espace" to A,
         // réglages de Pocketgeist
         "reglages/websocket" to Regle(Categorie.REGLAGE_POCKETGEIST, Liaisons.HTTP_SEUL),
         "reglages/connecteur" to R, "reglages/distant" to R,

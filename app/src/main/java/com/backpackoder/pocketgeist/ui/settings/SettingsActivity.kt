@@ -227,6 +227,9 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val swCopier = e.interrupteur(protections, getString(R.string.pg_fichiers_copier), getString(R.string.pg_fichiers_copier_detail))
         swCopier.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER)
         avecAvertissement(swCopier, R.string.pg_avert_fichiers_copier) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER, it) }
+        val swSupprimer = e.interrupteur(protections, getString(R.string.pg_fichiers_supprimer), getString(R.string.pg_fichiers_supprimer_detail))
+        swSupprimer.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.SUPPRIMER)
+        avecAvertissement(swSupprimer, R.string.pg_avert_fichiers_supprimer) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.SUPPRIMER, it) }
         // presse-papiers et arrêt d'applis : chacun son droit, éteint par défaut (lot 2 de l'évaluation, 15/11/2026)
         for ((cle, titre, detail) in listOf(Triple("presse_papiers_ia", R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail),
                 Triple("arret_applis_ia", R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail),

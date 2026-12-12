@@ -825,6 +825,7 @@ object Pilotage {
     private val DROITS = mapOf("mdp_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_mdp, "connexion_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_connexion,
         "reglages_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_reglages, "install_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_install,
         Fichiers.LISTER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_lister, Fichiers.COPIER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_copier,
+        Fichiers.SUPPRIMER to com.backpackoder.pocketgeist.R.string.pg_droit_fichiers_supprimer,
         "presse_papiers_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_presse_papiers, "arret_applis_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_arret_applis,
         "envoi_ia" to com.backpackoder.pocketgeist.R.string.pg_droit_envoi)
     /** Un droit éteint par défaut, accordé pour la séance (bulle) ou pour toujours (bulle ou réglages). */

@@ -524,4 +524,8 @@
     <string name="pg_geste_capture">a screenshot</string>
     <string name="pg_reprise_a_toi">Checking what you did</string>
     <string name="pg_reprise_relit">Reading the screen again</string>
+    <string name="pg_fichiers_supprimer">Let the AI delete files</string>
+    <string name="pg_fichiers_supprimer_detail">Off: the AI cannot erase anything. On: the AI can permanently delete files it names (photos, videos, downloads), with no trash. App folders stay out of reach.</string>
+    <string name="pg_avert_fichiers_supprimer">The AI will be able to permanently erase files from your phone, with no trash and no confirmation each time. Only turn this on if your files are copied elsewhere and you trust the AI you use.</string>
+    <string name="pg_droit_fichiers_supprimer">permanently delete files from the phone</string>
 </resources>
