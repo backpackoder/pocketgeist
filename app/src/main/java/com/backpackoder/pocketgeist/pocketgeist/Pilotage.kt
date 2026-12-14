@@ -136,6 +136,8 @@ object Pilotage {
     @Volatile private var sessionPilote: String? = null
     /** Session de l'IA qui envoie la requête HTTP en cours (en-tête X-Pocketgeist-Session). */
     val sessionRequete = ThreadLocal<String>()
+    /** Cette IA a-t-elle une séance acceptée en ce moment ? */
+    fun aUneSeance(session: String) = (seanceOuverte || accordDonne) && sessionPilote != null && sessionPilote == idExterne(session)
     /** Une annonce vient-elle de l'IA qui pilote (ou de personne d'autre en ce moment) ? */
     fun annonceDeLaSessionQuiPilote(session: String): Boolean {
         val p = sessionPilote ?: return true

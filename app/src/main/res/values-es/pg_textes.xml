@@ -532,4 +532,6 @@
     <string name="pg_fichiers_supprimer_detail">Desactivado: la IA no puede borrar nada. Activado: la IA puede borrar definitivamente los archivos que indique (fotos, vídeos, descargas), sin papelera. Las carpetas de las apps quedan fuera de su alcance.</string>
     <string name="pg_avert_fichiers_supprimer">La IA podrá borrar definitivamente archivos de tu teléfono, sin papelera ni confirmación cada vez. Actívalo solo si tus archivos están copiados en otro sitio y confías en la IA que usas.</string>
     <string name="pg_droit_fichiers_supprimer">borrar definitivamente archivos del teléfono</string>
+    <string name="pg_espace_sans_seance">Dejar que la IA lea el espacio libre sin sesión</string>
+    <string name="pg_espace_sans_seance_detail">Desactivado: cada lectura del almacenamiento pide tu permiso en la burbuja. Activado: tu IA puede leer el espacio libre y total en cualquier momento, sin burbuja ni halo, por ejemplo para una comprobación automática. La lista de apps y su tamaño siguen necesitando una sesión.</string>
 </resources>

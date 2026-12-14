@@ -528,4 +528,6 @@
     <string name="pg_fichiers_supprimer_detail">Off: the AI cannot erase anything. On: the AI can permanently delete files it names (photos, videos, downloads), with no trash. App folders stay out of reach.</string>
     <string name="pg_avert_fichiers_supprimer">The AI will be able to permanently erase files from your phone, with no trash and no confirmation each time. Only turn this on if your files are copied elsewhere and you trust the AI you use.</string>
     <string name="pg_droit_fichiers_supprimer">permanently delete files from the phone</string>
+    <string name="pg_espace_sans_seance">Let the AI read free space without a session</string>
+    <string name="pg_espace_sans_seance_detail">Off: every storage check asks for your OK in the bubble. On: your AI can read free and total space at any time, with no bubble or halo, for example for an automatic check. The list of apps and their sizes still need a session.</string>
 </resources>

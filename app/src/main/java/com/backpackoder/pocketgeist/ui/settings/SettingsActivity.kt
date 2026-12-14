@@ -227,6 +227,9 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val swCopier = e.interrupteur(protections, getString(R.string.pg_fichiers_copier), getString(R.string.pg_fichiers_copier_detail))
         swCopier.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER)
         avecAvertissement(swCopier, R.string.pg_avert_fichiers_copier) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER, it) }
+        val swEspace = e.interrupteur(protections, getString(R.string.pg_espace_sans_seance), getString(R.string.pg_espace_sans_seance_detail))
+        swEspace.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.espaceSansSeance(this)
+        swEspace.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.ESPACE_SANS_SEANCE, v) }
         val swSupprimer = e.interrupteur(protections, getString(R.string.pg_fichiers_supprimer), getString(R.string.pg_fichiers_supprimer_detail))
         swSupprimer.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.SUPPRIMER)
         avecAvertissement(swSupprimer, R.string.pg_avert_fichiers_supprimer) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.SUPPRIMER, it) }

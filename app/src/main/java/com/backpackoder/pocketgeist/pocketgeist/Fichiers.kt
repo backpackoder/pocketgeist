@@ -21,6 +21,10 @@ object Fichiers {
     const val LISTER = "fichiers_lister"
     const val COPIER = "fichiers_copier"
     const val SUPPRIMER = "fichiers_supprimer"
+    /** Lire l'espace libre et total sans séance (ni accord, ni bulle, ni halo), pour une vérification automatique : réglage
+     *  seulement (jamais accordé par la bulle), désactivé par défaut (14/12/2026). La taille par appli reste dans une séance. */
+    const val ESPACE_SANS_SEANCE = "fichiers_espace_sans_seance"
+    fun espaceSansSeance(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ESPACE_SANS_SEANCE, false)
     private const val SUPPRESSIONS_MAX = 500
     private const val MORCEAU_MAX = 8 * 1024 * 1024
     private const val LIGNES_MAX = 20_000
@@ -108,9 +112,10 @@ object Fichiers {
 
     /** L'espace de stockage interne : libre et total ; par appli (les plus grosses d'abord) si Pocketgeist a l'accès aux
      *  statistiques d'utilisation, sinon « applis_acces » = false. */
-    fun espace(c: Context): JSONObject {
+    fun espace(c: Context, sansSeance: Boolean = false): JSONObject {
         val stat = android.os.StatFs(Environment.getDataDirectory().absolutePath)
         val r = JSONObject().put("libre", stat.availableBytes).put("total", stat.totalBytes)
+        if (sansSeance) return r.put("sans_seance", true) // libre et total seulement : la liste des applis demande une séance
         val ops = c.getSystemService(android.app.AppOpsManager::class.java)
         @Suppress("DEPRECATION")
         val acces = ops?.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName) ==

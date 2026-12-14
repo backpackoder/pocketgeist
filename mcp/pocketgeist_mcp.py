@@ -701,7 +701,8 @@ OUTILS = {
                            "ex. « DCIM/Camera »), corbeille comprise (corbeille=false pour l'exclure) : nombre, taille, et la liste complète dans un fichier "
                            "JSON sur ce serveur. quoi=copier : copie le fichier « id » (de la liste ; « nom » pour le nommer) sur ce serveur et donne son "
                            "empreinte SHA-256. quoi=espace : stockage libre et total, et la taille de chaque appli si Pocketgeist a l'accès aux données "
-                           "d'utilisation. quoi=supprimer : supprime DÉFINITIVEMENT (sans corbeille) les fichiers « ids » (de la liste) et/ou « chemins » "
+                           "d'utilisation ; n'ouvre pas de séance : avec le réglage « Laisser l'IA lire l'espace libre sans séance » "
+                           "(fichiers_espace_sans_seance), répond sans bulle (libre et total seulement) ; sinon la bulle demande l'accord. quoi=supprimer : supprime DÉFINITIVEMENT (sans corbeille) les fichiers « ids » (de la liste) et/ou « chemins » "
                            "(ex. « Download/Meta AI/x.mp4 » ; 500 au plus par appel ; jamais un dossier ni Android/) ; la galerie est mise à jour tout de "
                            "suite ; la réponse liste ce qui est supprimé avec les tailles, les échecs, et l'espace libre après. Ne supprime que ce dont "
                            "une copie vérifiée existe ailleurs, ou ce que la personne a demandé. Lister, copier et supprimer ont chacun leur réglage dans "
@@ -728,7 +729,11 @@ def executer(nom, args):
     if nom != "telephone_appairer":
         args.setdefault("telephone", defaut())
     fonction = OUTILS[nom][0]
-    if nom not in ("telephone_appairer", "telephone_terminer"):
+    # l'espace de stockage seul n'ouvre pas de séance : avec le réglage « fichiers_espace_sans_seance » de Pocketgeist, il
+    # répond sans bulle ni halo ; sans ce réglage, Pocketgeist demande l'accord comme pour le reste (14/12/2026)
+    espace_seul = (nom == "telephone_fichiers" and str(args.get("quoi") or "").strip().lower() == "espace") or \
+        (nom == "telephone_api" and str(args.get("chemin") or "").split("?")[0].rstrip("/") == "/fichiers/espace")
+    if nom not in ("telephone_appairer", "telephone_terminer") and not espace_seul:
         ouvrir_seance(args["telephone"])
         web = bool(args.pop("web", False))
         if args.get("annonce") or web:

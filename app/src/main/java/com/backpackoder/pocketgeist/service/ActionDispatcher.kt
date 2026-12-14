@@ -100,6 +100,13 @@ class ActionDispatcher(
             else -> "PROTEGE: « $nom » passe seulement par le connecteur, pas par cette liaison."
         })
         val service = PocketgeistAccessibilityService.getInstance()
+        // l'espace libre et total sans séance, si la personne l'a permis (réglage éteint par défaut) : ni accord, ni bulle,
+        // ni halo ; une IA qui a déjà sa séance garde la réponse complète (taille par appli)
+        if (nom == "fichiers/espace" && service != null && com.backpackoder.pocketgeist.pocketgeist.Fichiers.espaceSansSeance(service) &&
+            !pilote.aUneSeance(if (http) pilote.sessionRequete.get().orEmpty() else params.optString("_seance"))) {
+            params.put("_sans_seance", true)
+            return null
+        }
         // l'accord de la séance (réglage « Avant que l'IA commence ») ; une IA à la fois
         if (!Politique.sansAccord(categorie)) {
             val seance = if (http) pilote.sessionRequete.get().orEmpty() else params.optString("_seance")
@@ -561,7 +568,7 @@ class ActionDispatcher(
             // les réglages des fichiers (Fichiers.permis) sont vérifiés par la porte (catégorie FICHIERS)
             "fichiers/espace" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
-                try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Fichiers.espace(c)) } catch (e: Exception) { ApiResponse.Error("Espace : ${e.message}") }
+                try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Fichiers.espace(c, params.optBoolean("_sans_seance", false))) } catch (e: Exception) { ApiResponse.Error("Espace : ${e.message}") }
             }
             "fichiers/supprimer" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")

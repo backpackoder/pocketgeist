@@ -532,4 +532,6 @@
     <string name="pg_fichiers_supprimer_detail">Désactivé : l\'IA ne peut rien effacer. Activé : l\'IA peut supprimer définitivement des fichiers qu\'elle désigne (photos, vidéos, téléchargements), sans corbeille. Les dossiers des applis restent hors d\'atteinte.</string>
     <string name="pg_avert_fichiers_supprimer">L\'IA pourra effacer définitivement des fichiers de ton téléphone, sans corbeille ni confirmation à chaque fois. Active-le seulement si tes fichiers sont copiés ailleurs et si tu fais confiance à l\'IA que tu utilises.</string>
     <string name="pg_droit_fichiers_supprimer">supprimer définitivement des fichiers du téléphone</string>
+    <string name="pg_espace_sans_seance">Laisser l\'IA lire l\'espace libre sans séance</string>
+    <string name="pg_espace_sans_seance_detail">Désactivé : chaque lecture de l\'espace de stockage demande ton accord dans la bulle. Activé : ton IA peut lire l\'espace libre et total à tout moment, sans bulle ni halo, par exemple pour une vérification automatique. La liste des applis et leur taille demandent toujours une séance.</string>
 </resources>
