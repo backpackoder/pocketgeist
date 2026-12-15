@@ -2704,7 +2704,7 @@ object Pilotage {
 
     private fun masque(oui: Boolean) {
         val wm = (bulle ?: return).context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        listOf(bulle to bulleParams, menu to menuParams, ficheCadre to ficheParams).forEach { (vue, params) ->
+        listOf(bulle to bulleParams, menu to menuParams, ficheCadre to ficheParams, fleche to flecheParams).forEach { (vue, params) ->
             if (vue == null || params == null) return@forEach
             params.flags = if (oui) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                            else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -2730,7 +2730,8 @@ object Pilotage {
         principal.post {
             try {
                 val marge = (12 * cadre.resources.displayMetrics.density).toInt()
-                val touche = listOfNotNull(cadre, menu?.takeIf { it.visibility == View.VISIBLE }, ficheCadre?.takeIf { it.visibility == View.VISIBLE }).any { vue ->
+                val touche = listOfNotNull(cadre, menu?.takeIf { it.visibility == View.VISIBLE }, ficheCadre?.takeIf { it.visibility == View.VISIBLE },
+                        fleche?.takeIf { it.visibility == View.VISIBLE }).any { vue ->
                     val pos = IntArray(2); vue.getLocationOnScreen(pos)
                     points.any { (x, y) -> x >= pos[0] - marge && x <= pos[0] + vue.width + marge && y >= pos[1] - marge && y <= pos[1] + vue.height + marge }
                 }
@@ -2741,13 +2742,18 @@ object Pilotage {
                     else if (fin != traversableJusqua) {
                         traversableJusqua = fin
                         masque(true); principal.removeCallbacks(retablirBulle); principal.postDelayed(retablirBulle, fin - maintenant)
+                        vientDeMasquer = true
                     }
                 }
             } finally { verrou.countDown() }
         }
         verrou.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        // Android applique « traversable » aux touchers un peu après : sans cette attente, le geste de l'IA arrivait encore
+        // sur le texte de la bulle et l'agrandissait ou le repliait (15/12/2026)
+        if (vientDeMasquer) { vientDeMasquer = false; Thread.sleep(150) }
         return permis
     }
+    @Volatile private var vientDeMasquer = false
 
     /** Captures d'écran : bulle et halo restent visibles pour l'instant (mise au point de la bulle). */
     var cacherPendantCapture = false
