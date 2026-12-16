@@ -103,12 +103,11 @@ Page publique : https://pocketgeist.pages.dev/confidentialite.html (source `site
 ## Leçons
 
 - 27/11/2026 : les boutons de la bulle vivent dans leur propre fenêtre (`menu`) : ils ne doivent jamais s'ouvrir sans la bulle à l'écran, ni lui survivre. La 1.48.x ouvrait les boutons chaque fois que la bulle revenait du bord, y compris au déverrouillage hors séance : Stop, Pause, ?, son sont restés seuls à l'écran toute la nuit sur un téléphone. Corrigé en 1.50.4 (`ouvrirBulle` refuse sans bulle visible, seul un toucher de la personne ouvre les boutons, la bulle cachée ferme ses boutons même en pause). Pour comprendre un incident : `POST /action/journal` (lecture seule) ; ne pas appeler `session/etat`, qui compte comme présence de l'IA et prolonge la séance.
+- 16/12/2026 : les touches Alt, Ctrl et Shift étaient envoyées « étendues » par `uia.SendKeys`, donc comme leur version de droite ; sur un clavier français, Alt droite est AltGr : Alt+F4, Alt+Tab… ne faisaient rien (outil Shortcut de l'IA compris). Seules les touches vraiment étendues portent maintenant ce drapeau (`uia/core.py`, `_drapeaux`).
 
 ## Essai d'installation à partir de zéro (27/11/2026)
 
 Sur le téléphone virtuel : APK de la page, `pm clear`, accessibilité coupée, `appops set … ACCESS_RESTRICTED_SETTINGS deny` (état d'une appli téléchargée par un navigateur). Parcours vérifié : accueil « À configurer » ; accessibilité → Android refuse (« Paramètre restreint ») ; étape 2 du guide → fiche de l'appli, menu ⋮, « Autoriser les paramètres restreints » (ce menu n'existe qu'après ce premier refus : l'étape doit rester après celle de l'accessibilité) ; accessibilité activée ; code de connexion ; connexion comme l'appli Claude (OAuth) ; demande d'accord dans la bulle avec le nom de l'IA ; ✓ ; l'IA lit l'écran ; « terminer » efface la bulle ; « Déconnecter l'appli Claude » coupe l'accès (401) et le téléphone se réinscrit à neuf. Défaut trouvé et corrigé : à la première utilisation, la liaison et la demande de code s'inscrivaient en même temps sous deux identifiants ; l'appli Claude se reliait à celui qui n'était jamais en ligne (inscription exclusive, Android 1.50.5, PC 139).
-
-- 16/12/2026 : les touches Alt, Ctrl et Shift étaient envoyées « étendues » par `uia.SendKeys`, donc comme leur version de droite ; sur un clavier français, Alt droite est AltGr : Alt+F4, Alt+Tab… ne faisaient rien (outil Shortcut de l'IA compris). Seules les touches vraiment étendues portent maintenant ce drapeau (`uia/core.py`, `_drapeaux`).
 
 ## Compiler
 
