@@ -692,7 +692,9 @@ object Pilotage {
     // L'utilisateur peut l'y autoriser (Réglages → Pendant le pilotage). Lire ces écrans reste possible.
     /** L'écran au premier plan est celui de Pocketgeist (réglages, code d'appairage…) : l'IA ne le lit pas, sauf pendant le tutoriel. */
     fun ecranDePocketgeist(s0: AccessibilityService): Boolean = !Tutoriel.enCours &&
-        try { s0.rootInActiveWindow?.packageName?.toString() == s0.packageName } catch (_: Exception) { false }
+        try { s0.rootInActiveWindow?.packageName?.toString() == s0.packageName } catch (_: Exception) { false } &&
+        // le navigateur intégré est le seul écran de Pocketgeist que l'IA peut lire et piloter (16/12/2026)
+        !com.backpackoder.pocketgeist.ui.NavigateurActivity.auPremierPlan
     fun reglagesAutorises(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("reglages_ia", false) || "reglages_ia" in permis
     fun setReglagesAutorises(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("reglages_ia", v).apply()
 

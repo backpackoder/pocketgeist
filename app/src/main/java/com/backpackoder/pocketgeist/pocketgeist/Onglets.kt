@@ -43,7 +43,7 @@ object Onglets {
         }
         val elements = listOf(
             Triple(ACCUEIL, R.drawable.ic_pg_accueil, R.string.pg_onglet_accueil),
-            Triple(MONCLOUD, R.drawable.ic_pg_nuage, R.string.pg_onglet_moncloud),
+            Triple(MONCLOUD, R.drawable.ic_pg_appareils, R.string.pg_onglet_appareils), // « Appareils » : navigateur, Mon cloud, autres appareils (16/12/2026)
             Triple(REGLAGES, R.drawable.ic_pg_reglages, R.string.pg_reglages),
         )
         val pastilles = ArrayList<View>(); val icones = ArrayList<ImageView>(); val libelles = ArrayList<TextView>()

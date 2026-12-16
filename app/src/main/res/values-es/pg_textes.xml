@@ -559,4 +559,27 @@
     <string name="pg_compte_err_trop">Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.</string>
     <string name="pg_compte_err_envoi">No se ha podido enviar el correo: inténtalo más tarde.</string>
     <string name="pg_compte_err_reseau">Sin respuesta del servidor de Pocketgeist: comprueba la conexión a Internet.</string>
+    <string name="pg_onglet_appareils">Dispositivos</string>
+    <string name="pg_app_sous_titre">Navegadores y teléfonos que tu IA puede usar</string>
+    <string name="pg_app_nav_titre">Navegador de este teléfono</string>
+    <string name="pg_app_nav_detail">Cada sesión tiene sus propios inicios de sesión en los sitios, separados de las otras sesiones y de tu navegador habitual.</string>
+    <string name="pg_app_nav_detail_commun">En este teléfono, las sesiones comparten los mismos inicios de sesión (Android System WebView es demasiado antiguo para separarlos).</string>
+    <string name="pg_app_nav_nouvelle">Nueva sesión en blanco</string>
+    <string name="pg_app_nav_aucune">Todavía no hay ninguna sesión.</string>
+    <string name="pg_app_nav_options">Opciones de %1$s</string>
+    <string name="pg_app_nav_ouvrir">Abrir</string>
+    <string name="pg_app_nav_renommer">Renombrar</string>
+    <string name="pg_app_nav_supprimer">Eliminar</string>
+    <string name="pg_app_nav_nom">Nombre de la sesión</string>
+    <string name="pg_app_nav_enregistrer">Guardar</string>
+    <string name="pg_app_nav_supprimer_titre">¿Eliminar «%1$s»?</string>
+    <string name="pg_app_nav_supprimer_detail">Se borran sus inicios de sesión, su historial y sus cookies. Los archivos descargados se quedan.</string>
+    <string name="pg_app_cloud_titre">Mi nube</string>
+    <string name="pg_app_cloud_detail">El navegador y el teléfono alojados en tu servidor (NAS, VPS o PC Linux).</string>
+    <string name="pg_app_cloud_ouvrir">Abrir %1$s</string>
+    <string name="pg_nav_seance">Sesión</string>
+    <string name="pg_nav_retour">Página anterior</string>
+    <string name="pg_nav_adresse">Dirección o búsqueda</string>
+    <string name="pg_nav_recharger">Recargar</string>
+    <string name="pg_nav_telechargement">Descargando %1$s</string>
 </resources>

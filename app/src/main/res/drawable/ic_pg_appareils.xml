@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocketgeist : l'onglet « Appareils » (un écran d'ordinateur et un téléphone) ; 16/12/2026 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M14,15H4a2,2 0,0 1,-2 -2V6a2,2 0,0 1,2 -2h13a2,2 0,0 1,2 2v1M8,19h6M11,15v4"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M17,10h3a1.5,1.5 0,0 1,1.5 1.5v7a1.5,1.5 0,0 1,-1.5 1.5h-3a1.5,1.5 0,0 1,-1.5 -1.5v-7A1.5,1.5 0,0 1,17 10zM18.3,17.5h0.4"/>
+</vector>

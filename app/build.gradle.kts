@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.java.websocket)
     // Pocketgeist : assistant intégré, Claude par la bibliothèque officielle d'Anthropic
     implementation("com.anthropic:anthropic-java:3.2.0")
+    implementation("androidx.webkit:webkit:1.11.0") // profils séparés du navigateur intégré (une séance = un profil)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.mockk)

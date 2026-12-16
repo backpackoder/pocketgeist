@@ -559,4 +559,27 @@
     <string name="pg_compte_err_trop">Trop de demandes : réessaie dans une heure.</string>
     <string name="pg_compte_err_envoi">L\'e-mail n\'a pas pu partir : réessaie plus tard.</string>
     <string name="pg_compte_err_reseau">Pas de réponse du serveur de Pocketgeist : vérifie la connexion à Internet.</string>
+    <string name="pg_onglet_appareils">Appareils</string>
+    <string name="pg_app_sous_titre">Navigateurs et téléphones que ton IA peut utiliser</string>
+    <string name="pg_app_nav_titre">Navigateur de ce téléphone</string>
+    <string name="pg_app_nav_detail">Chaque séance a ses propres connexions aux sites, séparées des autres séances et de ton navigateur habituel.</string>
+    <string name="pg_app_nav_detail_commun">Sur ce téléphone, les séances partagent les mêmes connexions aux sites (version d\'Android System WebView trop ancienne pour les séparer).</string>
+    <string name="pg_app_nav_nouvelle">Nouvelle séance vierge</string>
+    <string name="pg_app_nav_aucune">Aucune séance pour l\'instant.</string>
+    <string name="pg_app_nav_options">Options de %1$s</string>
+    <string name="pg_app_nav_ouvrir">Ouvrir</string>
+    <string name="pg_app_nav_renommer">Renommer</string>
+    <string name="pg_app_nav_supprimer">Supprimer</string>
+    <string name="pg_app_nav_nom">Nom de la séance</string>
+    <string name="pg_app_nav_enregistrer">Enregistrer</string>
+    <string name="pg_app_nav_supprimer_titre">Supprimer « %1$s » ?</string>
+    <string name="pg_app_nav_supprimer_detail">Ses connexions aux sites, son historique et ses cookies sont effacés. Les fichiers téléchargés restent.</string>
+    <string name="pg_app_cloud_titre">Mon cloud</string>
+    <string name="pg_app_cloud_detail">Le navigateur et le téléphone hébergés sur ton serveur (NAS, VPS ou PC Linux).</string>
+    <string name="pg_app_cloud_ouvrir">Ouvrir %1$s</string>
+    <string name="pg_nav_seance">Séance</string>
+    <string name="pg_nav_retour">Page précédente</string>
+    <string name="pg_nav_adresse">Adresse ou recherche</string>
+    <string name="pg_nav_recharger">Recharger</string>
+    <string name="pg_nav_telechargement">Téléchargement de %1$s</string>
 </resources>

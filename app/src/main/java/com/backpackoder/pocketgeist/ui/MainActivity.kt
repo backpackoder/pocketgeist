@@ -30,7 +30,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
     private lateinit var etatAssistant: android.widget.TextView
     private lateinit var navigateur: android.widget.LinearLayout
     private lateinit var etatNavigateur: android.widget.TextView
-    private lateinit var monCloud: MonCloudPage
+    private lateinit var monCloud: AppareilsPage // l'onglet « Appareils » (Mon cloud en fait partie : 16/12/2026)
     private lateinit var barre: com.backpackoder.pocketgeist.pocketgeist.Onglets.Barre
     private var onglet = com.backpackoder.pocketgeist.pocketgeist.Onglets.ACCUEIL
 
@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
         etatNavigateur = e.note(navigateur, "")
         e.bouton(navigateur, "🖥  " + getString(R.string.pg_navigateur_ouvrir), plein = true) {
             // un cloud du kit : sa page Mon cloud (onglet) ; un autre appareil distant : la vue de son écran, comme avant
-            if (com.backpackoder.pocketgeist.pocketgeist.MonCloud.relie(this)) { choisir(com.backpackoder.pocketgeist.pocketgeist.Onglets.MONCLOUD); return@bouton }
+            if (com.backpackoder.pocketgeist.pocketgeist.MonCloud.relie(this)) { monCloud.ouvrirNuage(); choisir(com.backpackoder.pocketgeist.pocketgeist.Onglets.MONCLOUD); return@bouton }
             startActivity(Intent(this, VoirActivity::class.java).putExtra(VoirActivity.ADRESSE, com.backpackoder.pocketgeist.pocketgeist.Distant.voir(this)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
 
@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
 
         // les onglets : Accueil et Mon cloud ici (fondu de l'un à l'autre), Réglages à part
         val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
-        monCloud = MonCloudPage(this)
+        monCloud = AppareilsPage(this)
         val contenu = android.widget.FrameLayout(this)
         contenu.addView(e.racine)
         contenu.addView(monCloud.vue.apply { visibility = android.view.View.GONE })
