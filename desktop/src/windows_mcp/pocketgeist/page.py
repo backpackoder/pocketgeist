@@ -312,6 +312,7 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  <li>${T('Sur la page qui s\'ouvre, tape le code :','On the page that opens, type the code:','En la página que se abre, escribe el código:')} <button class="b mini" onclick="montrerCode()">🔢 ${T('Afficher le code','Show the code','Mostrar el código')}</button></li>
  <li>${T('Demande à Claude : « regarde mon écran ». La bulle te demandera ton accord.','Ask Claude: “look at my screen”. The bubble will ask for your consent.','Pide a Claude: «mira mi pantalla». La burbuja te pedirá permiso.')}</li></ol>
  <div class="doux petit" style="margin-top:8px">${T('Une autre IA (clé d\'API, ton serveur) : Avancé → Assistant.','Another AI (API key, your server): Advanced → Assistant.','Otra IA (clave de API, tu servidor): Avanzado → Asistente.')}</div></div>`:''}
+ ${carteNavigateur()}
  ${carteCompte()}
  <div class="section">${T('Langue','Language','Idioma')}</div><div class="carte">${choix('langue',[['auto',T('Celle de Windows','Windows language','La de Windows'),''],['fr','Français',''],['en','English',''],['es','Español','']])}</div>
  <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),'']])}</div>
@@ -536,6 +537,31 @@ function confirmer(q,f){const d=document.createElement('div');d.className='fond-
 function proposerTuto(){const d=document.createElement('div');d.className='fond-modal';d.innerHTML=`<div class="modal"><h3>${T('Découvrir Pocketgeist ?','Discover Pocketgeist?','¿Descubrir Pocketgeist?')}</h3><div class="doux">${T('Veux-tu découvrir Pocketgeist en deux minutes ? Il te guide lui-même, étape par étape, par le texte sous la bulle. Tu pourras le refaire depuis l\'accueil.','Would you like to discover Pocketgeist in two minutes? It guides you step by step with the text under the bubble. You can replay it from the home page.','¿Quieres descubrir Pocketgeist en dos minutos? Te guía paso a paso con el texto bajo la burbuja.')}</div><div class="boutons" style="justify-content:flex-end"><button class="b second" id="non">${T('Plus tard','Later','Más tarde')}</button><button class="b" id="oui">${T('Lancer le tutoriel','Start the tutorial','Iniciar el tutorial')}</button></div></div>`;document.body.append(d);d.querySelector('#non').onclick=()=>d.remove();d.querySelector('#oui').onclick=()=>{d.remove();action('tutoriel')}}
 
 // ---- Mon cloud (01/12/2026) : relier par code, ouvrir, changer ----
+/* ---- Navigateur de ce PC, en séances (16/12/2026) : chacune son profil (connexions aux sites séparées) ---- */
+const NAVS={brave:'Brave',edge:'Microsoft Edge',chrome:'Google Chrome'};
+const NV={d:null,t:0,en_cours:false};
+async function lireNav(){NV.en_cours=true;try{NV.d=await api('navigateur',{quoi:'liste'})}catch(e){NV.d=null}NV.en_cours=false;NV.t=Date.now();if(page==='accueil')dessiner(true)}
+function carteNavigateur(){if(!NV.en_cours&&Date.now()-NV.t>15000)lireNav();
+ const d=NV.d||{seances:[],installes:[],choisi:'edge',telecharger:{}},l=d.seances||[];
+ const lignes=l.length?l.map((s,i)=>`<div class="ligne-appareil"><span class="ic">🌐</span><div class="t"><b>${esc(s.nom)}</b></div>
+  <button class="b mini" onclick="navAction('ouvrir',${i})">↗ ${T('Ouvrir','Open','Abrir')}</button><button class="b second mini" onclick="feuilleSeance(${i})">⋯</button></div>`).join('')
+  :`<div class="doux petit">${T('Aucune séance pour l\'instant.','No session yet.','Todavía no hay ninguna sesión.')}</div>`;
+ const opts=['brave','edge','chrome'].map(n=>[n,NAVS[n],(d.installes||[]).includes(n)?T('Installé','Installed','Instalado'):T('Pas installé : Pocketgeist te propose de le télécharger','Not installed: Pocketgeist offers to download it','No instalado: Pocketgeist te propone descargarlo')]);
+ return `<div class="section">${T('Navigateur de ce PC','This PC\'s browser','Navegador de este PC')}</div><div class="carte"><div class="doux petit">${T('Chaque séance a ses propres connexions aux sites, séparées des autres séances et de ton navigateur habituel.','Each session has its own sign-ins to websites, separate from the other sessions and from your usual browser.','Cada sesión tiene sus propios inicios de sesión, separados de las otras sesiones y de tu navegador habitual.')}</div>
+ ${lignes}<div class="boutons"><button class="b second" onclick="navAction('creer')">➕ ${T('Nouvelle séance vierge','New blank session','Nueva sesión en blanco')}</button></div>
+ <div class="titre-champ" style="margin-top:12px">${T('Navigateur utilisé','Browser used','Navegador usado')}</div>${(()=>{if(!R().navigateur&&d.choisi)R().navigateur=d.choisi;return choix('navigateur',opts)})()}</div>`}
+async function navAction(quoi,i,extra){const s=((NV.d||{}).seances||[])[i]||{};let r;try{r=await api('navigateur',{quoi,id:s.id||'',...(extra||{})})}catch(e){r=null}
+ if(r){NV.d=r;NV.t=Date.now()}dessiner(true);
+ if(r&&r.erreur==='absent'){const nom=NAVS[r.navigateur]||r.navigateur;
+  feuille(`<h3>⬇ ${esc(T(nom+' n\'est pas installé',nom+' is not installed',nom+' no está instalado'))}</h3><div class="doux">${T('Télécharge-le depuis son site officiel et installe-le, puis rouvre la séance. Ou choisis un autre navigateur dans la liste.','Download it from its official site and install it, then open the session again. Or choose another browser in the list.','Descárgalo de su sitio oficial e instálalo, y vuelve a abrir la sesión. O elige otro navegador de la lista.')}</div>
+  <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Fermer','Close','Cerrar')}</button><button class="b" onclick="api('navigateur',{quoi:'telecharger',nom:'${esc(r.navigateur)}'});fermerFeuille()">⬇ ${T('Page de téléchargement','Download page','Página de descarga')}</button></div>`)}
+ else if(r&&r.ok)toast('↗ '+T('La séance s\'ouvre…','The session is opening…','La sesión se abre…'),2000)}
+function feuilleSeance(i){const s=((NV.d||{}).seances||[])[i];if(!s)return;
+ feuille(`<h3>🌐 ${esc(s.nom)}</h3><div class="titre-champ">${T('Nom de la séance','Session name','Nombre de la sesión')}</div><input type="text" id="nv_nom" value="${esc(s.nom)}" maxlength="40" onkeydown="if(event.key==='Enter'){navAction('renommer',${i},{nom:this.value});fermerFeuille()}">
+ <div class="actions"><button class="b danger" onclick="feuilleSupprimerSeance(${i})">🗑 ${T('Supprimer','Delete','Eliminar')}</button><button class="b" onclick="navAction('renommer',${i},{nom:$('#nv_nom').value});fermerFeuille()">💾 ${T('Enregistrer','Save','Guardar')}</button></div>`)}
+function feuilleSupprimerSeance(i){const s=((NV.d||{}).seances||[])[i];if(!s)return;
+ feuille(`<h3>🗑 ${esc(T('Supprimer « '+s.nom+' » ?','Delete “'+s.nom+'”?','¿Eliminar «'+s.nom+'»?'))}</h3><div class="doux">${T('Ses connexions aux sites, son historique et ses cookies sont effacés. Les fichiers téléchargés restent.','Its sign-ins to websites, history and cookies are erased. Downloaded files stay.','Se borran sus inicios de sesión, su historial y sus cookies. Los archivos descargados se quedan.')}</div>
+ <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" onclick="navAction('supprimer',${i});fermerFeuille()">🗑 ${T('Supprimer','Delete','Eliminar')}</button></div>`)}
 /* ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; les appareils du compte se voient ---- */
 const CPT={d:null,t:0,en_cours:false};
 async function lireCompte(){CPT.en_cours=true;try{CPT.d=await api('connecteur',{quoi:'compte_appareils'})}catch(e){CPT.d={erreur:'reseau'}}CPT.en_cours=false;CPT.t=Date.now();if(page==='accueil')dessiner(true)}

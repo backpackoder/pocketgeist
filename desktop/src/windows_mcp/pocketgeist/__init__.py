@@ -90,6 +90,7 @@ DEFAUTS = {
     "distant_jeton": "",
     "moncloud_adresse": "",       # Mon cloud (la page du kit cloud), relié par son code à 6 chiffres (moncloud.py)
     "moncloud_nom": "",           # le nom qu'il donne (« Cloud », « NAS »…)
+    "navigateur": "",             # navigateur des séances : "brave", "edge", "chrome" ; vide = le premier installé (navigateur.py)
     "theme": "systeme",           # "systeme" (clair ou sombre comme Windows), "clair", "sombre" (page.py)
     "applis_calmes": [],          # programmes où aucune demande d'accord n'apparaît (un jeu) : elle attend qu'on en sorte
     "langue": "auto",             # "auto", "fr", "en", "es"

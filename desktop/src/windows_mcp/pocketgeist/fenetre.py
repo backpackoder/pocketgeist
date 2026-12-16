@@ -247,7 +247,7 @@ def _oublier_taille() -> None:
 # ---- échanges avec la page -----------------------------------------------------------------------------------
 REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "notif_demandes", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
-                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme"}
+                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme", "navigateur"}
 # (moncloud_adresse et moncloud_nom ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
 
 
@@ -333,6 +333,32 @@ def etat() -> dict:
                        "erreur": connecteur.etat["erreur"], "adresse": connecteur.adresse(),
                        "adresse_reglee": str(_pg.R.get("connecteur_adresse") or "")},
     }
+
+
+def commande_navigateur(d: dict) -> dict:
+    """Les séances du navigateur de ce PC (16/12/2026) : liste, nouvelle séance vierge, ouvrir, renommer, supprimer."""
+    from windows_mcp.pocketgeist import navigateur
+
+    quoi, id_ = d.get("quoi"), str(d.get("id", ""))
+    try:
+        if quoi == "creer":
+            s = navigateur.creer(_pg.texte("Séance", "Session", "Sesión"))
+            return {**navigateur.ouvrir(s["id"]), **navigateur.etat()}
+        if quoi == "ouvrir":
+            return {**navigateur.ouvrir(id_), **navigateur.etat()}
+        if quoi == "renommer":
+            navigateur.renommer(id_, str(d.get("nom", "")))
+        elif quoi == "supprimer":
+            navigateur.supprimer(id_)
+        elif quoi == "telecharger":  # la page officielle du navigateur choisi (adresses fixes de navigateur.py, jamais venues de la page)
+            nom = str(d.get("nom", ""))
+            if nom in navigateur.NAVIGATEURS:
+                import webbrowser
+
+                webbrowser.open(navigateur.NAVIGATEURS[nom][2])
+    except (ValueError, OSError) as exc:
+        return {"erreur": str(exc)[:200], **navigateur.etat()}
+    return navigateur.etat()
 
 
 def commande_connecteur(d: dict) -> dict:
@@ -585,6 +611,7 @@ def routes(mcp) -> None:
             "licences": lambda: {"composants": licences()},
             "maj": lambda: _maj(d),
             "moncloud": lambda: moncloud.commande(d),
+            "navigateur": lambda: commande_navigateur(d),
         }.get(nom)
         if not traitement:
             return JSONResponse({"erreur": "inconnu"}, status_code=404)
