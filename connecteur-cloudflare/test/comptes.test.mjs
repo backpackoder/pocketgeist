@@ -130,3 +130,27 @@ test("un cloud (Pocketgeist pour Linux) rejoint le compte avec son genre", async
   const l = await appel(r, "/compte_appareils", { ...app });
   assert.deepEqual(l.appareils.map((x) => x.genre), ["cloud"]);
 });
+
+test("ouvrir un cloud : seulement un appareil du même compte, billet à usage unique", async () => {
+  const e = etat(), r = new Registre(e);
+  const tel = await appel(r, "/inscrire", { genre: "telephone", nom: "Tél" });
+  const cl = await appel(r, "/inscrire", { genre: "cloud", nom: "NAS" });
+  const autre = await appel(r, "/inscrire", { genre: "telephone", nom: "Autre" });
+  const A = { id: tel.appareil_id, secret: tel.secret }, C = { id: cl.appareil_id, secret: cl.secret }, X = { id: autre.appareil_id, secret: autre.secret };
+  await lier(r, A, H); await lier(r, C, H); await lier(r, X, H2);
+  assert.equal((await appel(r, "/compte_ouvrir", { ...X, cible: C.id })).raison, "compte", "un autre compte ne l'ouvre pas");
+  assert.equal((await appel(r, "/compte_ouvrir", { ...C, cible: A.id })).raison, "genre", "seulement un cloud");
+  const o = await appel(r, "/compte_ouvrir", { ...A, cible: C.id });
+  assert.ok(o.ok && o.ticket);
+  assert.equal((await appel(r, "/ticket_utiliser", { ticket: o.ticket, cible: A.id })).ok, false, "pas pour un autre appareil");
+  const o2 = await appel(r, "/compte_ouvrir", { ...A, cible: C.id });
+  assert.ok((await appel(r, "/ticket_utiliser", { ticket: o2.ticket, cible: C.id })).ok);
+  assert.equal((await appel(r, "/ticket_utiliser", { ticket: o2.ticket, cible: C.id })).ok, false, "une seule fois");
+});
+
+test("trames du tunnel : genre, numéro, contenu", async () => {
+  const { trame, lireTrame, T } = await import("../src/index.js");
+  const t = lireTrame(trame(T.REP_MORCEAU, 70000, new Uint8Array([1, 2, 3])));
+  assert.equal(t.genre, T.REP_MORCEAU); assert.equal(t.id, 70000); assert.deepEqual([...t.contenu], [1, 2, 3]);
+  assert.equal(new TextDecoder().decode(lireTrame(trame(T.WS_TEXTE, 1, "é")).contenu), "é");
+});

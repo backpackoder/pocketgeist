@@ -163,7 +163,8 @@ export default {
         const [id, secret] = authAppareil(req, url);
         const r = await rpc(registre(env), "/compte_appareils", { id, secret });
         if (!r.ok) return json({ erreur: "refusé" }, 401);
-        for (const a of r.appareils) a.en_ligne = a.id === id || !!(await rpc(appareil(env, a.id), "/en_ligne", {}).catch(() => ({}))).ok;
+        // un cloud est en ligne quand son tunnel est ouvert ; un téléphone ou un PC, quand sa liaison l'est
+        for (const a of r.appareils) a.en_ligne = a.id === id || !!(await rpc(a.genre === "cloud" ? tunnel(env, a.id) : appareil(env, a.id), "/en_ligne", {}).catch(() => ({}))).ok;
         return json({ compte: r.masque, appareils: r.appareils });
       }
       if (p === "/compte/retirer" && req.method === "POST") { // se déconnecter du compte, ou retirer un autre appareil du compte
@@ -171,6 +172,40 @@ export default {
         const d = await req.json().catch(() => ({}));
         const r = await rpc(registre(env), "/compte_retirer", { id, secret, autre: String(d.appareil || "") });
         return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
+      }
+      // --- tunnel d'un cloud (16/12/2026) : le kit s'y branche ; les appareils du même compte ouvrent sa page
+      if (p === "/tunnel/source") {
+        const [id, secret] = authAppareil(req, url);
+        const v = id ? await rpc(registre(env), "/verifier", { id, secret }) : { ok: false };
+        if (!v.ok) return new Response("refusé", { status: 401 });
+        return tunnel(env, id).fetch(new Request("https://interne/source", req));
+      }
+      if (p === "/compte/ouvrir" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const cible = String(d.appareil || "");
+        const r = await rpc(registre(env), "/compte_ouvrir", { id, secret, cible });
+        if (!r.ok) return json({ erreur: r.raison || "refusé" }, 403);
+        if (!(await rpc(tunnel(env, cible), "/en_ligne", {})).ok) return json({ erreur: "hors_ligne" }, 409);
+        return json({ url: base + "/c/" + cible + "/?pgt=" + encodeURIComponent(r.ticket) });
+      }
+      const mc = p.match(/^\/c\/([A-Za-z0-9_-]{8,64})(\/.*)?$/);
+      if (mc) {
+        const cible = mc[1], reste = mc[2] || "/", prefixe = "/c/" + cible;
+        if (!mc[2]) return Response.redirect(base + prefixe + "/" + url.search, 302);
+        const billet = url.searchParams.get("pgt");
+        if (billet) { // billet à usage unique (60 s) : il devient un cookie de session limité à ce cloud
+          const r = await rpc(registre(env), "/ticket_utiliser", { ticket: billet, cible });
+          if (!r.ok) return html("Lien expiré : rouvre ce cloud depuis Pocketgeist.", 403);
+          const { jeton } = await rpc(tunnel(env, cible), "/session_creer", {});
+          url.searchParams.delete("pgt");
+          return new Response(null, { status: 302, headers: { location: prefixe + reste + url.search,
+            "set-cookie": `pgc=${jeton}; Path=${prefixe}/; Max-Age=43200; HttpOnly; Secure; SameSite=Lax`, "cache-control": "no-store" } });
+        }
+        const r2 = new Request(req);
+        r2.headers.set("x-pg-chemin", reste + url.search);
+        r2.headers.set("x-pg-base", prefixe);
+        return tunnel(env, cible).fetch(r2);
       }
       if (p === "/appareil/revoquer" && req.method === "POST") {
         const [id, secret] = authAppareil(req, url);
@@ -485,7 +520,7 @@ export class Registre {
   async alarm() {
     const maintenant = Date.now() / 1000;
     let n = 0;
-    for (const prefixe of ["code:", "ccode:", "demande:", "auth:", "jeton:", "renouv:"]) {
+    for (const prefixe of ["code:", "ccode:", "ticket:", "demande:", "auth:", "jeton:", "renouv:"]) {
       const tout = await this.s.list({ prefix: prefixe });
       for (const [k, v] of tout) if (v && v.expire && v.expire < maintenant) { await this.s.delete(k); n++; }
     }
@@ -711,6 +746,21 @@ export class Registre {
         if (!c || !c.appareils.includes(cible)) return json({ ok: false });
         await this.quitterCompte(cible);
         return json({ ok: true });
+      }
+      case "/compte_ouvrir": { // un appareil du compte demande à ouvrir la page d'un cloud du même compte
+        if (!(await okApp())) return json({ ok: false });
+        const moi = await this.s.get("app:" + d.id), cible = await this.s.get("app:" + (d.cible || ""));
+        if (!moi || !moi.compte || !cible || cible.compte !== moi.compte) return json({ ok: false, raison: "compte" });
+        if ((cible.genre || "telephone") !== "cloud") return json({ ok: false, raison: "genre" });
+        const ticket = aleatoire(24);
+        await this.s.put("ticket:" + (await empreinte(ticket)), { cible: d.cible, expire: maintenant + 60 });
+        return json({ ok: true, ticket });
+      }
+      case "/ticket_utiliser": {
+        const k = "ticket:" + (await empreinte(String(d.ticket || "")));
+        const t = await this.s.get(k);
+        await this.s.delete(k);
+        return json({ ok: !!t && t.expire >= maintenant && t.cible === d.cible });
       }
       case "/compte_autoriser": { // page de connexion de l'appli Claude : e-mail + code → la connexion du compte
         const v = await this.verifierCodeCompte(d);
@@ -1277,4 +1327,133 @@ async function traiterMcp(m, ctx) {
   }
   if (method === "ping") return rep({});
   return { jsonrpc: "2.0", id, error: { code: -32601, message: "Méthode inconnue : " + method } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tunnel d'un cloud (16/12/2026) : Pocketgeist pour Linux (le kit) garde une connexion sortante vers ce connecteur
+// (/tunnel/source) ; les appareils du même compte ouvrent sa page par https://…/c/<cloud>/ avec un billet à usage unique
+// (/compte/ouvrir), puis un cookie de session (12 h, limité à ce chemin). Les requêtes et les WebSockets (écrans du
+// navigateur et du téléphone) passent par ce tunnel, sans rien ouvrir chez la personne. Rien n'est gardé de ce qui passe.
+// Trames du tunnel (binaire) : 1 octet de genre, 4 octets de numéro de flux (petit-boutiste), puis le contenu.
+export const T = { REQ: 1, REQ_MORCEAU: 2, REQ_FIN: 3, REP: 11, REP_MORCEAU: 12, REP_FIN: 13, REP_ERREUR: 14,
+  WS_OUVRIR: 21, WS_OK: 22, WS_REFUS: 23, WS_TEXTE: 24, WS_BINAIRE: 25, WS_FERMER: 26 };
+export function trame(genre, id, contenu) {
+  const c = contenu === undefined ? new Uint8Array(0) : typeof contenu === "string" ? enc.encode(contenu) : new Uint8Array(contenu);
+  const t = new Uint8Array(5 + c.length);
+  t[0] = genre; new DataView(t.buffer).setUint32(1, id, true); t.set(c, 5);
+  return t;
+}
+export function lireTrame(b) {
+  const u = new Uint8Array(b);
+  return { genre: u[0], id: new DataView(u.buffer, u.byteOffset).getUint32(1, true), contenu: u.subarray(5) };
+}
+const dec = new TextDecoder();
+const tunnel = (env, id) => env.TUNNEL.get(env.TUNNEL.idFromName("tunnel:" + id));
+const MORCEAU = 512 * 1024; // un message WebSocket de Cloudflare fait au plus 1 Mio
+const ENTETES_RETIRES = ["cookie", "authorization", "host", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "x-forwarded-for", "x-real-ip", "x-pg-chemin", "x-pg-base"];
+
+export class Tunnel {
+  constructor(state) { this.state = state; this.s = state.storage; this.n = 1; this.reps = new Map(); this.ouvertures = new Map(); }
+  source() { return this.state.getWebSockets("source")[0]; }
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/source") { // le kit se branche (un seul à la fois)
+      for (const w of this.state.getWebSockets("source")) try { w.close(1000, "remplacé"); } catch {}
+      const [c, s] = Object.values(new WebSocketPair());
+      this.state.acceptWebSocket(s, ["source"]);
+      return new Response(null, { status: 101, webSocket: c });
+    }
+    if (url.pathname === "/session_creer") {
+      const jeton = aleatoire(32);
+      await this.s.put("session:" + (await empreinte(jeton)), { expire: Date.now() + 12 * 3600_000 });
+      for (const [k, v] of await this.s.list({ prefix: "session:" })) if (v.expire < Date.now()) await this.s.delete(k);
+      return json({ jeton });
+    }
+    if (url.pathname === "/en_ligne") return json({ ok: !!this.source() });
+    // une requête d'un appareil du compte : sa session d'abord
+    const cookie = (req.headers.get("cookie") || "").match(/(?:^|;\s*)pgc=([^;]+)/);
+    const sess = cookie && (await this.s.get("session:" + (await empreinte(cookie[1]))));
+    if (!sess || sess.expire < Date.now()) return new Response("Session expirée : rouvre ce cloud depuis Pocketgeist.", { status: 401 });
+    const src = this.source();
+    if (!src) return new Response("Ce cloud n'est pas en ligne.", { status: 503 });
+    const chemin = req.headers.get("x-pg-chemin") || "/", base = req.headers.get("x-pg-base") || "";
+    const entetes = {};
+    for (const [k, v] of req.headers) if (!ENTETES_RETIRES.includes(k.toLowerCase())) entetes[k] = v;
+    const id = this.n++;
+    if ((req.headers.get("upgrade") || "").toLowerCase() === "websocket") {
+      const ok = new Promise((r) => { this.ouvertures.set(id, r); setTimeout(() => r(false), 15000); });
+      src.send(trame(T.WS_OUVRIR, id, JSON.stringify({ chemin, entetes })));
+      const rep = await ok;
+      this.ouvertures.delete(id);
+      if (!rep) return new Response("refusé", { status: 502 });
+      const [c, s] = Object.values(new WebSocketPair());
+      this.state.acceptWebSocket(s, ["v", "v" + id]);
+      // le sous-protocole choisi par l'écran (le navigateur l'exige en retour s'il en a demandé un)
+      return new Response(null, { status: 101, webSocket: c, headers: rep.protocole ? { "sec-websocket-protocol": rep.protocole } : {} });
+    }
+    const debut = new Promise((r) => this.reps.set(id, { debut: r, ecrivain: null }));
+    src.send(trame(T.REQ, id, JSON.stringify({ methode: req.method, chemin, entetes })));
+    if (req.body) {
+      const lecteur = req.body.getReader();
+      for (;;) { const { value, done } = await lecteur.read(); if (done) break;
+        for (let i = 0; i < value.length; i += MORCEAU) src.send(trame(T.REQ_MORCEAU, id, value.subarray(i, i + MORCEAU))); }
+    }
+    src.send(trame(T.REQ_FIN, id));
+    const r = await Promise.race([debut, new Promise((ok) => setTimeout(() => ok(null), 60000))]);
+    if (!r) { this.reps.delete(id); return new Response("Pas de réponse du cloud.", { status: 504 }); }
+    if (r.erreur) return new Response(r.erreur, { status: 502 });
+    const h = new Headers();
+    for (const [k, v] of Object.entries(r.entetes || {})) {
+      const kl = k.toLowerCase();
+      if (["set-cookie", "content-length", "transfer-encoding", "connection"].includes(kl)) continue;
+      // une redirection vers « /… » reste sous l'adresse de ce cloud
+      h.set(k, kl === "location" && v.startsWith("/") && !v.startsWith("//") ? base + v : v);
+    }
+    return new Response([101, 204, 304].includes(r.statut) ? null : r.flux, { status: r.statut, headers: h });
+  }
+  webSocketMessage(ws, msg) {
+    const tags = this.state.getTags(ws);
+    if (tags.includes("source")) {
+      if (typeof msg === "string") return; // « ping » du kit
+      const { genre, id, contenu } = lireTrame(msg);
+      const r = this.reps.get(id);
+      if (genre === T.REP && r) {
+        const { readable, writable } = new TransformStream();
+        r.ecrivain = writable.getWriter();
+        const d = JSON.parse(dec.decode(contenu));
+        r.debut({ statut: d.statut, entetes: d.entetes, flux: readable });
+      } else if (genre === T.REP_MORCEAU && r && r.ecrivain) r.ecrivain.write(contenu.slice());
+      else if (genre === T.REP_FIN && r) { if (r.ecrivain) r.ecrivain.close().catch(() => {}); this.reps.delete(id); }
+      else if (genre === T.REP_ERREUR && r) { r.debut({ erreur: dec.decode(contenu) || "erreur" }); this.reps.delete(id); }
+      else if (genre === T.WS_OK || genre === T.WS_REFUS) {
+        const o = this.ouvertures.get(id);
+        if (o) { let d = {}; try { d = JSON.parse(dec.decode(contenu) || "{}"); } catch {} o(genre === T.WS_OK ? d : false); }
+      }
+      else if (genre === T.WS_TEXTE || genre === T.WS_BINAIRE || genre === T.WS_FERMER) {
+        for (const v of this.state.getWebSockets("v" + id)) try {
+          if (genre === T.WS_FERMER) v.close(1000, "fermé"); else v.send(genre === T.WS_TEXTE ? dec.decode(contenu) : contenu.slice());
+        } catch {}
+      }
+      return;
+    }
+    const vid = tags.find((t) => t.startsWith("v") && t !== "v");
+    const src = this.source();
+    if (!vid || !src) return;
+    const id = +vid.slice(1);
+    if (typeof msg === "string") src.send(trame(T.WS_TEXTE, id, msg));
+    else for (let i = 0; i < msg.byteLength; i += MORCEAU) src.send(trame(T.WS_BINAIRE, id, new Uint8Array(msg).subarray(i, i + MORCEAU)));
+  }
+  webSocketClose(ws) {
+    const tags = this.state.getTags(ws);
+    if (tags.includes("source")) {
+      for (const [, r] of this.reps) { if (r.ecrivain) r.ecrivain.abort("coupé").catch(() => {}); else r.debut({ erreur: "Le cloud s'est déconnecté." }); }
+      this.reps.clear();
+      for (const v of this.state.getWebSockets("v")) try { v.close(1001, "cloud déconnecté"); } catch {}
+      return;
+    }
+    const vid = tags.find((t) => t.startsWith("v") && t !== "v");
+    const src = this.source();
+    if (vid && src) try { src.send(trame(T.WS_FERMER, +vid.slice(1))); } catch {}
+  }
+  webSocketError(ws) { this.webSocketClose(ws); }
 }

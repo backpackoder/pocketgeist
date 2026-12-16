@@ -12,6 +12,15 @@ class_name = "Registre"
 name = "APPAREIL"
 class_name = "Appareil"
 
+[[durable_objects.bindings]]
+name = "TUNNEL"
+class_name = "Tunnel"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Registre", "Appareil"]
+
+# 16/12/2026 : le tunnel des clouds (Pocketgeist pour Linux)
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Tunnel"]

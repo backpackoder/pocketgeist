@@ -27,6 +27,7 @@ from urllib.parse import urlparse, parse_qs, quote
 
 import logique as L
 import compte as C
+import tunnel as TU
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 JETON = os.environ.get("JETON", "")
@@ -52,7 +53,8 @@ NAV, TEL = "navigateur", "telephone"   # les appareils
 TEL_POSSIBLE, TEL_RAISON = L.telephone_possible(os.environ)
 TEL_BINDER = L.suffixe_binder(os.environ.get("TELEPHONE_BINDER"))
 UDID_TEL = "telephone:5555"           # le téléphone tel qu'adb le voit depuis son écran (réseau du kit)
-COMPTE = C.Compte(DOSSIER, NOM)   # le compte Pocketgeist de ce cloud (16/12/2026)
+COMPTE = C.Compte(DOSSIER, NOM)
+TUNNEL = None   # tunnel.Tunnel, créé au démarrage   # le compte Pocketgeist de ce cloud (16/12/2026)
 LIENS = {}  # liens de connexion à usage unique (en mémoire : un redémarrage les annule)
 VERROU = threading.RLock()
 
@@ -501,8 +503,8 @@ class Requete(BaseHTTPRequestHandler):
         if chemin == "/api/etat":
             with VERROU:
                 return self.repondre(200, resume())
-        if chemin == "/api/compte":   # le compte Pocketgeist de ce cloud et ses appareils
-            return self.repondre(200, COMPTE.appareils())
+        if chemin == "/api/compte":   # le compte Pocketgeist de ce cloud, ses appareils, et l'état du tunnel
+            return self.repondre(200, {**COMPTE.appareils(), "tunnel": TUNNEL.etat if TUNNEL else "arrete"})
         if chemin == "/api/historique":
             try:
                 jours = max(1, min(int(q.get("jours", 14)), HISTORIQUE_JOURS))
@@ -800,6 +802,8 @@ def main():
         sauver()
     relire_marche()
     threading.Thread(target=surveiller, daemon=True).start()
+    global TUNNEL
+    TUNNEL = TU.Tunnel(COMPTE, PORT, JETON, journal)   # ouvert seulement quand ce cloud est dans un compte (16/12/2026)
     journal(f"Mon cloud écoute sur le port {PORT} (projet Docker : {D.trouver_projet() or 'introuvable'})")
     Serveur(("0.0.0.0", PORT), Requete).serve_forever()
 

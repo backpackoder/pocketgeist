@@ -36,6 +36,14 @@ class Compte:
             json.dump(d, f)
         os.replace(tmp, self.fichier)
 
+    @property
+    def connecteur(self):
+        return CONNECTEUR
+
+    def identite(self):
+        """Identifiant, secret et compte (masqué) de ce cloud ; vide tant qu'il n'est inscrit nulle part."""
+        return self._lire()
+
     def masque(self):
         return self._lire().get("compte", "")
 
