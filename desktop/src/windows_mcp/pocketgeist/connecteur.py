@@ -105,11 +105,52 @@ def comptes() -> int | None:
     return _comptes["n"]
 
 
+# ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; relie les appareils d'une même personne ----
+def _appel_compte(chemin: str, corps: dict) -> dict:
+    """Comme _appel, mais l'erreur du connecteur revient dans la réponse (« erreur » : adresse, code, trop, envoi…)."""
+    try:
+        inscrire()
+        return _appel(chemin, True, corps)
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read() or b"{}") or {"erreur": f"http {e.code}"}
+        except ValueError:
+            return {"erreur": f"http {e.code}"}
+    except Exception:
+        return {"erreur": "reseau"}
+
+
+def compte_code(email: str) -> dict:
+    return _appel_compte("/compte/code", {"email": str(email).strip()[:254], "langue": _pg.langue()})
+
+
+def compte_connexion(email: str, code_: str) -> dict:
+    r = _appel_compte("/compte/connexion", {"email": str(email).strip()[:254], "code": str(code_).strip()[:12]})
+    if r.get("ok"):
+        _pg.regler(compte=str(r.get("compte", ""))[:120])
+    return r
+
+
+def compte_appareils() -> dict:
+    r = _appel_compte("/compte/appareils", {})
+    if "erreur" not in r and r.get("compte", "") != _pg.R.get("compte", ""):
+        _pg.regler(compte=str(r.get("compte", ""))[:120])  # retiré du compte depuis un autre appareil
+    return r
+
+
+def compte_retirer(appareil: str | None = None) -> dict:
+    r = _appel_compte("/compte/retirer", {"appareil": appareil} if appareil else {})
+    if not appareil and r.get("ok"):
+        _pg.regler(compte="")
+    return r
+
+
 def revoquer() -> None:
     """Déconnecte tous les comptes reliés à ce PC et efface sa fiche sur le connecteur ; le PC oublie son identifiant
     (nouvelle inscription, sans aucune connexion, si le connecteur reste allumé)."""
     _appel("/appareil/revoquer", True)
-    FICHIER.unlink(missing_ok=True)  # le connecteur ferme la liaison : la boucle se réinscrit à la reconnexion
+    FICHIER.unlink(missing_ok=True)
+    _pg.regler(compte="")  # la fiche effacée quitte aussi le compte  # le connecteur ferme la liaison : la boucle se réinscrit à la reconnexion
 
 
 def regler(actif_: bool) -> None:

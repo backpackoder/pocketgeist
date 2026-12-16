@@ -101,6 +101,7 @@ DEFAUTS = {
     "assistant_modele": "claude-sonnet-5-5",
     "assistant_moteur": "cle",    # "cle" (clé d'API) ou "serveur" (le relais Pocketgeist : son abonnement)
     "assistant_serveur": "",      # adresse du relais, ex. http://100.64.0.1:8790
+    "compte": "",                 # compte Pocketgeist : l'adresse masquée (« t•••@gmail.com »), vide sans compte (16/12/2026)
     "connecteur_adresse": "",     # vide : le connecteur commun ; sinon celui que la personne héberge (https://…)
     "connecteur_actif": False,    # connexion au connecteur de l'appli Claude (Réglages → Connecteur)
     "actions_directes": True,     # cliquer par l'accessibilité de Windows (sans bouger la souris) quand c'est possible  # Sonnet : bon et peu coûteux pour piloter le PC (Opus au choix)

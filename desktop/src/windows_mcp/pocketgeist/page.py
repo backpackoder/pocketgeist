@@ -95,7 +95,7 @@ transition:border-color .15s,background .15s}
 .choix label.on{border-color:var(--violet);background:color-mix(in srgb,var(--violet) 8%,transparent)}
 .choix b{font-weight:500}.choix span{display:block;color:var(--doux);font-size:13px}
 .titre-r{font-weight:600;margin:16px 2px 0}
-textarea,input[type=text],input[type=password],select{width:100%;background:var(--fond);border:1px solid var(--bord);border-radius:14px;
+textarea,input[type=text],input[type=password],input[type=email],select{width:100%;background:var(--fond);border:1px solid var(--bord);border-radius:14px;
 color:var(--texte);font:15px "Segoe UI",sans-serif;padding:12px 14px;outline:none;transition:border-color .15s}
 textarea:focus,input:focus,select:focus{border-color:var(--violet)}
 textarea{min-height:110px;resize:vertical}
@@ -205,6 +205,10 @@ button.rond{padding:0;font:inherit;flex:none}
 .t-act .t-num{font:600 11.5px "Segoe UI",sans-serif;color:var(--doux);opacity:.75;flex:none;margin-top:2px}
 .t-act.derniere{color:var(--texte)}.t-act.derniere .t-num{color:var(--accent);opacity:1}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.ligne-appareil{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--bord)}.ligne-appareil:last-of-type{border-bottom:0}
+.ligne-appareil .ic{font-size:20px}.ligne-appareil .t{flex:1;min-width:0}.ligne-appareil .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ligne-appareil .t span{font-size:12.5px;color:var(--doux)}.ligne-appareil .t span.en-ligne{color:var(--ok)}
+.compte-connecte{display:flex;align-items:center;gap:8px;margin-bottom:6px}.compte-connecte .pastille{width:9px;height:9px;flex:none;margin-top:0}
 </style>
 </head>
 <body>
@@ -308,6 +312,7 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  <li>${T('Sur la page qui s\'ouvre, tape le code :','On the page that opens, type the code:','En la página que se abre, escribe el código:')} <button class="b mini" onclick="montrerCode()">🔢 ${T('Afficher le code','Show the code','Mostrar el código')}</button></li>
  <li>${T('Demande à Claude : « regarde mon écran ». La bulle te demandera ton accord.','Ask Claude: “look at my screen”. The bubble will ask for your consent.','Pide a Claude: «mira mi pantalla». La burbuja te pedirá permiso.')}</li></ol>
  <div class="doux petit" style="margin-top:8px">${T('Une autre IA (clé d\'API, ton serveur) : Avancé → Assistant.','Another AI (API key, your server): Advanced → Assistant.','Otra IA (clave de API, tu servidor): Avanzado → Asistente.')}</div></div>`:''}
+ ${carteCompte()}
  <div class="section">${T('Langue','Language','Idioma')}</div><div class="carte">${choix('langue',[['auto',T('Celle de Windows','Windows language','La de Windows'),''],['fr','Français',''],['en','English',''],['es','Español','']])}</div>
  <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),'']])}</div>
  <details class="plus" ${window.plusOuvert?'open':''} ontoggle="window.plusOuvert=this.open"><summary>${T('Avancé','Advanced','Avanzado')}</summary>
@@ -531,6 +536,47 @@ function confirmer(q,f){const d=document.createElement('div');d.className='fond-
 function proposerTuto(){const d=document.createElement('div');d.className='fond-modal';d.innerHTML=`<div class="modal"><h3>${T('Découvrir Pocketgeist ?','Discover Pocketgeist?','¿Descubrir Pocketgeist?')}</h3><div class="doux">${T('Veux-tu découvrir Pocketgeist en deux minutes ? Il te guide lui-même, étape par étape, par le texte sous la bulle. Tu pourras le refaire depuis l\'accueil.','Would you like to discover Pocketgeist in two minutes? It guides you step by step with the text under the bubble. You can replay it from the home page.','¿Quieres descubrir Pocketgeist en dos minutos? Te guía paso a paso con el texto bajo la burbuja.')}</div><div class="boutons" style="justify-content:flex-end"><button class="b second" id="non">${T('Plus tard','Later','Más tarde')}</button><button class="b" id="oui">${T('Lancer le tutoriel','Start the tutorial','Iniciar el tutorial')}</button></div></div>`;document.body.append(d);d.querySelector('#non').onclick=()=>d.remove();d.querySelector('#oui').onclick=()=>{d.remove();action('tutoriel')}}
 
 // ---- Mon cloud (01/12/2026) : relier par code, ouvrir, changer ----
+/* ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; les appareils du compte se voient ---- */
+const CPT={d:null,t:0,en_cours:false};
+async function lireCompte(){CPT.en_cours=true;try{CPT.d=await api('connecteur',{quoi:'compte_appareils'})}catch(e){CPT.d={erreur:'reseau'}}CPT.en_cours=false;CPT.t=Date.now();if(page==='accueil')dessiner(true)}
+function erreurCompte(e){return ({adresse:T('Cette adresse e-mail n\'est pas valable.','This email address is not valid.','Esta dirección de correo no es válida.'),
+ code:T('Code faux ou expiré.','Wrong or expired code.','Código incorrecto o caducado.'),trop:T('Trop de demandes : réessaie dans une heure.','Too many requests: try again in an hour.','Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.'),
+ envoi:T('L\'e-mail n\'a pas pu partir : réessaie plus tard.','The email could not be sent: try again later.','No se ha podido enviar el correo: inténtalo más tarde.')})[e]
+ ||T('Pas de réponse du serveur de Pocketgeist : vérifie la connexion à Internet.','No answer from the Pocketgeist server: check your Internet connection.','Sin respuesta del servidor de Pocketgeist: comprueba la conexión a Internet.')}
+function carteCompte(){const c=E.compte||'',titre=`<div class="section">${T('Compte Pocketgeist','Pocketgeist account','Cuenta de Pocketgeist')}</div>`;
+ if(!c)return titre+`<div class="carte"><div class="doux petit">${T('Relie tes appareils Pocketgeist (téléphones, PC, cloud) : chacun pourra utiliser le navigateur ou le téléphone des autres.','Links your Pocketgeist devices (phones, PCs, cloud): each one can use the browser or phone of the others.','Vincula tus dispositivos Pocketgeist (teléfonos, PC, nube): cada uno podrá usar el navegador o el teléfono de los demás.')}</div>
+ <div class="boutons"><button class="b" onclick="feuilleCompte()">✉️ ${T('Se connecter','Sign in','Iniciar sesión')}</button></div></div>`;
+ if(!CPT.en_cours&&Date.now()-CPT.t>30000)lireCompte();
+ const d=CPT.d||{},l=d.appareils||[];
+ const liste=d.erreur?`<div class="doux petit">${esc(erreurCompte(d.erreur))}</div>`:!CPT.d?`<div class="doux petit">${T('Recherche des appareils du compte…','Looking for the account\'s devices…','Buscando los dispositivos de la cuenta…')}</div>`:
+  l.map((a,i)=>`<div class="ligne-appareil"><span class="ic">${a.genre==='pc'?'💻':a.genre==='cloud'?'☁️':'📱'}</span><div class="t"><b>${esc(a.nom||T('Appareil sans nom','Unnamed device','Dispositivo sin nombre'))}${a.moi?' · '+T('cet appareil','this device','este dispositivo'):''}</b>
+  <span class="${a.en_ligne?'en-ligne':''}">${a.en_ligne?T('En ligne','Online','En línea'):T('Hors ligne','Offline','Desconectado')}</span></div>${a.moi?'':`<button class="b second mini" onclick="feuilleRetirerAppareil(${i})">✕ ${T('Retirer','Remove','Quitar')}</button>`}</div>`).join('');
+ return titre+`<div class="carte"><div class="compte-connecte"><span class="pastille ok"></span>${T('Connecté','Signed in','Sesión iniciada')} : <b>${esc(c)}</b></div>${liste}
+ <div class="boutons"><button class="b second" onclick="feuilleDeconnexion()">🚪 ${T('Se déconnecter','Sign out','Cerrar sesión')}</button></div></div>`}
+function feuilleCompte(err,email){
+ feuille(`<h3>✉️ ${T('Se connecter','Sign in','Iniciar sesión')}</h3><div class="doux">${T('Tu vas recevoir un code par e-mail. Pas de mot de passe.','You will receive a code by email. No password.','Recibirás un código por correo. Sin contraseña.')}</div>
+ <div class="titre-champ">${T('Adresse e-mail','Email address','Correo electrónico')}</div><input type="email" id="cp_email" value="${esc(email||'')}" autocomplete="email" spellcheck="false" onkeydown="if(event.key==='Enter')envoyerCodeCompte()">
+ <div class="erreur" id="cp_err">${esc(err||'')}</div><div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b" id="cp_ok" onclick="envoyerCodeCompte()">✉️ ${T('Recevoir un code','Get a code','Recibir un código')}</button></div>`);
+ setTimeout(()=>{const c=$('#cp_email');c&&c.focus()},260)}
+async function envoyerCodeCompte(){const email=($('#cp_email').value||'').trim(),b=$('#cp_ok');if(b)b.disabled=true;
+ let r;try{r=await api('connecteur',{quoi:'compte_code',email})}catch(e){r={erreur:'reseau'}}
+ if(b)b.disabled=false;if(r&&r.ok)feuilleCodeCompte(email,r.compte);else $('#cp_err').textContent=erreurCompte(r&&r.erreur)}
+function feuilleCodeCompte(email,masque,err){
+ feuille(`<h3>🔢 ${T('Code reçu par e-mail','Code received by email','Código recibido por correo')}</h3><div class="doux">${esc(T('Code envoyé à ','Code sent to ','Código enviado a ')+masque)}. ${T('Valable 10 minutes. Regarde aussi dans les courriers indésirables.','Valid for 10 minutes. Check your spam folder too.','Válido 10 minutos. Mira también en el correo no deseado.')}</div>
+ <div class="titre-champ">${T('Code','Code','Código')}</div><input type="text" id="cp_code" class="code" placeholder="000 000" inputmode="numeric" maxlength="7" autocomplete="one-time-code" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6).replace(/^(\\d{3})(\\d)/,'$1 $2')" onkeydown="if(event.key==='Enter')validerCodeCompte()">
+ <div class="erreur" id="cp_err">${esc(err||'')}</div><div class="actions"><button class="b second" onclick="feuilleCompte('',${JSON.stringify(email).replace(/"/g,'&quot;')})">✕ ${T('Retour','Back','Volver')}</button><button class="b" id="cp_ok" onclick="validerCodeCompte()">✓ ${T('Se connecter','Sign in','Iniciar sesión')}</button></div>`);
+ window.cpEmail=email;window.cpMasque=masque;setTimeout(()=>{const c=$('#cp_code');c&&c.focus()},260)}
+async function validerCodeCompte(){const code=($('#cp_code').value||'').replace(/\s/g,''),b=$('#cp_ok');if(b)b.disabled=true;
+ let r;try{r=await api('connecteur',{quoi:'compte_connexion',email:window.cpEmail,code})}catch(e){r={erreur:'reseau'}}
+ if(b)b.disabled=false;if(r&&r.ok){CPT.d=null;CPT.t=0;fermerFeuille();await rafraichir(true);return}
+ if(r&&r.erreur==='code'){$('#cp_err').textContent=erreurCompte('code');return}feuilleCompte(erreurCompte(r&&r.erreur),window.cpEmail)}
+function feuilleDeconnexion(){feuille(`<h3>🚪 ${T('Se déconnecter','Sign out','Cerrar sesión')}</h3><div class="doux">${T('Ce PC quitte le compte : il ne verra plus tes autres appareils, et eux ne le verront plus. Tu pourras te reconnecter avec un nouveau code.','This PC leaves the account: it will no longer see your other devices, and they will no longer see it. You can sign in again with a new code.','Este PC sale de la cuenta: ya no verá tus otros dispositivos, ni ellos a él. Podrás volver a entrar con un código nuevo.')}</div>
+ <div class="erreur" id="cp_err"></div><div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="cp_ok" onclick="retirerCompte()">🚪 ${T('Se déconnecter','Sign out','Cerrar sesión')}</button></div>`)}
+function feuilleRetirerAppareil(i){const a=((CPT.d||{}).appareils||[])[i];if(!a)return;window.cpRetirer=a.id;const nom=a.nom||T('Appareil sans nom','Unnamed device','Dispositivo sin nombre');
+ feuille(`<h3>✕ ${T('Retirer du compte','Remove from account','Quitar de la cuenta')}</h3><div class="doux">${esc(T('« '+nom+' » quitte le compte : il ne verra plus tes autres appareils. Il pourra revenir avec un nouveau code.','“'+nom+'” leaves the account: it will no longer see your other devices. It can come back with a new code.','«'+nom+'» sale de la cuenta: ya no verá tus otros dispositivos. Podrá volver con un código nuevo.'))}</div>
+ <div class="erreur" id="cp_err"></div><div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="cp_ok" onclick="retirerCompte(window.cpRetirer)">✕ ${T('Retirer','Remove','Quitar')}</button></div>`)}
+async function retirerCompte(appareil){const b=$('#cp_ok');if(b)b.disabled=true;let r;try{r=await api('connecteur',{quoi:'compte_retirer',appareil:appareil||''})}catch(e){r={erreur:'reseau'}}
+ if(b)b.disabled=false;if(!r||!r.ok){$('#cp_err').textContent=erreurCompte(r&&r.erreur);return}CPT.d=null;CPT.t=0;fermerFeuille();await rafraichir(true)}
 const MC={d:null,t:0,en_cours:false};
 function nomCloud(){const m=(E&&E.moncloud)||{};return m.nom||T('Mon cloud','My cloud','Mi nube')}
 async function lireMC(){MC.en_cours=true;MC.t=Date.now();try{MC.d=await api('moncloud',{quoi:'etat'})}catch(e){MC.d={erreur:'injoignable'}}MC.en_cours=false;MC.t=Date.now();if(page==='moncloud')dessiner(true)}

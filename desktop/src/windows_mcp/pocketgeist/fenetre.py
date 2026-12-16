@@ -328,6 +328,7 @@ def etat() -> dict:
                      "ia_attend": s.attentes > 0, "outil_en_cours": bool(s.outil_en_cours)},
         "extension": {"reliee": _ext_etat().get("reliee", False), "version": _ext_etat().get("version", ""),
                       "navigateur": _ext_etat().get("navigateur", "")},
+        "compte": str(_pg.R.get("compte") or ""),
         "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(),
                        "erreur": connecteur.etat["erreur"], "adresse": connecteur.adresse(),
                        "adresse_reglee": str(_pg.R.get("connecteur_adresse") or "")},
@@ -347,6 +348,14 @@ def commande_connecteur(d: dict) -> dict:
         return {"code": connecteur.code(), "expire_s": 120}
     elif quoi == "revoquer":
         connecteur.revoquer()
+    elif quoi == "compte_code":
+        return connecteur.compte_code(str(d.get("email", "")))
+    elif quoi == "compte_connexion":
+        return connecteur.compte_connexion(str(d.get("email", "")), str(d.get("code", "")))
+    elif quoi == "compte_appareils":
+        return connecteur.compte_appareils()
+    elif quoi == "compte_retirer":
+        return connecteur.compte_retirer(str(d.get("appareil") or "") or None)
     elif quoi == "adresse":  # son propre connecteur (vide : le connecteur commun)
         v = str(d.get("adresse") or "").strip().rstrip("/")
         if v and (not v.startswith("https://") or len(v) > 200 or " " in v):
