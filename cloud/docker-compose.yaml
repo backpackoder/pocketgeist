@@ -79,7 +79,7 @@ services:
   # l'allume à la demande et l'éteint après un temps sans usage. Aucun port publié : adb ne sert que dans le réseau
   # du kit, à son écran.
   telephone:
-    image: redroid/redroid:14.0.0_64only-240527
+    image: redroid/redroid:${TELEPHONE_IMAGE:-14.0.0_64only-240527}   # version d'Android : POCKETGEIST_ANDROID (installer.sh)
     profiles: ["telephone"]
     restart: unless-stopped
     labels: { pocketgeist.cloud: "1" }

@@ -43,6 +43,13 @@ DOCKER_GID="$(stat -c %g "$SOCKET_DOCKER")"
 # déjà ; retenu dans .env. POCKETGEIST_TELEPHONE=non : pas de téléphone.
 BINDER="$(sed -n 's/^TELEPHONE_BINDER=//p' .env)"; BINDER="${POCKETGEIST_BINDER-$BINDER}"
 case "$BINDER" in ""|[1-9]|[1-9][0-9]) ;; *) echo "POCKETGEIST_BINDER : un nombre de 1 à 99 (ou vide)."; exit 1 ;; esac
+# la version d'Android du téléphone (16/12/2026) : POCKETGEIST_ANDROID=11 à 15, 14 par défaut ; retenue dans .env
+ANDROID="$(sed -n 's/^TELEPHONE_ANDROID=//p' .env 2>/dev/null)"; ANDROID_AVANT="$ANDROID"; ANDROID="${POCKETGEIST_ANDROID:-${ANDROID:-14}}"
+case "$ANDROID" in
+  11) IMAGE="11.0.0-240527" ;; 12) IMAGE="12.0.0_64only-240527" ;; 13) IMAGE="13.0.0_64only-240527" ;;
+  14) IMAGE="14.0.0_64only-240527" ;; 15) IMAGE="15.0.0-250627" ;;
+  *) echo "POCKETGEIST_ANDROID : 11, 12, 13, 14 ou 15."; exit 1 ;;
+esac
 DETECTION="$(sh ./detecter-telephone.sh "$BINDER")"
 TELEPHONE="${DETECTION%% *}"; TELEPHONE_RAISON="${DETECTION#* }"
 if [ -n "$BINDER" ]; then
@@ -63,10 +70,10 @@ else
 fi
 # réglages retenus dans .env (docker compose les relit à chaque commande, même sans ce script)
 NOM_AVANT="$(sed -n 's/^NOM=//p' .env)"
-grep -v -E '^(ECOUTE|VOIR|NOM|PORT_MONCLOUD|ADRESSE_MONCLOUD|ADRESSE_DISTANT|SOCKET_DOCKER|DOCKER_GID|TELEPHONE|TELEPHONE_RAISON|TELEPHONE_BINDER|COMPOSE_PROFILES|COMPOSE_FILE)=' .env > .env.tmp || true
+grep -v -E '^(ECOUTE|VOIR|NOM|PORT_MONCLOUD|ADRESSE_MONCLOUD|ADRESSE_DISTANT|SOCKET_DOCKER|DOCKER_GID|TELEPHONE|TELEPHONE_RAISON|TELEPHONE_BINDER|TELEPHONE_ANDROID|TELEPHONE_IMAGE|COMPOSE_PROFILES|COMPOSE_FILE)=' .env > .env.tmp || true
 printf 'ECOUTE=%s\nVOIR=%s\nNOM=%s\nPORT_MONCLOUD=%s\nADRESSE_MONCLOUD=%s\nADRESSE_DISTANT=%s\nSOCKET_DOCKER=%s\nDOCKER_GID=%s\n' \
   "$ECOUTE" "$VOIR" "${POCKETGEIST_NOM:-${NOM_AVANT:-Cloud}}" "$PORT_MONCLOUD" "$MONCLOUD" "$ADRESSE" "$SOCKET_DOCKER" "$DOCKER_GID" >> .env.tmp
-printf 'TELEPHONE=%s\nTELEPHONE_RAISON=%s\nTELEPHONE_BINDER=%s\n' "$TELEPHONE" "$TELEPHONE_RAISON" "$BINDER" >> .env.tmp
+printf 'TELEPHONE=%s\nTELEPHONE_RAISON=%s\nTELEPHONE_BINDER=%s\nTELEPHONE_ANDROID=%s\nTELEPHONE_IMAGE=%s\n' "$TELEPHONE" "$TELEPHONE_RAISON" "$BINDER" "$ANDROID" "$IMAGE" >> .env.tmp
 [ "$TELEPHONE" = oui ] && echo "COMPOSE_PROFILES=telephone" >> .env.tmp
 [ -n "$FICHIERS" ] && echo "COMPOSE_FILE=$FICHIERS" >> .env.tmp
 mv .env.tmp .env; chmod 600 .env
@@ -78,7 +85,12 @@ docker compose up -d --build navigateur distant moncloud
 if [ "$TELEPHONE" = oui ]; then
   # créé éteint (Mon cloud l'allume à la demande) ; la première fois : Android à télécharger (~1,6 Go) et son écran à
   # construire, quelques minutes
-  echo "Téléphone virtuel : préparation (la première fois, quelques minutes)…"
+  echo "Téléphone virtuel : Android $ANDROID ; préparation (la première fois, quelques minutes)…"
+  if [ -n "$ANDROID_AVANT" ] && [ "$ANDROID_AVANT" != "$ANDROID" ]; then
+    # les données d'un Android ne démarrent pas sous une autre version : le volume reste, à effacer soi-même s'il le faut
+    echo "Attention : le téléphone passe d'Android $ANDROID_AVANT à Android $ANDROID. S'il ne démarre plus, efface ses données :"
+    echo "  docker compose rm -sf telephone    puis    docker volume ls | grep telephone    et    docker volume rm <ce volume>"
+  fi
   docker compose create --build telephone ecran-telephone
 else
   docker compose rm -sf telephone ecran-telephone >/dev/null 2>&1 || true   # le volume d'Android reste

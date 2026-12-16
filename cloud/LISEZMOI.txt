@@ -34,6 +34,9 @@ Téléphone virtuel (Android 14, redroid)
   binder et ne peut pas être changé. Il faut alors un VPS « KVM » avec un noyau qui l'a, un NAS ou un PC sous Linux.
 - Un autre Android (redroid, Waydroid…) tourne déjà sur ce serveur : charge binder avec un jeu d'accès de plus
   (devices=binder,hwbinder,vndbinder,binder1,hwbinder1,vndbinder1) puis :   sudo POCKETGEIST_BINDER=1 sh installer.sh
+
+Version d'Android du téléphone : Android 14 par défaut ; une autre (11, 12, 13, 14 ou 15) :   sudo POCKETGEIST_ANDROID=13 sh installer.sh
+  (retenue ensuite ; les données d'une version ne démarrent pas sous une autre : le script dit comment les effacer)
 - Pas de téléphone :   sudo POCKETGEIST_TELEPHONE=non sh installer.sh
 - Le conteneur du téléphone est « privilégié » (redroid en a besoin) : il a accès aux pilotes de cette machine.
 
