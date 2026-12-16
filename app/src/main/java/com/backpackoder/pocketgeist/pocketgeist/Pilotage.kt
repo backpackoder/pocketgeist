@@ -714,7 +714,8 @@ object Pilotage {
     /** Un écran de Pocketgeist est devant (réglages, code, accord, question, accueil…) : l'IA n'y fait jamais rien, quels que
      *  soient les droits accordés ; elle peut seulement en sortir (retour, accueil, ouvrir une autre appli). */
     fun ecranPocketgeistDevant(s0: AccessibilityService): Boolean = reglagesPocketgeistOuverts ||
-        try { s0.rootInActiveWindow?.packageName?.toString() == s0.packageName } catch (_: Exception) { false }
+        (try { s0.rootInActiveWindow?.packageName?.toString() == s0.packageName } catch (_: Exception) { false } &&
+            !com.backpackoder.pocketgeist.ui.NavigateurActivity.auPremierPlan) // le navigateur intégré se pilote (16/12/2026)
 
     /** Le volet des notifications ou les réglages rapides sont ouverts (Interface système au premier plan). */
     fun voletSysteme(s0: AccessibilityService?): Boolean =

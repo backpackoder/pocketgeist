@@ -190,7 +190,8 @@ class ActionDispatcher(
         if (service != null && !navigation && pilote.demandeNotifiee() && (pilote.voletSysteme(service) || "com.android.systemui" in vises))
             return ApiResponse.Error("PAUSE: ta demande attend la réponse de la personne (bulle ou notification) : tu n'agis pas dans le volet des notifications tant qu'elle n'a pas répondu. Attends sa réponse.")
         // les écrans de Pocketgeist ne se pilotent jamais par l'IA, même avec « réglages » accordé (relecture du 01/12/2026)
-        if (service != null && !navigation && (pilote.ecranPocketgeistDevant(service) || service.packageName in vises))
+        if (service != null && !navigation && (pilote.ecranPocketgeistDevant(service) ||
+                (service.packageName in vises && !com.backpackoder.pocketgeist.ui.NavigateurActivity.auPremierPlan)))
             return ApiResponse.Error("APPLI_PROTEGEE: c'est un écran de Pocketgeist (réglages, code, accord, question) : l'IA n'y agit jamais, quels que soient les droits accordés. " +
                 "Quitte-le (retour, accueil). Pour un droit, utilise telephone_autoriser ou l'action autoriser ; pour le reste, demande à la personne (telephone_a_toi ou action a_toi).")
         if (service != null && nomAction == "app" && params.optString("package").ifBlank { params.optString("packageName") } == service.packageName)
@@ -566,6 +567,31 @@ class ActionDispatcher(
             }
 
             // les réglages des fichiers (Fichiers.permis) sont vérifiés par la porte (catégorie FICHIERS)
+            // le navigateur intégré de Pocketgeist (16/12/2026) : ses séances, en ouvrir une (ou une nouvelle vierge), à une adresse
+            "navigateur/liste" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                val l = org.json.JSONArray()
+                com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances.toutes(c).forEach { s ->
+                    l.put(JSONObject().put("seance", s.id).put("nom", s.nom).put("adresse", s.adresse).put("titre", s.titre))
+                }
+                ApiResponse.RawObject(JSONObject().put("seances", l)
+                    .put("profils_separes", com.backpackoder.pocketgeist.ui.NavigateurActivity.profilsSepares()))
+            }
+            "navigateur/ouvrir" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                val S = com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
+                val adresse = params.optString("adresse", "").trim()
+                if (adresse.isNotEmpty() && !android.webkit.URLUtil.isNetworkUrl(adresse))
+                    return ApiResponse.Error("Adresse refusée : seulement http:// ou https://")
+                val s = if (params.optBoolean("nouvelle", false)) S.creer(c, c.getString(com.backpackoder.pocketgeist.R.string.pg_nav_seance))
+                    else params.optString("seance", "").takeIf { it.isNotBlank() }?.let { S.une(c, it) ?: return ApiResponse.Error("Séance inconnue : ${it.take(40)}") }
+                        ?: S.toutes(c).firstOrNull() ?: S.creer(c, c.getString(com.backpackoder.pocketgeist.R.string.pg_nav_seance))
+                c.startActivity(android.content.Intent(c, com.backpackoder.pocketgeist.ui.NavigateurActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_SEANCE, s.id)
+                    .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_ADRESSE, adresse))
+                ApiResponse.RawObject(JSONObject().put("seance", s.id).put("nom", s.nom))
+            }
             "fichiers/espace" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Fichiers.espace(c, params.optBoolean("_sans_seance", false))) } catch (e: Exception) { ApiResponse.Error("Espace : ${e.message}") }

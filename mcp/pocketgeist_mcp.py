@@ -590,6 +590,27 @@ def outil_fichiers(a):
     raise Erreur("quoi : « lister », « copier », « espace » ou « supprimer ».")
 
 
+def outil_navigateur(a):
+    """Le navigateur intégré de Pocketgeist sur le téléphone : ses séances (chacune ses connexions aux sites)."""
+    tel, quoi = a["telephone"], (a.get("quoi") or "liste").strip().lower()
+    if quoi == "liste":
+        r = appel(tel, "POST", "/navigateur/liste", {})
+        r = r.get("result", r) if isinstance(r, dict) else r
+        l = r.get("seances", [])
+        t = "\n".join(f"- {s['nom']} (seance={s['seance']}) : {s.get('titre') or s.get('adresse')}" for s in l) or "Aucune séance."
+        return t + ("" if r.get("profils_separes", True) else "\n(Sur ce téléphone, les séances partagent les mêmes connexions aux sites.)")
+    if quoi in ("ouvrir", "nouvelle"):
+        corps = {"adresse": str(a.get("adresse") or "")}
+        if quoi == "nouvelle":
+            corps["nouvelle"] = "true"
+        elif a.get("seance"):
+            corps["seance"] = str(a["seance"])
+        r = appel(tel, "POST", "/navigateur/ouvrir", corps)
+        r = r.get("result", r) if isinstance(r, dict) else r
+        return f"Séance « {r.get('nom')} » ouverte (seance={r.get('seance')}). Lis l'écran (telephone_ecran) avant d'agir."
+    raise Erreur("quoi : « liste », « ouvrir » ou « nouvelle ».")
+
+
 def outil_api(a):
     donnees = a.get("donnees")
     res = appel(a["telephone"], a.get("methode", "GET").upper(), a["chemin"],
@@ -711,6 +732,12 @@ OUTILS = {
                            {"quoi": {"type": "string", "enum": ["lister", "copier", "espace", "supprimer"]}, "type": {"type": "string"}, "dossier": {"type": "string"},
                             "corbeille": {"type": "boolean"}, "id": {"type": "integer"}, "nom": {"type": "string"},
                             "ids": {"type": "array", "items": {"type": "integer"}}, "chemins": {"type": "array", "items": {"type": "string"}}}, ["quoi"]),
+    "telephone_navigateur": (outil_navigateur, "Le navigateur intégré de Pocketgeist sur ce téléphone, en séances : chacune a ses propres connexions aux "
+                             "sites (comptes), séparées des autres séances et du navigateur habituel. quoi=liste : les séances (nom, identifiant, page) ; "
+                             "quoi=ouvrir : ouvre la séance « seance » (sinon la dernière utilisée), à « adresse » si donnée ; quoi=nouvelle : une "
+                             "séance vierge (aucune connexion). Ensuite, pilote-le comme une appli (telephone_ecran, telephone_appuyer…). À préférer "
+                             "au navigateur du téléphone pour une tâche web qui doit rester à part (un compte précis, un essai).",
+                             {"quoi": {"type": "string", "enum": ["liste", "ouvrir", "nouvelle"]}, "seance": {"type": "string"}, "adresse": {"type": "string"}}, ["quoi"]),
     "telephone_api": (outil_api, "Appel direct à l'API locale de Pocketgeist (cas non couverts : presse-papiers, fichiers, réglages…). Doc : mcp/README.md du dépôt Pocketgeist.",
                       {"methode": {"type": "string", "enum": ["GET", "POST"]}, "chemin": {"type": "string"}, "donnees": {"type": "object"}}, ["chemin"]),
 }

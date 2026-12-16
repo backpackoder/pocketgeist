@@ -87,6 +87,8 @@ object Politique {
         // fichiers : lister, copier, supprimer (chacun son réglage) ; l'espace de stockage avec l'accord seulement
         "fichiers/lister" to F, "fichiers/copier" to F, "fichiers/supprimer" to F, "files/list" to F, "files/download" to F,
         "fichiers/espace" to A,
+        // le navigateur intégré : lire la liste avec l'accord ; l'ouvrir comme on ouvre une appli (toutes les protections)
+        "navigateur/liste" to A, "navigateur/ouvrir" to Regle(Categorie.ACTION),
         // réglages de Pocketgeist
         "reglages/websocket" to Regle(Categorie.REGLAGE_POCKETGEIST, Liaisons.HTTP_SEUL),
         "reglages/connecteur" to R, "reglages/distant" to R,

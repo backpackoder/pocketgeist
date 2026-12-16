@@ -24,7 +24,7 @@ class PolitiqueTest {
         "clipboard/get", "clipboard/set",
         "overlay_offset", "overlay/offset", "overlay/set-visible", "overlay/visible", "overlay/is-visible", "socket_port",
         "screenshot", "state", "state_full", "state/liste", "a11y_tree", "a11y_tree_full", "phone_state",
-        "fichiers/lister", "fichiers/copier", "fichiers/supprimer", "fichiers/espace", "files/list", "files/download",
+        "fichiers/lister", "fichiers/copier", "fichiers/supprimer", "fichiers/espace", "navigateur/liste", "navigateur/ouvrir", "files/list", "files/download",
         "files/upload", "files/delete", "files/fetch", "files/push",
         "files/upload-desactive", "files/delete-desactive", "files/fetch-desactive", "files/push-desactive",
         "install", "distant/etat", "distant/appel", "liaison/confirmer",
