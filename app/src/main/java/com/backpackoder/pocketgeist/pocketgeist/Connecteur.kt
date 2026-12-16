@@ -165,6 +165,7 @@ object Connecteur {
             "distant/etat" -> {
                 val c = appli
                 val r = JSONObject().put("relie", c != null && Distant.relie(c)).put("nom", Distant.nom)
+                    .put("copies", c != null && MonCloud.relie(c))   // il sait joindre les navigateurs en plus du cloud
                 try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
                 return
             }
@@ -185,7 +186,7 @@ object Connecteur {
                 val c = appli ?: return
                 val p = d.optJSONObject("params") ?: JSONObject()
                 Thread({
-                    val r = Distant.appelIA(c, p.optString("action"), p.optJSONObject("donnees") ?: JSONObject())
+                    val r = Distant.appelIA(c, p.optString("action"), p.optJSONObject("donnees") ?: JSONObject(), p.optString("navigateur"))
                     try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
                 }, "pg-distant-relais").apply { isDaemon = true; start() }
                 return

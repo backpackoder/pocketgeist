@@ -287,11 +287,14 @@ async def _traiter(ws, message: str, clients: dict) -> None:
         elif methode == "distant/etat":  # le navigateur cloud de la personne, que ce PC relaie
             from windows_mcp.pocketgeist import distant
 
-            resultat = {"relie": distant.relie(), "nom": ""}
+            from windows_mcp.pocketgeist import moncloud
+
+            resultat = {"relie": distant.relie(), "nom": "", "copies": moncloud.relie()}  # copies : joint les navigateurs en plus
         elif methode == "distant/appel":
             from windows_mcp.pocketgeist import distant
 
-            resultat = await asyncio.to_thread(distant.appel_ia, str(p.get("action") or ""), p.get("donnees") or {})
+            resultat = await asyncio.to_thread(distant.appel_ia, str(p.get("action") or ""), p.get("donnees") or {},
+                                              str(p.get("navigateur") or ""))
         elif methode == "mcp/appel":
             c = await _client(clients, str(p.get("seance") or ""), str(p.get("ia") or "Claude"))
             res = await c.call_tool(str(p.get("nom")), p.get("arguments") or {}, raise_on_error=False, timeout=280)

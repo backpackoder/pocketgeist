@@ -22,6 +22,21 @@ object Distant {
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun adresse(c: Context) = prefs(c).getString("adresse", "").orEmpty().trimEnd('/')
     private fun jeton(c: Context) = prefs(c).getString("jeton", "").orEmpty()
+    /** Le Distant que la bulle suit : celui du navigateur principal, ou celui d'un navigateur en plus du cloud tant que l'IA
+     *  s'en sert (16/12/2026) ; ses demandes d'accord, annonces et questions passent alors par lui. */
+    @Volatile private var cible = ""
+    @Volatile private var cibleVue = 0L
+    @Volatile private var suiviEnCours: HttpURLConnection? = null
+    @Volatile private var suiviCoupe = false
+    private fun base(c: Context) = cible.ifBlank { adresse(c) }
+
+    /** L'IA vise un autre navigateur : la bulle le suit tout de suite (la longue attente en cours est coupée). */
+    private fun suivreCible(nouvelle: String) {
+        if (nouvelle.isNotBlank()) cibleVue = android.os.SystemClock.elapsedRealtime()
+        if (nouvelle == cible) return
+        cible = nouvelle; version = 0; suiviCoupe = true
+        try { suiviEnCours?.disconnect() } catch (_: Exception) { }
+    }
     @Volatile var aMoi = false
         private set
     private var bureau = ""
@@ -70,11 +85,20 @@ object Distant {
      * sert de relais vers le navigateur de la personne (son VPS, son NAS), qu'il joint déjà pour la bulle. L'accord, les
      * pauses et les réglages s'appliquent là-bas, comme pour toute IA. Renvoie la réponse du navigateur telle quelle.
      */
-    fun appelIA(c: Context, action: String, donnees: JSONObject): JSONObject {
-        if (adresse(c).isBlank()) return JSONObject().put("erreur", "Aucun navigateur cloud réglé sur ce téléphone.")
+    fun appelIA(c: Context, action: String, donnees: JSONObject, navigateur: String = ""): JSONObject {
+        if (action == "navigateurs") return navigateursCloud(c)
+        // un navigateur en plus du cloud (navigateur-2…) : son Pocketgeist Distant, par la page Mon cloud (16/12/2026)
+        val copie = navigateur.isNotBlank() && navigateur != "navigateur"
+        if (copie && !navigateur.matches(Regex("navigateur-[0-9]{1,2}")))
+            return JSONObject().put("erreur", "Navigateur inconnu : $navigateur (action « navigateurs » pour la liste)")
+        if (copie && !MonCloud.relie(c)) return JSONObject().put("erreur", "Ce téléphone n'est pas relié à Mon cloud : seul le navigateur principal est joignable.")
+        if (!copie && adresse(c).isBlank()) return JSONObject().put("erreur", "Aucun navigateur cloud réglé sur ce téléphone.")
         if (!action.matches(Regex("[a-z_/]{1,40}")) || action in setOf("suivre", "repondre", "vue/defiler"))
             return JSONObject().put("erreur", "Action refusée : $action")
-        val x = URL(adresse(c) + "/" + action).openConnection() as HttpURLConnection
+        if (copie) allumerCopie(c, navigateur)?.let { return it }
+        val base = if (copie) MonCloud.adresse(c).trimEnd('/') + "/distant-" + navigateur else adresse(c)
+        suivreCible(if (copie) base else "")
+        val x = URL("$base/$action").openConnection() as HttpURLConnection
         try {
             x.requestMethod = "POST"; x.doOutput = true; x.connectTimeout = 15_000; x.readTimeout = 260_000
             x.setRequestProperty("Authorization", "Bearer " + jeton(c))
@@ -88,8 +112,73 @@ object Distant {
         } finally { x.disconnect() }
     }
 
-    private fun appel(c: Context, chemin: String, corps: JSONObject, delai: Int): JSONObject {
-        val x = URL(adresse(c) + chemin).openConnection() as HttpURLConnection
+    /** Une requête à la page Mon cloud, avec le jeton du cloud ; sans corps : GET. */
+    private fun monCloud(c: Context, chemin: String, corps: JSONObject?, delai: Int = 20_000): JSONObject {
+        val x = URL(MonCloud.adresse(c).trimEnd('/') + chemin).openConnection() as HttpURLConnection
+        try {
+            x.connectTimeout = 10_000; x.readTimeout = delai
+            x.setRequestProperty("Authorization", "Bearer " + jeton(c))
+            if (corps != null) {
+                x.requestMethod = "POST"; x.doOutput = true
+                x.setRequestProperty("Content-Type", "application/json")
+                x.outputStream.use { it.write(corps.toString().toByteArray()) }
+            }
+            val code = x.responseCode
+            val texte = (if (code in 200..299) x.inputStream else x.errorStream)?.bufferedReader()?.use { it.readText() } ?: "{}"
+            return try { JSONObject(texte) } catch (_: Exception) { JSONObject().put("erreur", "HTTP $code") }
+        } finally { x.disconnect() }
+    }
+
+    /** Les navigateurs du cloud que l'IA peut viser (le principal, puis ceux en plus), avec leur nom et leur état. */
+    private fun navigateursCloud(c: Context): JSONObject {
+        val liste = org.json.JSONArray()
+        if (!MonCloud.relie(c)) {
+            if (adresse(c).isNotBlank()) liste.put(JSONObject().put("navigateur", "navigateur").put("nom", nom))
+            return JSONObject().put("navigateurs", liste)
+        }
+        val e = try { monCloud(c, "/api/etat", null) } catch (ex: Exception) {
+            return JSONObject().put("erreur", "Mon cloud injoignable : " + (ex.message ?: ex.javaClass.simpleName))
+        }
+        if (e.has("erreur")) return JSONObject().put("erreur", "Mon cloud : " + e.optString("erreur"))
+        fun ajouter(v: JSONObject?) { if (v != null) liste.put(JSONObject().put("navigateur", v.optString("id")).put("nom", v.optString("nom")).put("etat", v.optString("etat"))) }
+        ajouter(e.optJSONObject("navigateur"))
+        val extras = e.optJSONArray("extras") ?: org.json.JSONArray()
+        for (i in 0 until extras.length()) extras.optJSONObject(i)?.takeIf { it.optString("genre") == "navigateur" }?.let { ajouter(it) }
+        return JSONObject().put("navigateurs", liste)
+    }
+
+    /** Un navigateur en plus éteint : Mon cloud l'allume (sans garder la main), puis on attend qu'il réponde (1 min 30 au plus). */
+    private fun allumerCopie(c: Context, id: String): JSONObject? {
+        return try {
+            fun etat(): String? {
+                val e = monCloud(c, "/api/etat", null)
+                val extras = e.optJSONArray("extras") ?: return null
+                for (i in 0 until extras.length()) extras.optJSONObject(i)?.let { if (it.optString("id") == id) return it.optString("etat") }
+                return null
+            }
+            when (etat()) {
+                null -> return JSONObject().put("erreur", "Navigateur inconnu dans Mon cloud : $id (action « navigateurs » pour la liste)")
+                "allume" -> return null
+                "eteint" -> {
+                    val r = monCloud(c, "/api/allumer", JSONObject().put("appareil", id).put("qui", "IA"), 120_000)
+                    try { monCloud(c, "/api/main/lacher", JSONObject().put("appareil", id).put("qui", "IA")) } catch (_: Exception) { }
+                    if (r.has("erreur") && r.optString("erreur") != "") return JSONObject().put("erreur", "Mon cloud n'a pas pu allumer $id : " + r.optString("erreur"))
+                }
+            }
+            val fin = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < fin) {
+                if (etat() == "allume") { Thread.sleep(3_000); return null }   // le temps que son Distant reparte
+                Thread.sleep(2_000)
+            }
+            JSONObject().put("erreur", "$id ne démarre pas (1 min 30) : réessaie dans un moment.")
+        } catch (ex: Exception) {
+            JSONObject().put("erreur", "Mon cloud injoignable : " + (ex.message ?: ex.javaClass.simpleName))
+        }
+    }
+
+    private fun appel(c: Context, chemin: String, corps: JSONObject, delai: Int, suivi: Boolean = false): JSONObject {
+        val x = URL(base(c) + chemin).openConnection() as HttpURLConnection
+        if (suivi) suiviEnCours = x
         try {
             x.requestMethod = "POST"; x.doOutput = true; x.connectTimeout = 10_000; x.readTimeout = delai
             x.setRequestProperty("Authorization", "Bearer " + jeton(c))
@@ -125,11 +214,16 @@ object Distant {
             var attente = 15_000L; var derniereErreur = ""
             while (true) {
                 try {
-                    val r = appel(c, "/suivre", JSONObject().put("depuis", version), 35_000)
+                    val suivie = cible; suiviCoupe = false
+                    val r = appel(c, "/suivre", JSONObject().put("depuis", version), 35_000, suivi = true)
+                    if (suivie != cible) continue   // l'IA a changé de navigateur pendant l'attente : on suit le nouveau
                     version = r.optInt("version"); appliquer(c, r)
+                    // un navigateur en plus, plus utilisé depuis 2 min et sans séance : la bulle revient au principal
+                    if (cible.isNotBlank() && r.optString("etat") == "libre" && android.os.SystemClock.elapsedRealtime() - cibleVue > 120_000) suivreCible("")
                     if (derniereErreur.isNotEmpty()) Journal.note("distant_retabli")
                     attente = 15_000L; derniereErreur = ""
                 } catch (e: Exception) {
+                    if (suiviCoupe) { suiviCoupe = false; continue }   // coupée exprès (changement de navigateur)
                     val m = e.message ?: e.javaClass.simpleName
                     if (m != derniereErreur) { Journal.note("distant_erreur", "erreur" to m); derniereErreur = m }
                     try { Thread.sleep(attente) } catch (_: InterruptedException) { }

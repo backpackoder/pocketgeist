@@ -1131,13 +1131,14 @@ const ACTIONS_CONNEXION = {
 // son PC, qui relaie (27/11/2026). Rien à relier de plus ici ; l'accord se donne dans la bulle, comme pour le reste.
 const ACTIONS_NAVIGATEUR = ["ouvrir", "lire", "cliquer", "ecrire", "retour", "defiler", "touche", "onglets", "onglet",
   "nouvel_onglet", "fermer_onglet", "garder_onglet", "capture", "telecharger", "telechargements", "attendre",
-  "apercu_telephone", "a_toi", "question", "terminer"];
-ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin.";
+  "apercu_telephone", "a_toi", "question", "terminer", "navigateurs"];
+ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin. Si le cloud a plusieurs navigateurs : quoi=navigateurs les liste (identifiant, nom, état), et le paramètre navigateur choisit lequel (un navigateur éteint s'allume tout seul).";
 const PROPS_CONNEXION = {
   appareil: { type: "string", description: "Facultatif : le nom de l'appareil à piloter, seulement si plusieurs appareils du même type sont reliés et que la personne a dit lequel. Sinon ne le mets pas : le bon appareil est choisi tout seul." },
   code: { type: "string", description: "Action relier : le code à 6 chiffres affiché par l'appareil." },
   nom: { type: "string", description: "Actions relier et renommer : le nom de l'appareil. Action navigateur (touche) : la touche." },
   quoi: { type: "string", description: "Action navigateur : ce qu'il faut faire dans le navigateur cloud (ouvrir, lire, cliquer…)." },
+  navigateur: { type: "string", description: "Action navigateur, facultatif : l'identifiant du navigateur du cloud à utiliser (donné par quoi=navigateurs, ex. navigateur-2). Sans lui : le navigateur principal." },
 };
 const sansAccent = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
 
@@ -1211,17 +1212,26 @@ async function OUTIL(ctx) {
 async function actionNavigateur(ctx, a) {
   const quoi = String(a.quoi || "");
   if (!ACTIONS_NAVIGATEUR.includes(quoi)) throw new Erreur("Donne « quoi » : " + ACTIONS_NAVIGATEUR.join(", ") + ".");
+  const navigateur = String(a.navigateur || "");
+  if (navigateur && !/^navigateur(-[0-9]{1,2})?$/.test(navigateur)) throw new Erreur("Navigateur inconnu : " + navigateur + " (quoi=navigateurs pour la liste).");
+  // un navigateur en plus (ou leur liste) : seulement par un appareil qui sait les joindre (relié à la page Mon cloud)
+  const copie = navigateur !== "" && navigateur !== "navigateur";
   const liste = (await listeAppareils(ctx)).filter((x) => x.en_ligne).sort((x, y) => (y.dernier_tous ? 1 : 0) - (x.dernier_tous ? 1 : 0));
-  let relais = null;
+  let relais = null, simple = null;
   for (const x of liste) {
     const r = await rpc(appareil(ctx.env, x.id), "/appel", { methode: "distant/etat", params: {}, delai: 15 }).catch(() => ({}));
     const v = r.result !== undefined ? r.result : r;
-    if (v && v.relie) { relais = x; break; }
+    if (v && v.relie && v.copies) { relais = x; break; }
+    if (v && v.relie && !simple) simple = x;
   }
+  if (!relais && quoi === "navigateurs") {
+    if (simple) return [{ type: "text", text: JSON.stringify({ navigateurs: [{ navigateur: "navigateur" }] }) }];
+  } else if (!relais && !copie) relais = simple;
+  if (!relais && copie) throw new Erreur("Aucun appareil en ligne n'est relié à la page Mon cloud (avec une version de Pocketgeist qui sait joindre ses autres navigateurs) : seul le navigateur principal est utilisable, sans le paramètre navigateur.");
   if (!relais) throw new Erreur("Aucun navigateur cloud joignable : la personne doit l'installer (kit de la page de téléchargement de Pocketgeist) et le régler dans Pocketgeist (Réglages → Mon navigateur cloud), sur un téléphone ou un PC en ligne.");
   const donnees = { ...a, ia: nomIA(ctx) };
-  delete donnees.quoi; delete donnees.appareil; delete donnees.code;
-  const r = await rpc(appareil(ctx.env, relais.id), "/appel", { methode: "distant/appel", params: { action: quoi, donnees }, delai: 280 });
+  delete donnees.quoi; delete donnees.appareil; delete donnees.code; delete donnees.navigateur;
+  const r = await rpc(appareil(ctx.env, relais.id), "/appel", { methode: "distant/appel", params: { action: quoi, donnees, navigateur }, delai: 280 });
   const v = r.result !== undefined ? r.result : r;
   if (r.erreur) throw new Erreur(r.erreur);
   if (v && v.erreur) throw new Erreur(String(v.erreur));

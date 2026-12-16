@@ -55,7 +55,25 @@ def _volume_donnees(inspect, cible):
     return None
 
 
-def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, mode_reseau=None, sans_binds=(), tmpfs=None):
+def env_remplace(env, valeurs):
+    """La liste Env de Docker (« CLE=valeur ») avec certaines clés remplacées (ou ajoutées)."""
+    reste = [e for e in env or [] if e.split("=", 1)[0] not in valeurs]
+    return reste + [f"{k}={v}" for k, v in valeurs.items()]
+
+
+def env_distant(env, app, nom):
+    """Le Pocketgeist Distant d'un navigateur en plus annonce son propre écran et son nom (sinon les applis qui le suivent
+    montreraient l'écran du navigateur principal)."""
+    d = dict(e.split("=", 1) for e in env or [] if "=" in e)
+    valeurs = {"NOM": (d.get("NOM") or "Cloud") + " · " + (nom or app)}
+    voir = d.get("VOIR", "").rstrip("/")
+    if voir.endswith("/ecran"):
+        valeurs["VOIR"] = voir + "-" + app
+    return env_remplace(env, valeurs)
+
+
+def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, mode_reseau=None, sans_binds=(), tmpfs=None,
+                   env=None):
     """Le corps de POST /containers/create d'une copie, tiré de l'inspection du conteneur de base.
 
     remplacements : {volume de base : volume neuf} ; sans_binds : dossiers de la machine à ne pas remonter (par cible) ;
@@ -95,6 +113,8 @@ def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, m
     corps = {k: cfg.get(k) for k in ("Image", "Env", "Cmd", "Entrypoint", "User", "WorkingDir", "Healthcheck",
                                       "StopSignal", "StopTimeout", "Tty", "OpenStdin") if cfg.get(k) is not None}
     corps.update({"Labels": etiquettes, "HostConfig": hc})
+    if env is not None:
+        corps["Env"] = env
     if not mode_reseau:   # un conteneur qui partage le réseau d'un autre n'a ni nom d'hôte ni ports à lui
         corps["Hostname"] = service
         corps["ExposedPorts"] = cfg.get("ExposedPorts") or {}
@@ -186,7 +206,8 @@ class Copies:
                 # son Pocketgeist Distant : dans le réseau de ce navigateur, données de travail en mémoire seulement
                 d = self._inspect("distant")
                 crees.append(self._creer(corps_creation(d, projet, compagnon(app), {}, mode_reseau=f"container:{cid}",
-                                                        sans_binds=("/donnees",), tmpfs={"/donnees": "rw,size=64m,uid=1000,gid=1000"}),
+                                                        sans_binds=("/donnees",), tmpfs={"/donnees": "rw,size=64m,uid=1000,gid=1000"},
+                                                        env=env_distant((d.get("Config") or {}).get("Env"), app, str(nom or "")[:40])),
                                          f"{projet}-{compagnon(app)}-1"))
         except Exception:
             # rien à moitié : ce qui a été créé pour cet appareil est retiré

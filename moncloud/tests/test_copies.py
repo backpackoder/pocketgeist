@@ -71,8 +71,24 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(L.marche_reglages(dict(r, tel_delai_min=20), "telephone-2"), (False, 20))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class EnvDistant(unittest.TestCase):
+    def test_ecran_et_nom_propres(self):
+        env = ["JETON=x", "VOIR=https://cloud.exemple/ecran", "NOM=NAS", "AUTRE=1"]
+        d = dict(e.split("=", 1) for e in CP.env_distant(env, "navigateur-2", "Travail"))
+        self.assertEqual(d["VOIR"], "https://cloud.exemple/ecran-navigateur-2")
+        self.assertEqual(d["NOM"], "NAS · Travail")
+        self.assertEqual((d["JETON"], d["AUTRE"]), ("x", "1"))
+
+    def test_sans_nom_ni_ecran(self):
+        d = dict(e.split("=", 1) for e in CP.env_distant(["VOIR=https://ailleurs/bureau"], "navigateur-3", ""))
+        self.assertEqual(d["VOIR"], "https://ailleurs/bureau")   # une adresse d'écran inconnue n'est pas devinée
+        self.assertEqual(d["NOM"], "Cloud · navigateur-3")
+
+    def test_corps_reprend_env(self):
+        corps = CP.corps_creation({"Config": {"Image": "i", "Env": ["A=1"]}, "HostConfig": {}}, "p", "distant-navigateur-2", {},
+                                  mode_reseau="container:abc", env=["A=2"])
+        self.assertEqual(corps["Env"], ["A=2"])
+
 
 
 class DockerFactice:
@@ -136,3 +152,7 @@ class TestAjouter(unittest.TestCase):
         self.assertIn(("DELETE", "/volumes/kit_navigateur-2", None), d.appels)
         self.assertTrue(any(m == "DELETE" and ch.startswith("/containers/c") for m, ch, _ in d.appels))
         self.assertEqual(etat["extras"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

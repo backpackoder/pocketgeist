@@ -793,7 +793,8 @@ class Requete(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         corps = self.rfile.read(n) if n else None
         try:
-            c = http.client.HTTPConnection(hote, port, timeout=30)
+            # un Distant fait attendre l'IA (accord, « attendre », question) jusqu'à 4 min 30 : pas l'écran
+            c = http.client.HTTPConnection(hote, port, timeout=290 if distant else 30)
             c.putrequest(self.command, chemin, skip_host=True, skip_accept_encoding=True)
             for k, v in entetes:
                 c.putheader(k, v)

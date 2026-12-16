@@ -220,7 +220,7 @@ class Tunnel:
 
     def _requete(self, id_, meta, corps):
         try:
-            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=300)   # un Distant peut faire attendre 4 min 30
             c.request(meta.get("methode", "GET"), meta.get("chemin", "/"), body=corps or None, headers=self._entetes(meta.get("entetes")))
             r = c.getresponse()
             self._envoyer(T["REP"], id_, json.dumps({"statut": r.status, "entetes": dict(r.getheaders())}))

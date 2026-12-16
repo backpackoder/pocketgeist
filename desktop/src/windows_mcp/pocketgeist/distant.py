@@ -12,6 +12,31 @@ from windows_mcp import pocketgeist as _pg
 
 _fil: threading.Thread | None = None
 _vu = {"version": 0, "annonces": [], "a_toi": "", "en_seance": False}
+# Le Distant que la bulle suit : le navigateur principal (""), ou un navigateur en plus du cloud tant que l'IA s'en sert
+# (16/12/2026) ; ses demandes d'accord, annonces et questions passent alors par lui.
+_cible = {"base": "", "vu": 0.0, "coupe": False, "reponse": None}
+
+
+def _base() -> str:
+    return _cible["base"] or _pg.R.get("distant_adresse", "").rstrip("/")
+
+
+def _suivre_cible(base: str) -> None:
+    """L'IA vise un autre navigateur : la bulle le suit tout de suite (la longue attente en cours est coupée)."""
+    if base:
+        _cible["vu"] = time.time()
+    if base == _cible["base"]:
+        return
+    _cible.update(base=base, coupe=True)
+    _vu["version"] = 0
+    c = _cible.get("reponse")
+    try:
+        if c is not None and c.sock is not None:
+            import socket
+
+            c.sock.shutdown(socket.SHUT_RDWR)   # l'attente de /suivre coupée : la boucle repart vers le nouveau
+    except Exception:
+        pass
 voir = ""
 pre_accord = 0.0  # j'ai choisi « Via l'appli » ici : la demande du navigateur qui suit est acceptée d'office (jusqu'à cette heure)
 nom = ""  # le nom que la personne donne à son appareil distant (« NAS », « VPS »…), donné par l'appareil lui-même
@@ -72,26 +97,45 @@ def relie() -> bool:
     return bool(_pg.R.get("distant_adresse"))
 
 
-def _appel(chemin: str, corps: dict, delai: float) -> dict:
-    r = urllib.request.Request(_pg.R["distant_adresse"].rstrip("/") + chemin, data=json.dumps(corps).encode(), method="POST",
+def _appel(chemin: str, corps: dict | None, delai: float, base: str = "") -> dict:
+    r = urllib.request.Request((base or _base()) + chemin,
+                               data=None if corps is None else json.dumps(corps).encode(), method="GET" if corps is None else "POST",
                                headers={"Authorization": "Bearer " + _pg.R.get("distant_jeton", ""),
                                         "Content-Type": "application/json", "User-Agent": "Pocketgeist-Desktop/1.0"})
     with urllib.request.urlopen(r, timeout=delai) as x:
         return json.loads(x.read())
 
 
-def appel_ia(action: str, donnees: dict) -> dict:
+def appel_ia(action: str, donnees: dict, navigateur: str = "") -> dict:
     """Une action de l'IA pour le navigateur cloud, reçue par le connecteur de l'appli Claude (27/11/2026) : ce PC relaie
-    vers le navigateur de la personne, qu'il joint déjà pour la bulle. L'accord et les réglages s'appliquent là-bas."""
+    vers le navigateur de la personne, qu'il joint déjà pour la bulle. L'accord et les réglages s'appliquent là-bas.
+    navigateur : un navigateur en plus du cloud (navigateur-2…), joint par la page Mon cloud (16/12/2026)."""
     import re
     import urllib.error
 
-    if not relie():
+    from windows_mcp.pocketgeist import moncloud
+
+    if action == "navigateurs":
+        return _navigateurs_cloud()
+    copie = bool(navigateur) and navigateur != "navigateur"
+    if copie and not re.fullmatch(r"navigateur-[0-9]{1,2}", navigateur):
+        return {"erreur": f"Navigateur inconnu : {navigateur} (action « navigateurs » pour la liste)"}
+    if copie and not moncloud.relie():
+        return {"erreur": "Ce PC n'est pas relié à Mon cloud : seul le navigateur principal est joignable."}
+    if not copie and not relie():
         return {"erreur": "Aucun navigateur cloud réglé sur ce PC."}
     if not re.fullmatch(r"[a-z_/]{1,40}", action or "") or action in ("suivre", "repondre", "vue/defiler"):
         return {"erreur": f"Action refusée : {action}"}
     try:
-        return _appel("/" + action, donnees, 260)
+        if copie:
+            e = _allumer_copie(navigateur)
+            if e:
+                return e
+            base = moncloud.adresse().rstrip("/") + "/distant-" + navigateur
+            _suivre_cible(base)
+            return _appel("/" + action, donnees, 260, base=base)
+        _suivre_cible("")
+        return _appel("/" + action, donnees, 260, base=_pg.R["distant_adresse"].rstrip("/"))
     except urllib.error.HTTPError as e:
         try:
             return json.loads(e.read())
@@ -99,6 +143,67 @@ def appel_ia(action: str, donnees: dict) -> dict:
             return {"erreur": f"Réponse illisible du navigateur (HTTP {e.code})"}
     except Exception as e:
         return {"erreur": f"Navigateur cloud injoignable : {e}"[:200]}
+
+
+def _mon_cloud(chemin: str, corps: dict | None, delai: float = 20) -> dict:
+    """Une requête à la page Mon cloud, avec le jeton du cloud (une erreur HTTP rend son corps JSON) ; sans corps : GET."""
+    import urllib.error
+
+    from windows_mcp.pocketgeist import moncloud
+
+    try:
+        return _appel(chemin, corps, delai, base=moncloud.adresse().rstrip("/"))
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read())
+        except ValueError:
+            return {"erreur": f"HTTP {e.code}"}
+
+
+def _navigateurs_cloud() -> dict:
+    """Les navigateurs du cloud que l'IA peut viser (le principal, puis ceux en plus), avec leur nom et leur état."""
+    from windows_mcp.pocketgeist import moncloud
+
+    if not moncloud.relie():
+        return {"navigateurs": [{"navigateur": "navigateur", "nom": nom}] if relie() else []}
+    try:
+        e = _mon_cloud("/api/etat", None)
+    except Exception as ex:
+        return {"erreur": f"Mon cloud injoignable : {ex}"[:200]}
+    if e.get("erreur"):
+        return {"erreur": f"Mon cloud : {e['erreur']}"}
+    vus = [e.get("navigateur") or {}] + [x for x in e.get("extras") or [] if x.get("genre") == "navigateur"]
+    return {"navigateurs": [{"navigateur": v.get("id", ""), "nom": v.get("nom", ""), "etat": v.get("etat", "")} for v in vus if v.get("id")]}
+
+
+def _allumer_copie(id_: str) -> dict | None:
+    """Un navigateur en plus éteint : Mon cloud l'allume (sans garder la main), puis on attend qu'il réponde (1 min 30)."""
+    def etat():
+        for x in _mon_cloud("/api/etat", None).get("extras") or []:
+            if x.get("id") == id_:
+                return x.get("etat")
+        return None
+
+    e = etat()
+    if e is None:
+        return {"erreur": f"Navigateur inconnu dans Mon cloud : {id_} (action « navigateurs » pour la liste)"}
+    if e == "allume":
+        return None
+    if e == "eteint":
+        r = _mon_cloud("/api/allumer", {"appareil": id_, "qui": "IA"}, 120)
+        try:
+            _mon_cloud("/api/main/lacher", {"appareil": id_, "qui": "IA"})
+        except Exception:
+            pass
+        if r.get("erreur"):
+            return {"erreur": f"Mon cloud n'a pas pu allumer {id_} : {r['erreur']}"}
+    fin = time.time() + 90
+    while time.time() < fin:
+        if etat() == "allume":
+            time.sleep(3)   # le temps que son Distant reparte
+            return None
+        time.sleep(2)
+    return {"erreur": f"{id_} ne démarre pas (1 min 30) : réessaie dans un moment."}
 
 
 def repondre(quoi: str, texte_reponse: str | None = None) -> None:
@@ -204,6 +309,31 @@ def _appliquer(r: dict) -> None:
             s.distant = False
 
 
+def _suivre_long(depuis: int) -> dict:
+    """/suivre (attente longue) : la connexion est gardée pour pouvoir la couper quand l'IA change de navigateur."""
+    import http.client
+    import ssl
+    from urllib.parse import urlparse
+
+    u = urlparse(_base() + "/suivre")
+    c = (http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=35, context=ssl.create_default_context())
+         if u.scheme == "https" else http.client.HTTPConnection(u.hostname, u.port or 80, timeout=35))
+    try:
+        c.connect()
+        _cible["reponse"] = c
+        c.request("POST", u.path, body=json.dumps({"depuis": depuis}).encode(),
+                  headers={"Authorization": "Bearer " + _pg.R.get("distant_jeton", ""),
+                           "Content-Type": "application/json", "User-Agent": "Pocketgeist-Desktop/1.0"})
+        r = c.getresponse()
+        corps = r.read()
+        if r.status != 200:
+            raise OSError(f"HTTP {r.status}")
+        return json.loads(corps)
+    finally:
+        _cible["reponse"] = None
+        c.close()
+
+
 def _boucle() -> None:
     from windows_mcp.pocketgeist import journal as _j
 
@@ -214,13 +344,23 @@ def _boucle() -> None:
             time.sleep(30)
             continue
         try:
-            r = _appel("/suivre", {"depuis": _vu["version"]}, 35)
+            suivie = _cible["base"]
+            _cible["coupe"] = False
+            r = _suivre_long(_vu["version"])
+            if suivie != _cible["base"]:
+                continue   # l'IA a changé de navigateur pendant l'attente : on suit le nouveau
             _vu["version"] = int(r.get("version") or 0)
+            # un navigateur en plus, plus utilisé depuis 2 min et sans séance : la bulle revient au principal
+            if _cible["base"] and r.get("etat") == "libre" and time.time() - _cible["vu"] > 120:
+                _suivre_cible("")
             if r.get("etat") == "demande" and not _pg.seance.demande:
                 _j.note("distant_demande", active=_pg.seance.active(), ia=r.get("ia") or "")
             _appliquer(r)
             derniere_erreur = ""
         except Exception as e:  # noté une fois (pas à chaque essai), pour savoir pourquoi une demande n'arrive pas
+            if _cible["coupe"]:
+                _cible["coupe"] = False
+                continue   # coupée exprès (changement de navigateur)
             if str(e)[:200] != derniere_erreur:
                 derniere_erreur = str(e)[:200]
                 _j.note("distant_erreur", erreur=derniere_erreur)
