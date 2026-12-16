@@ -73,3 +73,66 @@ class TestCopies(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DockerFactice:
+    """Un Docker simulé : retient les appels, répond comme le vrai pour ce dont Copies a besoin."""
+    def __init__(self, base, distant):
+        self.appels, self.base, self.distant = [], base, distant
+    def trouver_projet(self): return "kit"
+    def conteneurs(self):
+        return {"navigateur": {"Id": "id-nav"}, "distant": {"Id": "id-dist"}}
+    def requete(self, methode, chemin, corps=None, delai=60):
+        self.appels.append((methode, chemin.split("?")[0], corps))
+        if chemin == "/containers/id-nav/json": return 200, self.base
+        if chemin == "/containers/id-dist/json": return 200, self.distant
+        if chemin.startswith("/containers/") and chemin.endswith("/json"): return 200, {"Config": {"Image": "moncloud:1"}}
+        if chemin == "/volumes/create": return 201, {}
+        if chemin.startswith("/containers/create"): return 201, {"Id": "c%d" % len(self.appels)}
+        if chemin.endswith("/wait"): return 200, {"StatusCode": 0}
+        return 204, None
+
+
+class TestAjouter(unittest.TestCase):
+    def distant(self):
+        e = dict(BASE["Config"]["Labels"], **{"com.docker.compose.service": "distant"})
+        return {"Config": {"Image": "distant", "Labels": e}, "HostConfig": {"Binds": ["/srv/kit/donnees:/donnees:rw"], "NetworkMode": "container:id-nav"},
+                "Mounts": [{"Type": "bind", "Source": "/srv/kit/donnees", "Destination": "/donnees"}]}
+
+    def test_copie_d_un_navigateur(self):
+        d = DockerFactice(BASE, self.distant()); etat = {}
+        app = CP.Copies(d, etat, lambda *a: None).ajouter("navigateur", "copie", "Pro", False, base_allumee=False)
+        self.assertEqual(app, "navigateur-2")
+        creations = [c for m, ch, c in d.appels if ch == "/containers/create"]
+        aide = creations[0]
+        self.assertEqual(aide["HostConfig"]["Binds"], ["kit_profil:/de:ro", "kit_navigateur-2:/vers"], "le profil principal recopié")
+        self.assertIn("Singleton", aide["Cmd"][-1], "les verrous du profil sont effacés")
+        self.assertTrue(any(m == "DELETE" and ch.startswith("/containers/c") for m, ch, _ in d.appels), "le conteneur de copie est retiré")
+        self.assertEqual(creations[1]["Labels"]["com.docker.compose.service"], "navigateur-2")
+        self.assertEqual(creations[2]["Labels"]["com.docker.compose.service"], "distant-navigateur-2")
+        self.assertTrue(creations[2]["HostConfig"]["NetworkMode"].startswith("container:"))
+        self.assertEqual(etat["extras"][0]["nom"], "Pro")
+
+    def test_refus(self):
+        d = DockerFactice(BASE, self.distant())
+        c = CP.Copies(d, {}, lambda *a: None)
+        with self.assertRaisesRegex(RuntimeError, "base_allumee"):
+            c.ajouter("navigateur", "copie", "", False, base_allumee=True)
+        with self.assertRaisesRegex(RuntimeError, "telephone_unique"):
+            c.ajouter("telephone", "vierge", "", False, base_allumee=False)
+        self.assertEqual(d.appels, [], "rien n'est créé quand c'est refusé")
+
+    def test_echec_annule_tout(self):
+        d = DockerFactice(BASE, self.distant())
+        orig = d.requete
+        def requete(m, ch, corps=None, delai=60):
+            if ch.startswith("/containers/create") and corps and corps.get("Labels", {}).get("com.docker.compose.service") == "distant-navigateur-2":
+                d.appels.append((m, ch, corps)); return 400, {"message": "non"}
+            return orig(m, ch, corps, delai)
+        d.requete = requete
+        etat = {}
+        with self.assertRaises(RuntimeError):
+            CP.Copies(d, etat, lambda *a: None).ajouter("navigateur", "vierge", "", False, base_allumee=False)
+        self.assertIn(("DELETE", "/volumes/kit_navigateur-2", None), d.appels)
+        self.assertTrue(any(m == "DELETE" and ch.startswith("/containers/c") for m, ch, _ in d.appels))
+        self.assertEqual(etat["extras"], [])
