@@ -584,4 +584,26 @@
     <string name="pg_nav_telechargement">Téléchargement de %1$s</string>
     <string name="pg_compte_ouvrir">Ouvrir</string>
     <string name="pg_compte_hors_ligne_detail">Ce cloud n\'est pas en ligne : allume-le (ou vérifie sa connexion à Internet), puis réessaie.</string>
+    <!-- partage d'écran avec les autres appareils du compte -->
+    <string name="pg_partage_autre_appareil">Un autre appareil</string>
+    <string name="pg_partage_canal_demande">Demandes de partage d\'écran</string>
+    <string name="pg_partage_canal_en_cours">Partage d\'écran en cours</string>
+    <string name="pg_partage_demande_titre">« %1$s » veut voir et piloter cet écran</string>
+    <string name="pg_partage_demande_detail">Appareil de ton compte Pocketgeist. Accepte, puis confirme la capture de l\'écran.</string>
+    <string name="pg_partage_demande_feuille">Cet appareil fait partie de ton compte Pocketgeist. Après Accepter, Android demande de confirmer la capture de l\'écran. Tu peux arrêter à tout moment depuis la notification.</string>
+    <string name="pg_partage_accepter">Accepter</string>
+    <string name="pg_partage_refuser">Refuser</string>
+    <string name="pg_partage_arreter">Arrêter</string>
+    <string name="pg_partage_en_cours_titre">« %1$s » voit cet écran</string>
+    <string name="pg_partage_en_cours_fluide">Image fluide. Tu peux arrêter à tout moment.</string>
+    <string name="pg_partage_en_cours_lent">Environ une image par seconde. Tu peux arrêter à tout moment.</string>
+    <string name="pg_partage_reglage">Mes autres appareils peuvent voir et piloter celui-ci</string>
+    <string name="pg_partage_reglage_detail">Depuis un autre appareil connecté à ce compte. Une demande s\'affiche ici à chaque fois.</string>
+    <string name="pg_partage_sans_demander">Sans demander</string>
+    <string name="pg_partage_sans_demander_detail">Pour piloter cet appareil quand personne n\'est devant. L\'image est alors plus lente (environ une par seconde) : Android ne permet la capture fluide qu\'après un appui sur cet appareil.</string>
+    <string name="pg_compte_voir">Voir</string>
+    <string name="pg_partage_en_cours_titre_plusieurs">%1$s voient cet écran</string>
+    <string name="pg_partage_separateur">" et "</string>
+    <string name="pg_partage_demande_feuille_en_cours">Cet appareil fait partie de ton compte Pocketgeist. L\'écran est déjà partagé : il le verra tout de suite. Tu peux arrêter à tout moment depuis la notification.</string>
+    <string name="pg_partage_nom_cite">« %1$s »</string>
 </resources>

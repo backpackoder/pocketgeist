@@ -1,0 +1,490 @@
+package com.backpackoder.pocketgeist.pocketgeist
+
+import android.accessibilityservice.AccessibilityService
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.view.Display
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import com.backpackoder.pocketgeist.R
+import com.backpackoder.pocketgeist.service.GestureController
+import com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService
+import org.java_websocket.client.WebSocketClient
+import org.java_websocket.handshake.ServerHandshake
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Voir et piloter cet appareil depuis un autre appareil du même compte Pocketgeist (16/12/2026).
+ *
+ * Quand la personne le permet (Appareils → Compte), ce téléphone garde un tunnel ouvert vers le connecteur, comme un cloud
+ * (Pocketgeist pour Linux) : ses autres appareils ouvrent https://…/c/<cet appareil>/ et le connecteur relaie. Ici, pas de
+ * serveur local : chaque requête du tunnel reçoit sa réponse directement (la page « visionneuse.html », commune à toutes les
+ * versions, et le WebSocket « flux » : images JPEG une à une, gestes en retour).
+ *
+ * Accord : une demande s'affiche ici à chaque ouverture (notification : Accepter, Refuser) ; accepter lance aussi la capture
+ * d'écran d'Android (image fluide). Réglage « Sans demander » : pour piloter cet appareil quand personne n'est devant ;
+ * l'image passe alors par l'accessibilité (environ une par seconde), Android ne permettant pas la capture fluide sans un
+ * appui sur cet appareil. Tant que quelqu'un regarde, une notification le dit, avec « Arrêter ».
+ */
+object Partage {
+    private const val PREFS = "pg_partage"
+    const val CANAL_DEMANDE = "pg_partage_demande"
+    const val CANAL_EN_COURS = "pg_partage_actif"   // importance normale (silencieuse) : visible en haut de la liste
+    const val NOTIF_DEMANDE = 7201
+    const val NOTIF_EN_COURS = 7202
+    private const val COTE_MAX = 1280          // plus grand côté des images envoyées (pixels)
+    private const val QUALITE = 70             // JPEG
+    private const val ATTENTE_ACCORD_S = 90L
+    private const val MEMOIRE_ACCORD_MS = 10 * 60_000L   // un appareil accepté il y a moins de 10 min n'est pas redemandé
+
+    // trames du tunnel (mêmes numéros que le connecteur et Pocketgeist pour Linux)
+    private const val REQ = 1; private const val REQ_MORCEAU = 2; private const val REQ_FIN = 3
+    private const val REP = 11; private const val REP_MORCEAU = 12; private const val REP_FIN = 13
+    private const val WS_OUVRIR = 21; private const val WS_OK = 22; private const val WS_REFUS = 23
+    private const val WS_TEXTE = 24; private const val WS_BINAIRE = 25; private const val WS_FERMER = 26
+
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun actif(c: Context) = prefs(c).getBoolean("actif", false)
+    fun sansDemander(c: Context) = prefs(c).getBoolean("sans_demander", false)
+
+    fun regler(c: Context, actif: Boolean? = null, sansDemander: Boolean? = null) {
+        prefs(c).edit().apply { actif?.let { putBoolean("actif", it) }; sansDemander?.let { putBoolean("sans_demander", it) } }.apply()
+        if (actif(c)) demarrer(c) else arreter()
+    }
+
+    @Volatile private var appli: Context? = null
+    @Volatile private var ws: WebSocketClient? = null
+    @Volatile private var voulu = false
+    private val travail = Executors.newCachedThreadPool()
+    private val liaison = Executors.newSingleThreadExecutor()   // une seule tentative de connexion à la fois
+    private val minuteur = Handler(android.os.Looper.getMainLooper())
+    private var attenteReconnexion = 5_000L
+    private val requetes = ConcurrentHashMap<Int, Pair<JSONObject, ByteArrayOutputStream>>()
+
+    /** Ouvre le tunnel si le partage est permis et que cet appareil est dans un compte ; sinon ne fait rien. */
+    fun demarrer(c0: Context) {
+        val c = c0.applicationContext
+        appli = c
+        if (!actif(c) || Connecteur.compte(c).isBlank() || Connecteur.identite(c) == null) return
+        voulu = true
+        liaison.execute { if (ws == null) connecter(c) }
+    }
+
+    fun arreter() {
+        voulu = false
+        minuteur.removeCallbacksAndMessages(null)
+        arreterTout(false)
+        try { ws?.close() } catch (_: Exception) { }
+        ws = null
+    }
+
+    private fun connecter(c: Context) {
+        val (id, secret) = Connecteur.identite(c) ?: return
+        val url = URI(Connecteur.adresse(c).replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/tunnel/source")
+        val cl = object : WebSocketClient(url, mapOf("Authorization" to "Bearer $id:$secret", "User-Agent" to "Pocketgeist-Android")) {
+            override fun onOpen(h: ServerHandshake?) { attenteReconnexion = 5_000L; garderEnVie(this) }
+            override fun onMessage(message: String?) { }
+            override fun onMessage(b: ByteBuffer) { try { trame(this, b) } catch (e: Exception) { Journal.note("partage_erreur", "erreur" to (e.message ?: "")) } }
+            override fun onClose(code: Int, raison: String?, distant: Boolean) {
+                android.util.Log.w("PgPartage", "tunnel fermé : $code $raison (distant=$distant, le mien=${ws === this})")
+                if (ws !== this) return
+                ws = null
+                requetes.clear()
+                spectateurs.keys.toList().forEach { retirer(it, envoyerFin = false) }
+                // une autre installation avec la même identité (appareil cloné ou restauré) a pris le tunnel : on ne
+                // se le dispute pas toutes les 5 s
+                if (raison == "remplacé") attenteReconnexion = maxOf(attenteReconnexion, 60_000L)
+                if (voulu) { minuteur.postDelayed({ if (voulu) liaison.execute { if (ws == null) connecter(c) } }, attenteReconnexion)
+                    attenteReconnexion = (attenteReconnexion * 2).coerceAtMost(300_000L) }
+            }
+            override fun onError(ex: Exception?) { android.util.Log.w("PgPartage", "tunnel : " + ex?.toString()) }
+        }
+        if (url.scheme == "wss") cl.setSocketFactory(javax.net.ssl.SSLSocketFactory.getDefault())
+        ws = cl
+        try { if (!cl.connectBlocking(20, TimeUnit.SECONDS)) { if (ws === cl) ws = null; cl.close() } } catch (_: Exception) { if (ws === cl) ws = null }
+    }
+
+    private fun garderEnVie(cl: WebSocketClient) {
+        minuteur.postDelayed({ if (ws === cl && cl.isOpen) { try { cl.send("ping") } catch (_: Exception) { }; garderEnVie(cl) } }, 30_000L)
+    }
+
+    private fun envoyer(genre: Int, id: Int, contenu: ByteArray = ByteArray(0)) {
+        val b = ByteBuffer.allocate(5 + contenu.size).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(genre.toByte()); b.putInt(id); b.put(contenu); b.flip()
+        try { ws?.send(b) } catch (_: Exception) { }
+    }
+    private fun envoyerTexte(id: Int, o: JSONObject) = envoyer(WS_TEXTE, id, o.toString().toByteArray())
+
+    private fun trame(cl: WebSocketClient, b: ByteBuffer) {
+        if (ws !== cl || b.remaining() < 5) return
+        b.order(ByteOrder.LITTLE_ENDIAN)
+        val genre = b.get().toInt() and 0xFF
+        val id = b.getInt()
+        val contenu = ByteArray(b.remaining()).also { b.get(it) }
+        when (genre) {
+            REQ -> requetes[id] = JSONObject(String(contenu)) to ByteArrayOutputStream()
+            REQ_MORCEAU -> requetes[id]?.second?.write(contenu)
+            REQ_FIN -> requetes.remove(id)?.let { (meta, _) -> travail.execute { repondre(id, meta) } }
+            WS_OUVRIR -> { val meta = JSONObject(String(contenu)); travail.execute { ouvrirFlux(id, meta) } }
+            WS_TEXTE -> spectateurs[id]?.let { s -> travail.execute { recevoir(s, String(contenu)) } }
+            WS_FERMER -> retirer(id, envoyerFin = false)
+        }
+    }
+
+    /** Les requêtes HTTP : la page, rien d'autre. */
+    private fun repondre(id: Int, meta: JSONObject) {
+        val c = appli ?: return
+        val chemin = meta.optString("chemin", "/").substringBefore('?')
+        if (meta.optString("methode", "GET") == "GET" && (chemin == "/" || chemin == "/index.html")) {
+            val page = c.assets.open("visionneuse.html").use { it.readBytes() }
+            envoyer(REP, id, JSONObject().put("statut", 200).put("entetes", JSONObject()
+                .put("Content-Type", "text/html; charset=utf-8").put("Cache-Control", "no-store")).toString().toByteArray())
+            envoyer(REP_MORCEAU, id, page)
+        } else {
+            envoyer(REP, id, JSONObject().put("statut", 404).put("entetes", JSONObject().put("Content-Type", "text/plain; charset=utf-8")).toString().toByteArray())
+            envoyer(REP_MORCEAU, id, "introuvable".toByteArray())
+        }
+        envoyer(REP_FIN, id)
+    }
+
+    // ---- Les spectateurs ----------------------------------------------------------------------------------------
+
+    private class Spectateur(val id: Int, val de: String) {
+        @Volatile var accepte = false
+        @Volatile var pret = true
+        @Volatile var envoyeA = 0L
+    }
+    private val spectateurs = ConcurrentHashMap<Int, Spectateur>()
+    private val acceptes = ConcurrentHashMap<String, Long>()   // appareil → heure de son dernier accord
+
+    private fun ouvrirFlux(id: Int, meta: JSONObject) {
+        val c = appli ?: return
+        if (meta.optString("chemin").substringBefore('?') != "/flux") { envoyer(WS_REFUS, id); return }
+        val de = try { java.net.URLDecoder.decode(meta.optJSONObject("entetes")?.optString("x-pg-appareil").orEmpty(), "UTF-8") } catch (_: Exception) { "" }
+        val s = Spectateur(id, de.ifBlank { c.getString(R.string.pg_partage_autre_appareil) })
+        spectateurs[id] = s
+        envoyer(WS_OK, id, "{\"protocole\":\"\"}".toByteArray())
+        val sansDemander = sansDemander(c)
+        val recent = (acceptes[s.de] ?: 0L) > SystemClock.elapsedRealtime() - MEMOIRE_ACCORD_MS
+        val oui = when {
+            sansDemander || recent -> true   // un autre appareil, même pendant un partage en cours, est toujours demandé
+            else -> { envoyerTexte(id, JSONObject().put("type", "attente")); demanderAccord(c, s.de) }
+        }
+        if (spectateurs[id] !== s) return   // parti pendant la demande
+        if (oui != true) {
+            envoyerTexte(id, JSONObject().put("type", "refus").put("raison", if (oui == null) "sans_reponse" else "refus"))
+            retirer(id, envoyerFin = false); envoyer(WS_FERMER, id); return
+        }
+        if (projection == null && !capturePossible()) {   // ni capture d'écran d'Android, ni accessibilité : rien à montrer
+            envoyerTexte(id, JSONObject().put("type", "fin")); retirer(id, envoyerFin = false); envoyer(WS_FERMER, id); return
+        }
+        acceptes[s.de] = SystemClock.elapsedRealtime()
+        s.accepte = true
+        envoyerTexte(id, info(c))
+        indicateur(c)
+        lancerCapture(c)
+    }
+
+    private fun info(c: Context) = JSONObject().put("type", "info").put("nom", Connecteur.nomDeCetAppareil())
+        .put("mode", if (projection != null) "fluide" else "lent")
+        .put("pilotage", PocketgeistAccessibilityService.getInstance() != null)
+
+    private fun retirer(id: Int, envoyerFin: Boolean) {
+        val s = spectateurs.remove(id) ?: return
+        if (envoyerFin) { envoyerTexte(id, JSONObject().put("type", "fin")); envoyer(WS_FERMER, id) }
+        if (s.de.isNotBlank() && attente?.de == s.de && spectateurs.values.none { it.de == s.de }) repondreAccord(false)
+        appli?.let { indicateur(it) }
+    }
+
+    /** « Arrêter » (notification ici, ou réglage coupé) : tous les spectateurs partent, la capture s'arrête. */
+    fun arreterTout(envoyerFin: Boolean = true) {
+        spectateurs.keys.toList().forEach { retirer(it, envoyerFin) }
+        acceptes.clear()
+        finProjection()
+    }
+
+    private fun recevoir(s: Spectateur, texte: String) {
+        if (!s.accepte) return
+        val m = try { JSONObject(texte) } catch (_: Exception) { return }
+        val svc = PocketgeistAccessibilityService.getInstance()
+        val (l, h) = tailleEcran()
+        fun px(v: Double, max: Int) = (v.coerceIn(0.0, 1.0) * (max - 1)).toInt()
+        when (m.optString("type")) {
+            "ok" -> s.pret = true
+            "arreter" -> retirer(s.id, envoyerFin = false)
+            "toucher" -> GestureController.tap(px(m.optDouble("x"), l), px(m.optDouble("y"), h))
+            "appui_long" -> { val x = px(m.optDouble("x"), l); val y = px(m.optDouble("y"), h); GestureController.swipe(x, y, x, y, 650) }
+            "glisser" -> GestureController.swipe(px(m.optDouble("x1"), l), px(m.optDouble("y1"), h), px(m.optDouble("x2"), l), px(m.optDouble("y2"), h),
+                m.optInt("ms", 300).coerceIn(80, 3000))
+            "touche" -> svc?.performGlobalAction(when (m.optString("nom")) {
+                "retour" -> AccessibilityService.GLOBAL_ACTION_BACK
+                "accueil" -> AccessibilityService.GLOBAL_ACTION_HOME
+                "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
+                "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+                else -> return
+            })
+            "texte" -> svc?.inputText(m.optString("texte").take(5000), false)
+        }
+    }
+
+    private fun tailleEcran(): Pair<Int, Int> {
+        val c = appli ?: return 1080 to 2400
+        val b = c.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        return b.width() to b.height()
+    }
+
+    // ---- L'accord -----------------------------------------------------------------------------------------------
+
+    private class Demande(val de: String) { val fin = CountDownLatch(1); @Volatile var oui = false; @Volatile var repondu = false }
+    @Volatile private var attente: Demande? = null
+    private val verrouAccord = Any()
+
+    /** Demande l'accord ici (feuille et notification) ; bloque jusqu'à la réponse (90 s au plus). Une demande à la fois.
+     *  Renvoie null sans réponse. */
+    private fun demanderAccord(c: Context, de: String): Boolean? {
+        val d = synchronized(verrouAccord) {
+            attente?.takeIf { it.de == de } ?: run {
+                attente?.let { it.fin.await(ATTENTE_ACCORD_S, TimeUnit.SECONDS) }
+                Demande(de).also { attente = it; notifierDemande(c, de) }
+            }
+        }
+        d.fin.await(ATTENTE_ACCORD_S, TimeUnit.SECONDS)
+        synchronized(verrouAccord) { if (attente === d) { attente = null; c.getSystemService(NotificationManager::class.java).cancel(NOTIF_DEMANDE) } }
+        return if (d.repondu) d.oui else null
+    }
+
+    /** La réponse de la personne (notification ou écran d'accord). Accepter avec la capture d'Android : [projection] est déjà là. */
+    fun repondreAccord(oui: Boolean) {
+        val d = attente ?: return
+        d.oui = oui; d.repondu = true
+        d.fin.countDown()
+        appli?.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_DEMANDE)
+    }
+
+    fun demandeEnCours(): String? = attente?.de
+
+    private fun canaux(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CANAL_DEMANDE, c.getString(R.string.pg_partage_canal_demande), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CANAL_EN_COURS, c.getString(R.string.pg_partage_canal_en_cours), NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { setSound(null, null); enableVibration(false) })
+    }
+
+    private fun notifierDemande(c: Context, de: String) {
+        canaux(c)
+        val ouvrir = PendingIntent.getActivity(c, 1, Intent(c, com.backpackoder.pocketgeist.ui.PartageAccordActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val accepter = PendingIntent.getActivity(c, 2, Intent(c, com.backpackoder.pocketgeist.ui.PartageAccordActivity::class.java)
+            .putExtra(com.backpackoder.pocketgeist.ui.PartageAccordActivity.EXTRA_ACCEPTER, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val refuser = PendingIntent.getBroadcast(c, 3, Intent(c, PartageRecepteur::class.java).setAction(PartageRecepteur.REFUSER),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(c, CANAL_DEMANDE)
+            .setSmallIcon(R.drawable.ic_pg_appareils)
+            .setContentTitle(c.getString(R.string.pg_partage_demande_titre, de))
+            .setContentText(c.getString(R.string.pg_partage_demande_detail))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_CALL)
+            .setContentIntent(ouvrir).setAutoCancel(true).setTimeoutAfter(ATTENTE_ACCORD_S * 1000).setGroup("pg_partage")
+            .addAction(0, "✓ " + c.getString(R.string.pg_partage_accepter), accepter)
+            .addAction(0, "✕ " + c.getString(R.string.pg_partage_refuser), refuser)
+            .build()
+        try { c.getSystemService(NotificationManager::class.java).notify(NOTIF_DEMANDE, n) } catch (_: SecurityException) { }
+        // la feuille d'accord s'ouvre aussi tout de suite (permis à Pocketgeist, qui peut s'afficher par-dessus les autres
+        // applis) ; sinon la notification reste le moyen de répondre
+        try { c.startActivity(Intent(c, com.backpackoder.pocketgeist.ui.PartageAccordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+    }
+
+    /** La notification « … voit cet écran » (avec « Arrêter ») tant que quelqu'un regarde ; le service la porte. */
+    private fun indicateur(c: Context) {
+        val noms = spectateurs.values.filter { it.accepte }.map { it.de }.distinct()
+        if (noms.isEmpty()) {
+            c.getSystemService(NotificationManager::class.java).cancel(NOTIF_EN_COURS)
+            if (projection == null) try { c.stopService(Intent(c, com.backpackoder.pocketgeist.service.PartageService::class.java)) } catch (_: Exception) { }
+            return
+        }
+        canaux(c)
+        // capture d'Android en cours : son service est déjà au premier plan, seule la notification change
+        if (projection != null) { c.getSystemService(NotificationManager::class.java).notify(NOTIF_EN_COURS, notificationEnCours(c)); return }
+        try {
+            c.startForegroundService(Intent(c, com.backpackoder.pocketgeist.service.PartageService::class.java)
+                .setAction(com.backpackoder.pocketgeist.service.PartageService.INDICATEUR))
+        } catch (_: Exception) { c.getSystemService(NotificationManager::class.java).notify(NOTIF_EN_COURS, notificationEnCours(c)) }
+    }
+
+    fun notificationEnCours(c: Context): android.app.Notification {
+        canaux(c)
+        val noms = spectateurs.values.filter { it.accepte }.map { it.de }.distinct().ifEmpty { listOf(c.getString(R.string.pg_partage_autre_appareil)) }
+        val arreter = PendingIntent.getBroadcast(c, 4, Intent(c, PartageRecepteur::class.java).setAction(PartageRecepteur.ARRETER),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Builder(c, CANAL_EN_COURS)
+            .setSmallIcon(R.drawable.ic_pg_appareils)
+            .setContentTitle(if (noms.size == 1) c.getString(R.string.pg_partage_en_cours_titre, noms[0])
+                else c.getString(R.string.pg_partage_en_cours_titre_plusieurs, noms.joinToString(c.getString(R.string.pg_partage_separateur)) { c.getString(R.string.pg_partage_nom_cite, it) }))
+            .setContentText(c.getString(if (projection != null) R.string.pg_partage_en_cours_fluide else R.string.pg_partage_en_cours_lent))
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setGroup("pg_partage_actif")
+            .addAction(0, "■ " + c.getString(R.string.pg_partage_arreter), arreter)
+            .build()
+    }
+
+    // ---- La capture ---------------------------------------------------------------------------------------------
+
+    @Volatile private var projection: MediaProjection? = null
+    private var affichage: VirtualDisplay? = null
+    private var lecteur: ImageReader? = null
+    private var filImages: HandlerThread? = null
+    @Volatile private var capture: Thread? = null
+
+    private fun capturePossible() = PocketgeistAccessibilityService.getInstance() != null
+    fun fluide() = projection != null
+
+    /** La capture d'écran d'Android vient d'être accordée (PartageService l'a obtenue) : image fluide dès maintenant. */
+    fun projectionPrete(c: Context, mp: MediaProjection) {
+        finProjection()
+        projection = mp
+        mp.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { if (projection === mp) { projection = null; libererAffichage(); appli?.let { c2 -> spectateurs.values.filter { it.accepte }.forEach { envoyerTexte(it.id, info(c2)) } } } }
+        }, Handler(android.os.Looper.getMainLooper()))
+        filImages = HandlerThread("pg-partage-images").also { it.start() }
+        preparerAffichage(c)
+        spectateurs.values.filter { it.accepte }.forEach { envoyerTexte(it.id, info(c)) }
+    }
+
+    private fun dimensions(): Triple<Int, Int, Int> {
+        val (l, h) = tailleEcran()
+        val f = (COTE_MAX.toDouble() / maxOf(l, h)).coerceAtMost(1.0)
+        val dpi = appli?.resources?.displayMetrics?.densityDpi ?: 320
+        return Triple((l * f).toInt() and 1.inv(), (h * f).toInt() and 1.inv(), (dpi * f).toInt().coerceAtLeast(120))
+    }
+
+    private fun preparerAffichage(c: Context) {
+        val mp = projection ?: return
+        val (l, h, dpi) = dimensions()
+        val r = ImageReader.newInstance(l, h, PixelFormat.RGBA_8888, 2)
+        val ancien = lecteur
+        lecteur = r
+        val va = affichage
+        if (va == null) {
+            affichage = mp.createVirtualDisplay("pocketgeist-partage", l, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                r.surface, null, filImages?.let { Handler(it.looper) })
+        } else { va.resize(l, h, dpi); va.surface = r.surface }
+        ancien?.close()
+    }
+
+    private fun libererAffichage() {
+        try { affichage?.release() } catch (_: Exception) { }
+        affichage = null
+        try { lecteur?.close() } catch (_: Exception) { }
+        lecteur = null
+        filImages?.quitSafely(); filImages = null
+    }
+
+    private fun finProjection() {
+        val mp = projection
+        projection = null
+        libererAffichage()
+        try { mp?.stop() } catch (_: Exception) { }
+        appli?.let { c -> try { c.stopService(Intent(c, com.backpackoder.pocketgeist.service.PartageService::class.java)) } catch (_: Exception) { } }
+    }
+
+    private fun lancerCapture(c: Context) {
+        synchronized(this) {
+            if (capture?.isAlive == true) return
+            capture = Thread({ boucleCapture(c) }, "pg-partage-capture").apply { isDaemon = true; start() }
+        }
+    }
+
+    /** Une image dès qu'un spectateur est prêt (il a affiché la précédente) et que l'écran a changé (ou toutes les 2 s). */
+    private fun boucleCapture(c: Context) {
+        var signature = 0L; var dernierEnvoi = 0L; var orientation = -1
+        while (spectateurs.values.any { it.accepte }) {
+            val maintenant = SystemClock.elapsedRealtime()
+            // un spectateur qui n'a pas répondu depuis 5 s : l'image s'est perdue, on lui en renvoie une
+            spectateurs.values.forEach { if (!it.pret && maintenant - it.envoyeA > 5_000) it.pret = true }
+            val prets = spectateurs.values.filter { it.accepte && it.pret }
+            val fluide = projection != null
+            if (prets.isEmpty()) { Thread.sleep(if (fluide) 15 else 100); continue }
+            if (fluide) {   // l'écran a tourné : l'affichage virtuel suit
+                val (l, h) = tailleEcran(); val o = if (l > h) 1 else 0
+                if (orientation != -1 && o != orientation) preparerAffichage(c)
+                orientation = o
+            }
+            val image = try { if (fluide) imageProjection() else imageAccessibilite() } catch (_: Exception) { null }
+            if (image == null) { Thread.sleep(if (fluide) 30 else 400); continue }
+            val sig = signatureDe(image)
+            if (sig == signature && maintenant - dernierEnvoi < 2_000) { image.recycle(); Thread.sleep(if (fluide) 40 else 350); continue }
+            val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, QUALITE, it) }.toByteArray()
+            image.recycle()
+            signature = sig; dernierEnvoi = maintenant
+            for (s in prets) { s.pret = false; s.envoyeA = maintenant; envoyer(WS_BINAIRE, s.id, jpeg) }
+            if (!fluide) Thread.sleep(350)   // l'accessibilité limite les captures (environ 3 par seconde)
+        }
+        finProjection()
+        indicateur(c)
+    }
+
+    private fun imageProjection(): Bitmap? {
+        val r = lecteur ?: return null
+        val img = r.acquireLatestImage() ?: return dernierePrise?.let { it.copy(Bitmap.Config.ARGB_8888, false) }
+        try {
+            val p = img.planes[0]
+            val largeurLigne = p.rowStride / p.pixelStride
+            val b = Bitmap.createBitmap(largeurLigne, img.height, Bitmap.Config.ARGB_8888)
+            b.copyPixelsFromBuffer(p.buffer)
+            val net = if (largeurLigne != img.width) Bitmap.createBitmap(b, 0, 0, img.width, img.height).also { b.recycle() } else b
+            dernierePrise?.recycle(); dernierePrise = net.copy(Bitmap.Config.ARGB_8888, false)
+            return net
+        } finally { img.close() }
+    }
+    @Volatile private var dernierePrise: Bitmap? = null
+
+    private fun imageAccessibilite(): Bitmap? {
+        val svc = PocketgeistAccessibilityService.getInstance() ?: return null
+        val fin = CountDownLatch(1)
+        var resultat: Bitmap? = null
+        svc.takeScreenshot(Display.DEFAULT_DISPLAY, travail, object : AccessibilityService.TakeScreenshotCallback {
+            override fun onSuccess(s: AccessibilityService.ScreenshotResult) {
+                try {
+                    val hw = Bitmap.wrapHardwareBuffer(s.hardwareBuffer, s.colorSpace)
+                    if (hw != null) {
+                        val f = (COTE_MAX.toDouble() / maxOf(hw.width, hw.height)).coerceAtMost(1.0)
+                        val logiciel = hw.copy(Bitmap.Config.ARGB_8888, false)
+                        resultat = if (f < 1.0) Bitmap.createScaledBitmap(logiciel, (hw.width * f).toInt(), (hw.height * f).toInt(), true).also { logiciel.recycle() } else logiciel
+                        hw.recycle()
+                    }
+                } finally { s.hardwareBuffer.close(); fin.countDown() }
+            }
+            override fun onFailure(code: Int) { fin.countDown() }
+        })
+        fin.await(3, TimeUnit.SECONDS)
+        return resultat
+    }
+
+    /** Une empreinte rapide de l'image (une grille de 24 × 24 points) : sert seulement à ne pas renvoyer la même. */
+    private fun signatureDe(b: Bitmap): Long {
+        var h = 1125899906842597L
+        val pasX = maxOf(1, b.width / 24); val pasY = maxOf(1, b.height / 24)
+        var y = pasY / 2
+        while (y < b.height) { var x = pasX / 2; while (x < b.width) { h = 31 * h + b.getPixel(x, y); x += pasX }; y += pasY }
+        return h
+    }
+}

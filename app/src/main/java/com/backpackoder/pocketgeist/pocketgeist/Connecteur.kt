@@ -242,6 +242,14 @@ object Connecteur {
     /** L'adresse masquée du compte (« t•••@gmail.com »), ou "" sans compte. */
     fun compte(c: Context): String = prefs(c).getString("compte", "").orEmpty()
 
+    /** L'identité de cet appareil auprès du connecteur (pour le tunnel du partage d'écran), ou null s'il n'est pas inscrit. */
+    internal fun identite(c: Context): Pair<String, String>? {
+        val id = prefs(c).getString("id", "").orEmpty(); val secret = prefs(c).getString("secret", "").orEmpty()
+        return if (id.isBlank() || secret.isBlank()) null else id to secret
+    }
+
+    internal fun nomDeCetAppareil() = nomAppareil()
+
     /** Comme [appel], mais l'erreur du connecteur revient dans la réponse (« erreur » : adresse, code, trop, envoi…). */
     private fun appelCompte(c: Context, chemin: String, corps: JSONObject): JSONObject {
         inscrire(c)

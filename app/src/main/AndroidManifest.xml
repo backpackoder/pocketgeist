@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <queries>
@@ -77,6 +78,21 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- partage d'écran avec les autres appareils du compte (16/12/2026) -->
+        <service
+            android:name=".service.PartageService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|dataSync" />
+        <activity
+            android:name=".ui.PartageAccordActivity"
+            android:theme="@style/Theme.Pocketgeist.Transparent"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:exported="false" />
+        <receiver
+            android:name=".pocketgeist.PartageRecepteur"
+            android:exported="false" />
 
         <activity
             android:name=".ui.PermissionDialogActivity"

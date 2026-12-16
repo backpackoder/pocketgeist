@@ -55,6 +55,7 @@ class CarteCompte(private val a: Activity, private val e: Ecran) {
         val liste = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         contenu.addView(liste)
         val attente = e.note(liste, a.getString(R.string.pg_compte_chargement))
+        reglagesPartage()
         e.bouton(contenu, "🚪  " + a.getString(R.string.pg_compte_deconnexion)) { confirmerDeconnexion() }
         enFond({ Connecteur.compteAppareils(a) }) { r ->
             liste.removeView(attente)
@@ -63,6 +64,25 @@ class CarteCompte(private val a: Activity, private val e: Ecran) {
             val appareils = r.optJSONArray("appareils") ?: return@enFond
             for (i in 0 until appareils.length()) ligneAppareil(liste, appareils.getJSONObject(i))
         }
+    }
+
+    /** Voir et piloter cet appareil depuis les autres appareils du compte : permis ou non, et avec ou sans demande. */
+    private fun reglagesPartage() {
+        val boite = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        contenu.addView(boite)
+        val permis = e.interrupteur(boite, "🖥  " + a.getString(R.string.pg_partage_reglage), a.getString(R.string.pg_partage_reglage_detail))
+        val sousBoite = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        boite.addView(sousBoite)
+        val sans = e.interrupteur(sousBoite, "🔓  " + a.getString(R.string.pg_partage_sans_demander), a.getString(R.string.pg_partage_sans_demander_detail))
+        permis.isChecked = com.backpackoder.pocketgeist.pocketgeist.Partage.actif(a)
+        sans.isChecked = com.backpackoder.pocketgeist.pocketgeist.Partage.sansDemander(a)
+        sousBoite.visibility = if (permis.isChecked) android.view.View.VISIBLE else android.view.View.GONE
+        permis.setOnCheckedChangeListener { _, oui ->
+            com.backpackoder.pocketgeist.pocketgeist.Partage.regler(a, actif = oui)
+            if (oui) { sousBoite.alpha = 0f; sousBoite.visibility = android.view.View.VISIBLE; sousBoite.animate().alpha(1f).setDuration(180).start() }
+            else sousBoite.animate().alpha(0f).setDuration(140).withEndAction { sousBoite.visibility = android.view.View.GONE }.start()
+        }
+        sans.setOnCheckedChangeListener { _, oui -> com.backpackoder.pocketgeist.pocketgeist.Partage.regler(a, sansDemander = oui) }
     }
 
     private fun ligneAppareil(dans: LinearLayout, x: JSONObject) {
@@ -86,10 +106,12 @@ class CarteCompte(private val a: Activity, private val e: Ecran) {
             textSize = 12.5f; setTextColor(couleur(if (enLigne) R.color.pg_ok else R.color.pg_texte_doux))
         })
         ligne.addView(textes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        if (!moi && x.optString("genre") == "cloud" && enLigne) {
-            // un cloud du compte, en ligne : sa page, de n'importe où (tunnel du connecteur)
+        val cloud = x.optString("genre") == "cloud"
+        if (!moi && (if (cloud) enLigne else x.optBoolean("partage"))) {
+            // un cloud du compte, en ligne : sa page ; un téléphone ou un PC qui partage son écran : le voir et le piloter.
+            // De n'importe où, par le tunnel du connecteur.
             val ouvrir = com.google.android.material.button.MaterialButton(a).apply {
-                text = "☁️ " + a.getString(R.string.pg_compte_ouvrir); isAllCaps = false; textSize = 13.5f; cornerRadius = (12 * d).toInt()
+                text = if (cloud) "☁️ " + a.getString(R.string.pg_compte_ouvrir) else "👁 " + a.getString(R.string.pg_compte_voir); isAllCaps = false; textSize = 13.5f; cornerRadius = (12 * d).toInt()
                 backgroundTintList = android.content.res.ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_sur_bouton))
                 setOnClickListener {
                     isEnabled = false
@@ -140,7 +162,7 @@ class CarteCompte(private val a: Activity, private val e: Ecran) {
                 enFond({ Connecteur.compteConnexion(a, email, champ.text.toString()) }) { r ->
                     f.fermer()
                     when {
-                        r.optBoolean("ok") -> afficher()
+                        r.optBoolean("ok") -> { com.backpackoder.pocketgeist.pocketgeist.Partage.demarrer(a); afficher() }
                         r.optString("erreur") == "code" -> demanderCode(email, masque, erreur(r))
                         else -> demanderAdresse(erreur(r), email)
                     }
@@ -152,7 +174,9 @@ class CarteCompte(private val a: Activity, private val e: Ecran) {
     private fun confirmerDeconnexion() {
         Feuille.ouvrir(a, a.getString(R.string.pg_compte_deconnexion), a.getString(R.string.pg_compte_deconnexion_detail),
             actions = listOf(Feuille.Action("🚪", a.getString(R.string.pg_compte_deconnexion), Feuille.Genre.DANGER) {
-                enFond({ Connecteur.compteRetirer(a, null) }) { r -> if (r.optBoolean("ok")) afficher() else Feuille.expliquer(a, null, erreur(r)) }
+                enFond({ Connecteur.compteRetirer(a, null) }) { r ->
+                    if (r.optBoolean("ok")) { com.backpackoder.pocketgeist.pocketgeist.Partage.arreter(); afficher() } else Feuille.expliquer(a, null, erreur(r))
+                }
             }))
     }
 

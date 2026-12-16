@@ -131,7 +131,7 @@ test("un cloud (Pocketgeist pour Linux) rejoint le compte avec son genre", async
   assert.deepEqual(l.appareils.map((x) => x.genre), ["cloud"]);
 });
 
-test("ouvrir un cloud : seulement un appareil du même compte, billet à usage unique", async () => {
+test("ouvrir un appareil du compte (cloud, téléphone, PC) : même compte, billet à usage unique, nom de qui ouvre", async () => {
   const e = etat(), r = new Registre(e);
   const tel = await appel(r, "/inscrire", { genre: "telephone", nom: "Tél" });
   const cl = await appel(r, "/inscrire", { genre: "cloud", nom: "NAS" });
@@ -139,12 +139,14 @@ test("ouvrir un cloud : seulement un appareil du même compte, billet à usage u
   const A = { id: tel.appareil_id, secret: tel.secret }, C = { id: cl.appareil_id, secret: cl.secret }, X = { id: autre.appareil_id, secret: autre.secret };
   await lier(r, A, H); await lier(r, C, H); await lier(r, X, H2);
   assert.equal((await appel(r, "/compte_ouvrir", { ...X, cible: C.id })).raison, "compte", "un autre compte ne l'ouvre pas");
-  assert.equal((await appel(r, "/compte_ouvrir", { ...C, cible: A.id })).raison, "genre", "seulement un cloud");
+  assert.ok((await appel(r, "/compte_ouvrir", { ...C, cible: A.id })).ok, "un téléphone s'ouvre aussi (son écran partagé)");
+  assert.equal((await appel(r, "/compte_ouvrir", { ...A, cible: A.id })).raison, "moi", "pas soi-même");
   const o = await appel(r, "/compte_ouvrir", { ...A, cible: C.id });
   assert.ok(o.ok && o.ticket);
   assert.equal((await appel(r, "/ticket_utiliser", { ticket: o.ticket, cible: A.id })).ok, false, "pas pour un autre appareil");
   const o2 = await appel(r, "/compte_ouvrir", { ...A, cible: C.id });
-  assert.ok((await appel(r, "/ticket_utiliser", { ticket: o2.ticket, cible: C.id })).ok);
+  const u = await appel(r, "/ticket_utiliser", { ticket: o2.ticket, cible: C.id });
+  assert.ok(u.ok); assert.equal(u.de, "Tél", "l'appareil ouvert sait qui l'ouvre");
   assert.equal((await appel(r, "/ticket_utiliser", { ticket: o2.ticket, cible: C.id })).ok, false, "une seule fois");
 });
 

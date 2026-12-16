@@ -164,7 +164,13 @@ export default {
         const r = await rpc(registre(env), "/compte_appareils", { id, secret });
         if (!r.ok) return json({ erreur: "refusé" }, 401);
         // un cloud est en ligne quand son tunnel est ouvert ; un téléphone ou un PC, quand sa liaison l'est
-        for (const a of r.appareils) a.en_ligne = a.id === id || !!(await rpc(a.genre === "cloud" ? tunnel(env, a.id) : appareil(env, a.id), "/en_ligne", {}).catch(() => ({}))).ok;
+        // « partage » : son tunnel est ouvert, les autres appareils du compte peuvent ouvrir sa page (un cloud) ou voir et
+        // piloter son écran (un téléphone ou un PC qui l'a permis) (16/12/2026)
+        await Promise.all(r.appareils.map(async (a) => {
+          const t = a.id !== id && !!(await rpc(tunnel(env, a.id), "/en_ligne", {}).catch(() => ({}))).ok;
+          a.partage = t;
+          a.en_ligne = a.id === id || t || (a.genre !== "cloud" && !!(await rpc(appareil(env, a.id), "/en_ligne", {}).catch(() => ({}))).ok);
+        }));
         return json({ compte: r.masque, appareils: r.appareils });
       }
       if (p === "/compte/retirer" && req.method === "POST") { // se déconnecter du compte, ou retirer un autre appareil du compte
@@ -196,8 +202,8 @@ export default {
         const billet = url.searchParams.get("pgt");
         if (billet) { // billet à usage unique (60 s) : il devient un cookie de session limité à ce cloud
           const r = await rpc(registre(env), "/ticket_utiliser", { ticket: billet, cible });
-          if (!r.ok) return html("Lien expiré : rouvre ce cloud depuis Pocketgeist.", 403);
-          const { jeton } = await rpc(tunnel(env, cible), "/session_creer", {});
+          if (!r.ok) return html("Lien expiré : rouvre cet appareil depuis Pocketgeist.", 403);
+          const { jeton } = await rpc(tunnel(env, cible), "/session_creer", { de: r.de || "" });
           url.searchParams.delete("pgt");
           return new Response(null, { status: 302, headers: { location: prefixe + reste + url.search,
             "set-cookie": `pgc=${jeton}; Path=${prefixe}/; Max-Age=43200; HttpOnly; Secure; SameSite=Lax`, "cache-control": "no-store" } });
@@ -751,16 +757,18 @@ export class Registre {
         if (!(await okApp())) return json({ ok: false });
         const moi = await this.s.get("app:" + d.id), cible = await this.s.get("app:" + (d.cible || ""));
         if (!moi || !moi.compte || !cible || cible.compte !== moi.compte) return json({ ok: false, raison: "compte" });
-        if ((cible.genre || "telephone") !== "cloud") return json({ ok: false, raison: "genre" });
+        if (d.cible === d.id) return json({ ok: false, raison: "moi" });
         const ticket = aleatoire(24);
-        await this.s.put("ticket:" + (await empreinte(ticket)), { cible: d.cible, expire: maintenant + 60 });
+        // « de » : le nom de l'appareil qui ouvre, montré sur l'appareil ouvert quand il demande l'accord
+        await this.s.put("ticket:" + (await empreinte(ticket)), { cible: d.cible, de: String(moi.nom || "").slice(0, 40), expire: maintenant + 60 });
         return json({ ok: true, ticket });
       }
       case "/ticket_utiliser": {
         const k = "ticket:" + (await empreinte(String(d.ticket || "")));
         const t = await this.s.get(k);
         await this.s.delete(k);
-        return json({ ok: !!t && t.expire >= maintenant && t.cible === d.cible });
+        const ok = !!t && t.expire >= maintenant && t.cible === d.cible;
+        return json({ ok, de: ok ? t.de || "" : "" });
       }
       case "/compte_autoriser": { // page de connexion de l'appli Claude : e-mail + code → la connexion du compte
         const v = await this.verifierCodeCompte(d);
@@ -1368,7 +1376,7 @@ export function lireTrame(b) {
 const dec = new TextDecoder();
 const tunnel = (env, id) => env.TUNNEL.get(env.TUNNEL.idFromName("tunnel:" + id));
 const MORCEAU = 512 * 1024; // un message WebSocket de Cloudflare fait au plus 1 Mio
-const ENTETES_RETIRES = ["cookie", "authorization", "host", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "x-forwarded-for", "x-real-ip", "x-pg-chemin", "x-pg-base"];
+const ENTETES_RETIRES = ["cookie", "authorization", "host", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "x-forwarded-for", "x-real-ip", "x-pg-chemin", "x-pg-base", "x-pg-appareil"];
 
 export class Tunnel {
   constructor(state) { this.state = state; this.s = state.storage; this.n = 1; this.reps = new Map(); this.ouvertures = new Map(); }
@@ -1383,7 +1391,8 @@ export class Tunnel {
     }
     if (url.pathname === "/session_creer") {
       const jeton = aleatoire(32);
-      await this.s.put("session:" + (await empreinte(jeton)), { expire: Date.now() + 12 * 3600_000 });
+      const d = await req.json().catch(() => ({}));
+      await this.s.put("session:" + (await empreinte(jeton)), { expire: Date.now() + 12 * 3600_000, de: String(d.de || "").slice(0, 40) });
       for (const [k, v] of await this.s.list({ prefix: "session:" })) if (v.expire < Date.now()) await this.s.delete(k);
       return json({ jeton });
     }
@@ -1391,12 +1400,13 @@ export class Tunnel {
     // une requête d'un appareil du compte : sa session d'abord
     const cookie = (req.headers.get("cookie") || "").match(/(?:^|;\s*)pgc=([^;]+)/);
     const sess = cookie && (await this.s.get("session:" + (await empreinte(cookie[1]))));
-    if (!sess || sess.expire < Date.now()) return new Response("Session expirée : rouvre ce cloud depuis Pocketgeist.", { status: 401 });
+    if (!sess || sess.expire < Date.now()) return new Response("Session expirée : rouvre cet appareil depuis Pocketgeist.", { status: 401 });
     const src = this.source();
-    if (!src) return new Response("Ce cloud n'est pas en ligne.", { status: 503 });
+    if (!src) return new Response("Cet appareil n'est pas en ligne.", { status: 503 });
     const chemin = req.headers.get("x-pg-chemin") || "/", base = req.headers.get("x-pg-base") || "";
     const entetes = {};
     for (const [k, v] of req.headers) if (!ENTETES_RETIRES.includes(k.toLowerCase())) entetes[k] = v;
+    entetes["x-pg-appareil"] = encodeURIComponent(sess.de || "");   // qui regarde (posé ici seulement, jamais par le client)
     const id = this.n++;
     if ((req.headers.get("upgrade") || "").toLowerCase() === "websocket") {
       const ok = new Promise((r) => { this.ouvertures.set(id, r); setTimeout(() => r(false), 15000); });
@@ -1418,7 +1428,7 @@ export class Tunnel {
     }
     src.send(trame(T.REQ_FIN, id));
     const r = await Promise.race([debut, new Promise((ok) => setTimeout(() => ok(null), 60000))]);
-    if (!r) { this.reps.delete(id); return new Response("Pas de réponse du cloud.", { status: 504 }); }
+    if (!r) { this.reps.delete(id); return new Response("Pas de réponse de l'appareil.", { status: 504 }); }
     if (r.erreur) return new Response(r.erreur, { status: 502 });
     const h = new Headers();
     for (const [k, v] of Object.entries(r.entetes || {})) {
@@ -1464,9 +1474,9 @@ export class Tunnel {
   webSocketClose(ws) {
     const tags = this.state.getTags(ws);
     if (tags.includes("source")) {
-      for (const [, r] of this.reps) { if (r.ecrivain) r.ecrivain.abort("coupé").catch(() => {}); else r.debut({ erreur: "Le cloud s'est déconnecté." }); }
+      for (const [, r] of this.reps) { if (r.ecrivain) r.ecrivain.abort("coupé").catch(() => {}); else r.debut({ erreur: "L'appareil s'est déconnecté." }); }
       this.reps.clear();
-      for (const v of this.state.getWebSockets("v")) try { v.close(1001, "cloud déconnecté"); } catch {}
+      for (const v of this.state.getWebSockets("v")) try { v.close(1001, "appareil déconnecté"); } catch {}
       return;
     }
     const vid = tags.find((t) => t.startsWith("v") && t !== "v");

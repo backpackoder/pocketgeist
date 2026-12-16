@@ -75,6 +75,16 @@
     </style>
 
     <!-- Les palettes, posées sur le thème de chaque écran au moment de sa création (Apparence.appliquer). -->
+    <!-- un écran transparent qui garde la palette (feuille d'accord du partage d'écran, 16/12/2026) -->
+    <style name="Theme.Pocketgeist.Transparent" parent="Theme.Pocketgeist">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="PgPalette.Sombre" parent="">
         <item name="pgFond">@color/pg_sombre_fond</item>
         <item name="pgCarte">@color/pg_sombre_carte</item>

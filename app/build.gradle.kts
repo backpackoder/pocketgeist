@@ -9,6 +9,9 @@ android {
     namespace = "com.backpackoder.pocketgeist"
     compileSdk = 34
 
+    // la page « voir et piloter » (visionneuse/visionneuse.html) : la même pour toutes les versions de Pocketgeist
+    sourceSets { getByName("main") { assets.srcDir("../visionneuse") } }
+
     defaultConfig {
         applicationId = "com.backpackoder.pocketgeist"
         minSdk = 30

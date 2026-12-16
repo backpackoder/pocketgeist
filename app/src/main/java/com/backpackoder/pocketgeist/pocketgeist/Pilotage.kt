@@ -1534,6 +1534,7 @@ object Pilotage {
     fun attacher(service: AccessibilityService) {
         contexteService = service.applicationContext
         Connecteur.demarrer(service) // connecteur de l'appli Claude, s'il est activé
+        Partage.demarrer(service)    // partage de l'écran avec les autres appareils du compte, s'il est permis
         principal.post {
             if (halo != null) return@post
             val vue = VueHalo(service)

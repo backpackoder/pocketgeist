@@ -584,4 +584,26 @@
     <string name="pg_nav_telechargement">Descargando %1$s</string>
     <string name="pg_compte_ouvrir">Abrir</string>
     <string name="pg_compte_hors_ligne_detail">Esta nube no está en línea: enciéndela (o comprueba su conexión a Internet) y vuelve a intentarlo.</string>
+    <!-- partage d'écran avec les autres appareils du compte -->
+    <string name="pg_partage_autre_appareil">Otro dispositivo</string>
+    <string name="pg_partage_canal_demande">Solicitudes para compartir pantalla</string>
+    <string name="pg_partage_canal_en_cours">Pantalla compartida en curso</string>
+    <string name="pg_partage_demande_titre">«%1$s» quiere ver y controlar esta pantalla</string>
+    <string name="pg_partage_demande_detail">Dispositivo de tu cuenta Pocketgeist. Acepta y confirma la captura de pantalla.</string>
+    <string name="pg_partage_demande_feuille">Este dispositivo pertenece a tu cuenta Pocketgeist. Tras Aceptar, Android pide confirmar la captura de pantalla. Puedes detenerlo en cualquier momento desde la notificación.</string>
+    <string name="pg_partage_accepter">Aceptar</string>
+    <string name="pg_partage_refuser">Rechazar</string>
+    <string name="pg_partage_arreter">Detener</string>
+    <string name="pg_partage_en_cours_titre">«%1$s» ve esta pantalla</string>
+    <string name="pg_partage_en_cours_fluide">Imagen fluida. Puedes detenerlo en cualquier momento.</string>
+    <string name="pg_partage_en_cours_lent">Una imagen por segundo aproximadamente. Puedes detenerlo en cualquier momento.</string>
+    <string name="pg_partage_reglage">Mis otros dispositivos pueden ver y controlar este</string>
+    <string name="pg_partage_reglage_detail">Desde otro dispositivo conectado a esta cuenta. Cada vez aparece aquí una solicitud.</string>
+    <string name="pg_partage_sans_demander">Sin preguntar</string>
+    <string name="pg_partage_sans_demander_detail">Para controlar este dispositivo cuando no hay nadie delante. La imagen es entonces más lenta (una por segundo aproximadamente): Android solo permite la captura fluida tras tocar este dispositivo.</string>
+    <string name="pg_compte_voir">Ver</string>
+    <string name="pg_partage_en_cours_titre_plusieurs">%1$s ven esta pantalla</string>
+    <string name="pg_partage_separateur">" y "</string>
+    <string name="pg_partage_demande_feuille_en_cours">Este dispositivo pertenece a tu cuenta Pocketgeist. La pantalla ya se está compartiendo: la verá enseguida. Puedes detenerlo en cualquier momento desde la notificación.</string>
+    <string name="pg_partage_nom_cite">«%1$s»</string>
 </resources>
