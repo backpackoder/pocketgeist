@@ -23,7 +23,7 @@ const ECHECS_GLOBAL = 30, ECHECS_IP = 10, INSCRIPTIONS_IP = 30;
 // gardé qu'en empreinte, 10 minutes, 5 essais. Envois : au plus 5 par adresse et 10 par réseau par heure, 250 par jour
 // pour tout le connecteur (offre gratuite de Brevo : 300 par jour).
 const DUREE_CODE_COMPTE = 600, ESSAIS_COMPTE = 5, ENVOIS_ADRESSE_H = 5, ENVOIS_IP_H = 10, ENVOIS_JOUR = 250;
-const EXPEDITEUR = "pocketgeist.app@proton.me";
+const EXPEDITEUR = "pocketgeist.app@outlook.com"; // adresse gratuite : Brevo refuse proton.me (DMARC strict, 16/12/2026)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Utilitaires
