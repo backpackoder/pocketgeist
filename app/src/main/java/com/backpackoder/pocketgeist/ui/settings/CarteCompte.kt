@@ -86,6 +86,23 @@ class CarteCompte(private val a: Activity, private val e: Ecran) {
             textSize = 12.5f; setTextColor(couleur(if (enLigne) R.color.pg_ok else R.color.pg_texte_doux))
         })
         ligne.addView(textes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (!moi && x.optString("genre") == "cloud" && enLigne) {
+            // un cloud du compte, en ligne : sa page, de n'importe où (tunnel du connecteur)
+            val ouvrir = com.google.android.material.button.MaterialButton(a).apply {
+                text = "☁️ " + a.getString(R.string.pg_compte_ouvrir); isAllCaps = false; textSize = 13.5f; cornerRadius = (12 * d).toInt()
+                backgroundTintList = android.content.res.ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_sur_bouton))
+                setOnClickListener {
+                    isEnabled = false
+                    enFond({ Connecteur.compteOuvrir(a, x.optString("id")) }) { r ->
+                        isEnabled = true
+                        if (r.has("url")) a.startActivity(android.content.Intent(a, com.backpackoder.pocketgeist.ui.CloudCompteActivity::class.java)
+                            .putExtra(com.backpackoder.pocketgeist.ui.CloudCompteActivity.EXTRA_ADRESSE, r.optString("url")))
+                        else Feuille.expliquer(a, null, a.getString(if (r.optString("erreur") == "hors_ligne") R.string.pg_compte_hors_ligne_detail else R.string.pg_compte_err_reseau))
+                    }
+                }
+            }
+            ligne.addView(ouvrir, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (44 * d).toInt()).apply { rightMargin = (6 * d).toInt() })
+        }
         if (!moi) {
             // un autre appareil du compte : le retirer (il ne voit plus les autres ; il peut se reconnecter avec un code)
             val retirer = TextView(a).apply {

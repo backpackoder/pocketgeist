@@ -582,4 +582,6 @@
     <string name="pg_nav_adresse">Dirección o búsqueda</string>
     <string name="pg_nav_recharger">Recargar</string>
     <string name="pg_nav_telechargement">Descargando %1$s</string>
+    <string name="pg_compte_ouvrir">Abrir</string>
+    <string name="pg_compte_hors_ligne_detail">Esta nube no está en línea: enciéndela (o comprueba su conexión a Internet) y vuelve a intentarlo.</string>
 </resources>

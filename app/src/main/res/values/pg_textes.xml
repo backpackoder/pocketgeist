@@ -578,4 +578,6 @@
     <string name="pg_nav_adresse">Address or search</string>
     <string name="pg_nav_recharger">Reload</string>
     <string name="pg_nav_telechargement">Downloading %1$s</string>
+    <string name="pg_compte_ouvrir">Open</string>
+    <string name="pg_compte_hors_ligne_detail">This cloud is not online: turn it on (or check its Internet connection), then try again.</string>
 </resources>

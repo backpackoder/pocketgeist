@@ -274,6 +274,9 @@ object Connecteur {
         return r
     }
 
+    /** L'adresse de la page d'un cloud du compte, par le tunnel du connecteur (billet valable 60 s, une fois). */
+    fun compteOuvrir(c: Context, appareil: String): JSONObject = appelCompte(c, "/compte/ouvrir", JSONObject().put("appareil", appareil))
+
     /** Quitte le compte (appareil = null) ou en retire un autre appareil. */
     fun compteRetirer(c: Context, appareil: String?): JSONObject {
         val r = appelCompte(c, "/compte/retirer", JSONObject().apply { if (appareil != null) put("appareil", appareil) })

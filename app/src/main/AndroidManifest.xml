@@ -197,6 +197,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.CloudCompteActivity"
+            android:theme="@style/Theme.Pocketgeist"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.NavigateurActivity"
             android:theme="@style/Theme.Pocketgeist"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"

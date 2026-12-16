@@ -582,4 +582,6 @@
     <string name="pg_nav_adresse">Adresse ou recherche</string>
     <string name="pg_nav_recharger">Recharger</string>
     <string name="pg_nav_telechargement">Téléchargement de %1$s</string>
+    <string name="pg_compte_ouvrir">Ouvrir</string>
+    <string name="pg_compte_hors_ligne_detail">Ce cloud n\'est pas en ligne : allume-le (ou vérifie sa connexion à Internet), puis réessaie.</string>
 </resources>
