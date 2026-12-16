@@ -70,6 +70,12 @@ def inscrire() -> None:
         _inscrire()
 
 
+def nom_du_pc() -> str:
+    import os
+
+    return ("PC " + os.environ.get("COMPUTERNAME", "")).strip()[:40]
+
+
 def _inscrire() -> None:
     from windows_mcp.pocketgeist.assistant import _dpapi
 
@@ -77,7 +83,7 @@ def _inscrire() -> None:
         return
     import os
 
-    r = _appel("/appareil/inscription", False, {"genre": "pc", "nom": ("PC " + os.environ.get("COMPUTERNAME", "")).strip()[:40]})
+    r = _appel("/appareil/inscription", False, {"genre": "pc", "nom": nom_du_pc()})
     _pg.DOSSIER.mkdir(exist_ok=True)
     FICHIER.write_bytes(_dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"]}).encode(), True))
 

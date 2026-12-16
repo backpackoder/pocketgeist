@@ -1289,13 +1289,26 @@ def RunScriptAsAdmin(
     )
 
 
+# Seules ces touches sont « étendues » pour Windows. Marquer Alt, Ctrl ou Shift comme étendues envoie leur version de
+# droite : sur un clavier français (AZERTY), Alt droite est AltGr, et Alt+F4, Alt+Tab… ne faisaient plus rien
+# (trouvé le 16/12/2026 en pilotant un PC à distance).
+_TOUCHES_ETENDUES = {Keys.VK_RMENU, Keys.VK_RCONTROL, Keys.VK_INSERT, Keys.VK_DELETE, Keys.VK_HOME, Keys.VK_END,
+                     Keys.VK_PRIOR, Keys.VK_NEXT, Keys.VK_LEFT, Keys.VK_UP, Keys.VK_RIGHT, Keys.VK_DOWN, Keys.VK_LWIN,
+                     Keys.VK_RWIN, Keys.VK_APPS, Keys.VK_NUMLOCK, Keys.VK_SNAPSHOT, Keys.VK_DIVIDE, Keys.VK_CANCEL}
+
+
+def _drapeaux(vk: int, drapeaux: int) -> int:
+    """Le drapeau « étendue » seulement pour les touches qui le sont vraiment."""
+    return drapeaux if vk in _TOUCHES_ETENDUES else drapeaux & ~KeyboardEventFlag.ExtendedKey
+
+
 def SendKey(key: int, waitTime: float = OPERATION_WAIT_TIME) -> None:
     """
     Simulate typing a key.
     key: int, a value in class `Keys`.
     """
-    keybd_event(key, 0, KeyboardEventFlag.KeyDown | KeyboardEventFlag.ExtendedKey, 0)
-    keybd_event(key, 0, KeyboardEventFlag.KeyUp | KeyboardEventFlag.ExtendedKey, 0)
+    keybd_event(key, 0, _drapeaux(key, KeyboardEventFlag.KeyDown | KeyboardEventFlag.ExtendedKey), 0)
+    keybd_event(key, 0, _drapeaux(key, KeyboardEventFlag.KeyUp | KeyboardEventFlag.ExtendedKey), 0)
     time.sleep(waitTime)
 
 
@@ -1305,7 +1318,7 @@ def PressKey(key: int, waitTime: float = OPERATION_WAIT_TIME) -> None:
     key: int, a value in class `Keys`.
     waitTime: float.
     """
-    keybd_event(key, 0, KeyboardEventFlag.KeyDown | KeyboardEventFlag.ExtendedKey, 0)
+    keybd_event(key, 0, _drapeaux(key, KeyboardEventFlag.KeyDown | KeyboardEventFlag.ExtendedKey), 0)
     time.sleep(waitTime)
 
 
@@ -1315,7 +1328,7 @@ def ReleaseKey(key: int, waitTime: float = OPERATION_WAIT_TIME) -> None:
     key: int, a value in class `Keys`.
     waitTime: float.
     """
-    keybd_event(key, 0, KeyboardEventFlag.KeyUp | KeyboardEventFlag.ExtendedKey, 0)
+    keybd_event(key, 0, _drapeaux(key, KeyboardEventFlag.KeyUp | KeyboardEventFlag.ExtendedKey), 0)
     time.sleep(waitTime)
 
 
@@ -1708,7 +1721,7 @@ def SendKeys(
                 pass
         else:
             scanCode = _VKtoSC(key[0])
-            keybd_event(key[0], scanCode, key[1], 0)
+            keybd_event(key[0], scanCode, _drapeaux(key[0], key[1]), 0)
             if debug:
                 pass
             if i + 1 == len(keys):

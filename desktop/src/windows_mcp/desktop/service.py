@@ -132,6 +132,30 @@ def _verifier_cliquable(element_node) -> None:
                          + (f"Ouvre son adresse ({adresse}) " if adresse else "Fais-le apparaître (défiler, ouvrir son menu) ")
                          + "ou utilise l'outil Page.")
 
+def sendkeys_de_raccourci(shortcut: str) -> str:
+    """« ctrl+c », « alt+tab », « enter »… → la chaîne de SendKeys (aussi pour le partage d'écran, partage.py)."""
+    keys = shortcut.split("+")
+    if shortcut.strip().endswith("++") or shortcut.strip() == "+":  # « ctrl++ » : la touche plus elle-même
+        keys = [k for k in keys if k.strip()] + ["+"]
+    sendkeys_str = ""
+    from windows_mcp.uia.enums import SpecialKeyNames
+
+    for key in keys:
+        key = key.strip()
+        if not key:
+            continue
+        name = _KEY_ALIASES.get(key.lower(), key)
+        if len(name) == 1:
+            sendkeys_str += "{" + name + "}" if name in "{}+^%~()[]" else name
+        elif name.upper() in SpecialKeyNames:
+            sendkeys_str += "{" + name + "}"
+        else:
+            raise ValueError(f"Touche inconnue : « {key} ». Exemples valides : ctrl+c, alt+tab, ctrl+shift+esc, win+r, "
+                             "enter, tab, esc, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, "
+                             "f1 à f12, ctrl+minus, ctrl+plus.")
+    return sendkeys_str
+
+
 class Desktop:
     def __init__(self):
         self.encoding = getpreferredencoding()
@@ -1072,25 +1096,7 @@ class Desktop:
     def shortcut(self, shortcut: str):
         owner = get_controller()
         owner.checkpoint_current()
-        keys = shortcut.split("+")
-        if shortcut.strip().endswith("++") or shortcut.strip() == "+":  # « ctrl++ » : la touche plus elle-même
-            keys = [k for k in keys if k.strip()] + ["+"]
-        sendkeys_str = ""
-        from windows_mcp.uia.enums import SpecialKeyNames
-
-        for key in keys:
-            key = key.strip()
-            if not key:
-                continue
-            name = _KEY_ALIASES.get(key.lower(), key)
-            if len(name) == 1:
-                sendkeys_str += "{" + name + "}" if name in "{}+^%~()[]" else name
-            elif name.upper() in SpecialKeyNames:
-                sendkeys_str += "{" + name + "}"
-            else:
-                raise ValueError(f"Touche inconnue : « {key} ». Exemples valides : ctrl+c, alt+tab, ctrl+shift+esc, win+r, "
-                                 "enter, tab, esc, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, "
-                                 "f1 à f12, ctrl+minus, ctrl+plus.")
+        sendkeys_str = sendkeys_de_raccourci(shortcut)
         uia.SendKeys(sendkeys_str, interval=0.01, waitTime=_ATTENTE_APRES_GESTE)
         owner.record_step_current()
 

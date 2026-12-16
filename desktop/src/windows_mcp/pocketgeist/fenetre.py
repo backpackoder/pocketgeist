@@ -247,7 +247,8 @@ def _oublier_taille() -> None:
 # ---- échanges avec la page -----------------------------------------------------------------------------------
 REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "notif_demandes", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
-                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme", "navigateur"}
+                   "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme", "navigateur",
+                   "partage_actif", "partage_sans_demander"}
 # (moncloud_adresse et moncloud_nom ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
 
 
@@ -303,7 +304,7 @@ def _ouvrir_extensions_chrome() -> None:
 
 
 def etat() -> dict:
-    from windows_mcp.pocketgeist import assistant, connecteur, moncloud, tutoriel
+    from windows_mcp.pocketgeist import assistant, connecteur, moncloud, partage, tutoriel
 
     global _aller_a
     s = _pg.seance
@@ -329,6 +330,7 @@ def etat() -> dict:
         "extension": {"reliee": _ext_etat().get("reliee", False), "version": _ext_etat().get("version", ""),
                       "navigateur": _ext_etat().get("navigateur", "")},
         "compte": str(_pg.R.get("compte") or ""),
+        "partage": {"noms": partage.etat["noms"], "tunnel": partage.etat["tunnel"], "demande": partage._attente["de"] or ""},
         "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(),
                        "erreur": connecteur.etat["erreur"], "adresse": connecteur.adresse(),
                        "adresse_reglee": str(_pg.R.get("connecteur_adresse") or "")},
@@ -377,13 +379,23 @@ def commande_connecteur(d: dict) -> dict:
     elif quoi == "compte_code":
         return connecteur.compte_code(str(d.get("email", "")))
     elif quoi == "compte_connexion":
-        return connecteur.compte_connexion(str(d.get("email", "")), str(d.get("code", "")))
+        r = connecteur.compte_connexion(str(d.get("email", "")), str(d.get("code", "")))
+        if r.get("ok"):
+            from windows_mcp.pocketgeist import partage
+
+            partage.demarrer()   # le partage d'écran, s'il est permis, attendait un compte
+        return r
     elif quoi == "compte_appareils":
         return connecteur.compte_appareils()
     elif quoi == "compte_ouvrir":
         return connecteur.compte_ouvrir(str(d.get("appareil", "")))
     elif quoi == "compte_retirer":
-        return connecteur.compte_retirer(str(d.get("appareil") or "") or None)
+        r = connecteur.compte_retirer(str(d.get("appareil") or "") or None)
+        if not d.get("appareil") and r.get("ok"):
+            from windows_mcp.pocketgeist import partage
+
+            partage.arreter()    # plus de compte : plus de partage
+        return r
     elif quoi == "adresse":  # son propre connecteur (vide : le connecteur commun)
         v = str(d.get("adresse") or "").strip().rstrip("/")
         if v and (not v.startswith("https://") or len(v) > 200 or " " in v):
@@ -474,7 +486,7 @@ def lien(url: str) -> None:
 # ce qui ouvre une porte à l'IA : pendant une séance, seulement juste après un geste de la personne (une IA qui cliquerait
 # dans la fenêtre de Pocketgeist ne peut pas s'autoriser elle-même ; audit du 14/11/2026)
 SENSIBLES = {"mdp_ia", "connexion_ia", "reglages_ia", "install_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_liste", "applis_mode", "applis_calmes",
-             "accord", "connecteur", "distant_adresse", "distant_jeton"}
+             "accord", "connecteur", "distant_adresse", "distant_jeton", "partage_actif", "partage_sans_demander"}
 
 
 def _maj(d: dict) -> dict:
@@ -503,6 +515,22 @@ def regler(d: dict) -> dict:
         if cle in valeurs:
             valeurs[cle] = sorted({str(x).strip().lower() for x in valeurs[cle] if str(x).strip()})
     _pg.regler(**valeurs)
+    if "partage_actif" in valeurs:
+        from windows_mcp.pocketgeist import partage
+
+        partage.demarrer() if partage.actif() else partage.arreter()
+    return {"ok": True}
+
+
+def commande_partage(d: dict) -> dict:
+    """La demande d'un autre appareil (accepter, refuser) et « Arrêter » le partage en cours (16/12/2026)."""
+    from windows_mcp.pocketgeist import partage
+
+    quoi = d.get("quoi")
+    if quoi == "repondre":
+        partage.repondre(bool(d.get("oui")))
+    elif quoi == "arreter":
+        partage.arreter_spectateurs()
     return {"ok": True}
 
 
@@ -612,6 +640,7 @@ def routes(mcp) -> None:
             "maj": lambda: _maj(d),
             "moncloud": lambda: moncloud.commande(d),
             "navigateur": lambda: commande_navigateur(d),
+            "partage": lambda: commande_partage(d),
         }.get(nom)
         if not traitement:
             return JSONResponse({"erreur": "inconnu"}, status_code=404)

@@ -67,7 +67,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"windows_mcp.pocketgeist" = ["extension_chrome/*", "licences/*"]
+"windows_mcp.pocketgeist" = ["extension_chrome/*", "licences/*", "visionneuse.html"]
 
 [tool.ruff]
 line-length = 100

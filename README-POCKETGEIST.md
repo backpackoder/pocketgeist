@@ -31,6 +31,8 @@ Appareils → Compte : **« Mes autres appareils peuvent voir et piloter celui-c
 - **Accord à chaque fois** : une feuille s'ouvre sur le téléphone (et une notification) avec le nom de l'appareil qui demande ; « Accepter » lance la confirmation de capture d'Android → image fluide (≈ 15 images/s mesurées sur le téléphone virtuel). Sans réponse en 90 s : refusé.
 - **« Sans demander »** (coupé par défaut) : pour un téléphone sans personne devant ; Android ne permet la capture fluide qu'après un appui sur l'appareil, l'image passe donc par l'accessibilité (≈ 1 par seconde).
 - Tant que quelqu'un regarde : notification « … voit cet écran » avec « Arrêter ». Le nom de qui regarde est posé par le connecteur (en-tête `x-pg-appareil`), jamais par le client.
+- **PC (Pocketgeist Desktop, `desktop/src/windows_mcp/pocketgeist/partage.py`)** : le même réglage dans Réglages → Compte, l'accord dans la fenêtre de Pocketgeist, un bandeau « … voit ce PC » avec « Arrêter ». Écran principal seulement, capture GDI (la capture DXGI échoue par moments). Gestes : toucher = clic, appui long = clic droit, glisser = défiler, maintenir puis glisser = glisser-déposer, molette, Échap, Démarrer, Fenêtres, Bureau, clavier d'un ordinateur, texte. La page est une copie de `visionneuse/visionneuse.html` (un test vérifie qu'elles sont identiques).
+- Images : deux en route au plus (la suivante part pendant le trajet de l'autre) ; mesuré ≈ 10 images/s depuis le PC d'essai sans carte graphique, ≈ 15 depuis le téléphone virtuel.
 
 ## Brancher son IA (assistant intégré, 1.3.0+)
 
@@ -105,6 +107,8 @@ Page publique : https://pocketgeist.pages.dev/confidentialite.html (source `site
 ## Essai d'installation à partir de zéro (27/11/2026)
 
 Sur le téléphone virtuel : APK de la page, `pm clear`, accessibilité coupée, `appops set … ACCESS_RESTRICTED_SETTINGS deny` (état d'une appli téléchargée par un navigateur). Parcours vérifié : accueil « À configurer » ; accessibilité → Android refuse (« Paramètre restreint ») ; étape 2 du guide → fiche de l'appli, menu ⋮, « Autoriser les paramètres restreints » (ce menu n'existe qu'après ce premier refus : l'étape doit rester après celle de l'accessibilité) ; accessibilité activée ; code de connexion ; connexion comme l'appli Claude (OAuth) ; demande d'accord dans la bulle avec le nom de l'IA ; ✓ ; l'IA lit l'écran ; « terminer » efface la bulle ; « Déconnecter l'appli Claude » coupe l'accès (401) et le téléphone se réinscrit à neuf. Défaut trouvé et corrigé : à la première utilisation, la liaison et la demande de code s'inscrivaient en même temps sous deux identifiants ; l'appli Claude se reliait à celui qui n'était jamais en ligne (inscription exclusive, Android 1.50.5, PC 139).
+
+- 16/12/2026 : les touches Alt, Ctrl et Shift étaient envoyées « étendues » par `uia.SendKeys`, donc comme leur version de droite ; sur un clavier français, Alt droite est AltGr : Alt+F4, Alt+Tab… ne faisaient rien (outil Shortcut de l'IA compris). Seules les touches vraiment étendues portent maintenant ce drapeau (`uia/core.py`, `_drapeaux`).
 
 ## Compiler
 

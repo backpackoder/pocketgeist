@@ -375,6 +375,9 @@ def _build_mcp() -> FastMCP:
             from windows_mcp.pocketgeist import connecteur as _pg_connecteur
 
             _pg_connecteur.demarrer()  # connecteur de l'appli Claude, s'il est activé
+            from windows_mcp.pocketgeist import partage as _pg_partage
+
+            _pg_partage.demarrer()  # voir et piloter ce PC depuis les autres appareils du compte, si c'est permis
             from windows_mcp.pocketgeist import mise_a_jour as _pg_maj
 
             _pg_maj.demarrer()  # mises à jour depuis le site de Pocketgeist

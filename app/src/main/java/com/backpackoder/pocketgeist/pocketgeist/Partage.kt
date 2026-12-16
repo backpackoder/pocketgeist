@@ -56,6 +56,7 @@ object Partage {
     private const val QUALITE = 70             // JPEG
     private const val ATTENTE_ACCORD_S = 90L
     private const val MEMOIRE_ACCORD_MS = 10 * 60_000L   // un appareil accepté il y a moins de 10 min n'est pas redemandé
+    private const val EN_VOL = 2   // images envoyées pas encore affichées, au plus : la suivante part pendant le trajet de l'autre
 
     // trames du tunnel (mêmes numéros que le connecteur et Pocketgeist pour Linux)
     private const val REQ = 1; private const val REQ_MORCEAU = 2; private const val REQ_FIN = 3
@@ -171,8 +172,9 @@ object Partage {
 
     private class Spectateur(val id: Int, val de: String) {
         @Volatile var accepte = false
-        @Volatile var pret = true
+        @Volatile var enVol = 0          // images envoyées, pas encore affichées (accusé « ok »)
         @Volatile var envoyeA = 0L
+        val pret get() = enVol < EN_VOL
     }
     private val spectateurs = ConcurrentHashMap<Int, Spectateur>()
     private val acceptes = ConcurrentHashMap<String, Long>()   // appareil → heure de son dernier accord
@@ -230,7 +232,7 @@ object Partage {
         val (l, h) = tailleEcran()
         fun px(v: Double, max: Int) = (v.coerceIn(0.0, 1.0) * (max - 1)).toInt()
         when (m.optString("type")) {
-            "ok" -> s.pret = true
+            "ok" -> s.enVol = maxOf(0, s.enVol - 1)
             "arreter" -> retirer(s.id, envoyerFin = false)
             "toucher" -> GestureController.tap(px(m.optDouble("x"), l), px(m.optDouble("y"), h))
             "appui_long" -> { val x = px(m.optDouble("x"), l); val y = px(m.optDouble("y"), h); GestureController.swipe(x, y, x, y, 650) }
@@ -419,7 +421,7 @@ object Partage {
         while (spectateurs.values.any { it.accepte }) {
             val maintenant = SystemClock.elapsedRealtime()
             // un spectateur qui n'a pas répondu depuis 5 s : l'image s'est perdue, on lui en renvoie une
-            spectateurs.values.forEach { if (!it.pret && maintenant - it.envoyeA > 5_000) it.pret = true }
+            spectateurs.values.forEach { if (it.enVol > 0 && maintenant - it.envoyeA > 5_000) it.enVol = 0 }
             val prets = spectateurs.values.filter { it.accepte && it.pret }
             val fluide = projection != null
             if (prets.isEmpty()) { Thread.sleep(if (fluide) 15 else 100); continue }
@@ -435,7 +437,7 @@ object Partage {
             val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, QUALITE, it) }.toByteArray()
             image.recycle()
             signature = sig; dernierEnvoi = maintenant
-            for (s in prets) { s.pret = false; s.envoyeA = maintenant; envoyer(WS_BINAIRE, s.id, jpeg) }
+            for (s in prets) { s.enVol++; s.envoyeA = maintenant; envoyer(WS_BINAIRE, s.id, jpeg) }
             if (!fluide) Thread.sleep(350)   // l'accessibilité limite les captures (environ 3 par seconde)
         }
         finProjection()
