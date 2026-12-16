@@ -550,6 +550,7 @@ class Requete(BaseHTTPRequestHandler):
         if chemin.startswith("/api/compte/"):   # compte Pocketgeist : e-mail + code, se déconnecter, retirer un appareil
             r = {"/api/compte/code": lambda: COMPTE.code(d.get("email", ""), d.get("langue", "")),
                  "/api/compte/connexion": lambda: COMPTE.connexion(d.get("email", ""), d.get("code", "")),
+                 "/api/compte/ouvrir": lambda: COMPTE.ouvrir(d.get("appareil", "")),
                  "/api/compte/retirer": lambda: COMPTE.retirer(str(d.get("appareil") or "") or None)}.get(chemin)
             return self.repondre(200, r()) if r else self.repondre(404, {"erreur": "introuvable"})
         qui = L.nom_valide(d.get("qui")) or "?"

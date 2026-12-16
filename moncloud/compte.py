@@ -98,6 +98,10 @@ class Compte:
                 d["compte"] = str(r.get("compte", ""))[:120]; self._ecrire(d)
         return r
 
+    def ouvrir(self, appareil):
+        """L'adresse de la page d'un autre cloud du compte, par le tunnel du connecteur (billet de 60 s, une fois)."""
+        return self._avec_compte("/compte/ouvrir", {"appareil": str(appareil)[:64]})
+
     def retirer(self, appareil=None):
         r = self._avec_compte("/compte/retirer", {"appareil": appareil} if appareil else {})
         if not appareil and r.get("ok"):

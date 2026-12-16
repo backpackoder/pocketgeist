@@ -1080,7 +1080,7 @@ const TC = {
     detail: 'Relie ce cloud à tes appareils Pocketgeist (téléphones, PC) : ils pourront se servir de son navigateur et de son téléphone. Tu vas recevoir un code par e-mail, sans mot de passe.',
     adresse: 'Adresse e-mail', recevoir: 'Recevoir un code', envoye: m => 'Code envoyé à ' + m + ', valable 10 minutes. Regarde aussi dans les courriers indésirables.',
     code: 'Code à 6 chiffres', valider: 'Se connecter', retour: 'Autre adresse', connecte: 'Connecté', cet: 'ce cloud', sans_nom: 'Appareil sans nom',
-    en_ligne: 'En ligne', hors_ligne: 'Hors ligne', retirer: 'Retirer', deconnexion: 'Déconnecter ce cloud du compte', oui: 'Oui', non: 'Annuler', chargement: 'Recherche des appareils du compte…',
+    en_ligne: 'En ligne', hors_ligne: 'Hors ligne', retirer: 'Retirer', deconnexion: 'Déconnecter ce cloud du compte', oui: 'Oui', non: 'Annuler', ouvrir: 'Ouvrir', hors: 'Ce cloud n\'est pas en ligne.', chargement: 'Recherche des appareils du compte…',
     q_retirer: n => '« ' + n + ' » quitte le compte : il ne verra plus tes autres appareils. Il pourra revenir avec un nouveau code. Retirer ?',
     q_deconnexion: 'Ce cloud quitte le compte : tes autres appareils ne le verront plus. Tu pourras le reconnecter avec un nouveau code. Déconnecter ?',
     e: { adresse: 'Cette adresse e-mail n\'est pas valable.', code: 'Code faux ou expiré.', trop: 'Trop de demandes : réessaie dans une heure.',
@@ -1089,7 +1089,7 @@ const TC = {
     detail: 'Links this cloud to your Pocketgeist devices (phones, PCs): they can use its browser and phone. You will receive a code by email, no password.',
     adresse: 'Email address', recevoir: 'Get a code', envoye: m => 'Code sent to ' + m + ', valid for 10 minutes. Check your spam folder too.',
     code: '6-digit code', valider: 'Sign in', retour: 'Another address', connecte: 'Signed in', cet: 'this cloud', sans_nom: 'Unnamed device',
-    en_ligne: 'Online', hors_ligne: 'Offline', retirer: 'Remove', deconnexion: 'Sign this cloud out of the account', oui: 'Yes', non: 'Cancel', chargement: 'Looking for the account\'s devices…',
+    en_ligne: 'Online', hors_ligne: 'Offline', retirer: 'Remove', deconnexion: 'Sign this cloud out of the account', oui: 'Yes', non: 'Cancel', ouvrir: 'Open', hors: 'This cloud is not online.', chargement: 'Looking for the account\'s devices…',
     q_retirer: n => '“' + n + '” leaves the account: it will no longer see your other devices. It can come back with a new code. Remove?',
     q_deconnexion: 'This cloud leaves the account: your other devices will no longer see it. You can sign it in again with a new code. Sign out?',
     e: { adresse: 'This email address is not valid.', code: 'Wrong or expired code.', trop: 'Too many requests: try again in an hour.',
@@ -1098,7 +1098,7 @@ const TC = {
     detail: 'Vincula esta nube a tus dispositivos Pocketgeist (teléfonos, PC): podrán usar su navegador y su teléfono. Recibirás un código por correo, sin contraseña.',
     adresse: 'Correo electrónico', recevoir: 'Recibir un código', envoye: m => 'Código enviado a ' + m + ', válido 10 minutos. Mira también en el correo no deseado.',
     code: 'Código de 6 cifras', valider: 'Iniciar sesión', retour: 'Otra dirección', connecte: 'Sesión iniciada', cet: 'esta nube', sans_nom: 'Dispositivo sin nombre',
-    en_ligne: 'En línea', hors_ligne: 'Desconectado', retirer: 'Quitar', deconnexion: 'Desconectar esta nube de la cuenta', oui: 'Sí', non: 'Cancelar', chargement: 'Buscando los dispositivos de la cuenta…',
+    en_ligne: 'En línea', hors_ligne: 'Desconectado', retirer: 'Quitar', deconnexion: 'Desconectar esta nube de la cuenta', oui: 'Sí', non: 'Cancelar', ouvrir: 'Abrir', hors: 'Esta nube no está en línea.', chargement: 'Buscando los dispositivos de la cuenta…',
     q_retirer: n => '«' + n + '» sale de la cuenta: ya no verá tus otros dispositivos. Podrá volver con un código nuevo. ¿Quitar?',
     q_deconnexion: 'Esta nube sale de la cuenta: tus otros dispositivos ya no la verán. Podrás volver a conectarla con un código nuevo. ¿Desconectar?',
     e: { adresse: 'Esta dirección de correo no es válida.', code: 'Código incorrecto o caducado.', trop: 'Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.',
@@ -1131,6 +1131,9 @@ async function dessinerCompte() {
     l.append(el('span', 'ic-e', a.genre === 'pc' ? '💻' : a.genre === 'cloud' ? '☁️' : '📱'));
     const t = el('div', 't'); t.append(el('b', null, (a.nom || tc('sans_nom')) + (a.moi ? ' · ' + tc('cet') : '')),
       el('small', a.en_ligne ? 'en-ligne' : '', a.en_ligne ? tc('en_ligne') : tc('hors_ligne'))); l.append(t);
+    if (!a.moi && a.genre === 'cloud' && a.en_ligne) { const o = el('button', null, '☁️ ' + tc('ouvrir')); o.onclick = async () => {
+      const r = await apiCompte('compte/ouvrir', { appareil: a.id });
+      if (r.url) window.open(r.url, '_blank', 'noopener'); else toast(r.erreur === 'hors_ligne' ? tc('hors') : errC(r.erreur)); }; l.append(o); }
     if (!a.moi) { const b = el('button', null, '✕ ' + tc('retirer')); b.onclick = async () => {
       if (!(await confirmerC(tc('q_retirer', a.nom || tc('sans_nom'))))) return; const r = await apiCompte('compte/retirer', { appareil: a.id });
       if (r.erreur) toast(errC(r.erreur)); dessinerCompte(); }; l.append(b); }

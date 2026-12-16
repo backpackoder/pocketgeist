@@ -354,6 +354,8 @@ def commande_connecteur(d: dict) -> dict:
         return connecteur.compte_connexion(str(d.get("email", "")), str(d.get("code", "")))
     elif quoi == "compte_appareils":
         return connecteur.compte_appareils()
+    elif quoi == "compte_ouvrir":
+        return connecteur.compte_ouvrir(str(d.get("appareil", "")))
     elif quoi == "compte_retirer":
         return connecteur.compte_retirer(str(d.get("appareil") or "") or None)
     elif quoi == "adresse":  # son propre connecteur (vide : le connecteur commun)

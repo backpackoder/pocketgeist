@@ -138,6 +138,17 @@ def compte_appareils() -> dict:
     return r
 
 
+def compte_ouvrir(appareil: str) -> dict:
+    """Ouvre la page d'un cloud du compte dans le navigateur de Windows, par le tunnel du connecteur (de n'importe où)."""
+    r = _appel_compte("/compte/ouvrir", {"appareil": str(appareil)[:64]})
+    if r.get("url", "").startswith(adresse() + "/c/"):
+        import webbrowser
+
+        webbrowser.open(r["url"])
+        return {"ok": True}
+    return r
+
+
 def compte_retirer(appareil: str | None = None) -> dict:
     r = _appel_compte("/compte/retirer", {"appareil": appareil} if appareil else {})
     if not appareil and r.get("ok"):
