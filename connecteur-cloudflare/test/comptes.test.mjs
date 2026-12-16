@@ -121,3 +121,12 @@ test("envois limités : 5 par adresse et par heure, 250 par jour", async () => {
   assert.equal(await envoiPermis(s, "jour:j", 250, 86400_000, 2000), false);
   assert.ok(await envoiPermis(s, "jour:j", 250, 86400_000, 1000 + 86400_001 + 300), "le lendemain, ça repart");
 });
+
+test("un cloud (Pocketgeist pour Linux) rejoint le compte avec son genre", async () => {
+  const e = etat(), r = new Registre(e);
+  const c = await appel(r, "/inscrire", { genre: "cloud", nom: "Cloud NAS" });
+  const app = { id: c.appareil_id, secret: c.secret };
+  assert.ok((await lier(r, app)).ok);
+  const l = await appel(r, "/compte_appareils", { ...app });
+  assert.deepEqual(l.appareils.map((x) => x.genre), ["cloud"]);
+});

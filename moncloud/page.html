@@ -177,6 +177,16 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   .histo .ev .t { flex:1; min-width:0; }
   .histo .ev .t small { display:block; color:var(--doux); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .vide { color:var(--doux); text-align:center; padding:20px; }
+  .compte-texte { color:var(--doux); margin:0 0 12px; line-height:1.45; }
+  .compte-err { color:var(--erreur); min-height:1.2em; margin:6px 0; font-size:14px; }
+  .compte-co { display:flex; align-items:center; gap:8px; margin:0 0 10px; }
+  .compte-co i { width:9px; height:9px; border-radius:50%; background:var(--vert); }
+  .appareil-l { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--trait); }
+  .appareil-l .ic-e { font-size:20px; } .appareil-l .t { flex:1; min-width:0; }
+  .appareil-l .t b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .appareil-l .t small { color:var(--doux); } .appareil-l .t small.en-ligne { color:var(--vert); }
+  .appareil-l button { border:1px solid var(--trait); background:var(--carte); color:var(--texte); border-radius:10px; padding:8px 12px; font:inherit; font-size:14px; cursor:pointer; }
+  #f-compte .ligne-reglage { margin-top:12px; justify-content:center; }
   .toast { position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translate(-50%, 30px); z-index:9;
            background:var(--bouton); color:var(--sur-bouton); padding:10px 16px; border-radius:12px; font-size:14px; max-width:90%;
            opacity:0; visibility:hidden; transition:transform .25s, opacity .25s, visibility .25s; }
@@ -338,6 +348,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
     <button class="ligne-reglage" id="p-redemarrer"></button>
   </div>
   <div class="actions bas">
+    <button class="ligne-reglage" id="p-compte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 3.5l1.5 1.5 3-3"/></svg><span class="l-compte"></span></button>
     <button class="ligne-reglage" id="p-reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-t="reglages"></span></button>
     <button class="ligne-reglage" id="p-historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></button>
   </div>
@@ -408,6 +419,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button>
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-t="reglages"></span></h2>
     <button class="ligne-reglage" id="r-historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-t="historique"></span></button>
+    <button class="ligne-reglage" id="r-compte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 3.5l1.5 1.5 3-3"/></svg><span class="l-compte"></span></button>
     <button class="ligne-reglage" id="bouton-toujours"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/><circle cx="12" cy="12" r="4"/></svg><span data-t="toujours"></span><i class="interrupteur"></i></button>
     <div class="bloc" id="bloc-delai">
       <div class="bloc-titre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span data-t="delai"></span><small id="reste"></small></div>
@@ -437,6 +449,14 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
       <div class="choix" id="choix-langue"></div>
     </div>
     <button class="ligne-reglage danger" id="r-deconnexion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg><span data-t="deconnexion"></span></button>
+  </div>
+</div>
+
+<div class="feuille-boite" id="f-compte">
+  <div class="voile"></div>
+  <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M17 3.5l1.5 1.5 3-3"/></svg><span id="compte-titre"></span></h2>
+    <div id="compte-corps"></div>
   </div>
 </div>
 
@@ -685,6 +705,7 @@ const td = (cle, ...a) => vue === 'telephone' && (T[langue][cle + '_tel'] ?? T.e
 function traduire() {
   document.documentElement.lang = langue;
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
+  try { libelleCompte(); } catch (x) {}   // (au tout premier appel, les textes du compte ne sont pas encore là)
   document.title = t('titre') + ' · Pocketgeist'; $('titre').textContent = t('titre');   // Mon cloud : une section de Pocketgeist
   $('bouton-reglages').title = $('bouton-reglages').ariaLabel = t('reglages');
   $('zoom-plus').title = $('zoom-plus').ariaLabel = t('zoomer');
@@ -944,7 +965,7 @@ function remplirChoix(boite, valeurs, actuel, texte, corps, action) {
 }
 
 // ----- feuilles du bas -----
-const FEUILLES = ['f-question', 'f-info', 'f-historique', 'f-reglages'];
+const FEUILLES = ['f-question', 'f-info', 'f-historique', 'f-reglages', 'f-compte'];
 function ouvrir(id) { $(id).classList.add('ouverte'); history.pushState({ feuille: id }, ''); }
 function fermer(id) { $(id).classList.remove('ouverte'); }
 function fermerFeuille() {   // ferme la feuille du dessus, avec le bouton retour d'Android si elle y est
@@ -1053,6 +1074,107 @@ $('bouton-tel-toujours').onclick = async () => { if (etat) afficher(await api('r
 $('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { partir(); qui = v; localStorage.setItem('qui', qui); toast(t('vu_comme', qui)); envoyerVivant(); } };
 $('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexion', { method: 'POST', credentials: 'same-origin' }); fermerFeuille(); deconnecte(); };
 $('r-historique').onclick = () => apres(ouvrirHistorique);
+// ----- compte Pocketgeist (16/12/2026) : ce cloud rejoint le compte de la personne (e-mail + code) -----
+const TC = {
+  fr: { titre: 'Compte Pocketgeist', sans: 'Se connecter au compte', avec: m => 'Compte : ' + m,
+    detail: 'Relie ce cloud à tes appareils Pocketgeist (téléphones, PC) : ils pourront se servir de son navigateur et de son téléphone. Tu vas recevoir un code par e-mail, sans mot de passe.',
+    adresse: 'Adresse e-mail', recevoir: 'Recevoir un code', envoye: m => 'Code envoyé à ' + m + ', valable 10 minutes. Regarde aussi dans les courriers indésirables.',
+    code: 'Code à 6 chiffres', valider: 'Se connecter', retour: 'Autre adresse', connecte: 'Connecté', cet: 'ce cloud', sans_nom: 'Appareil sans nom',
+    en_ligne: 'En ligne', hors_ligne: 'Hors ligne', retirer: 'Retirer', deconnexion: 'Déconnecter ce cloud du compte', oui: 'Oui', non: 'Annuler', chargement: 'Recherche des appareils du compte…',
+    q_retirer: n => '« ' + n + ' » quitte le compte : il ne verra plus tes autres appareils. Il pourra revenir avec un nouveau code. Retirer ?',
+    q_deconnexion: 'Ce cloud quitte le compte : tes autres appareils ne le verront plus. Tu pourras le reconnecter avec un nouveau code. Déconnecter ?',
+    e: { adresse: 'Cette adresse e-mail n\'est pas valable.', code: 'Code faux ou expiré.', trop: 'Trop de demandes : réessaie dans une heure.',
+         envoi: 'L\'e-mail n\'a pas pu partir : réessaie plus tard.', reseau: 'Pas de réponse du serveur de Pocketgeist : vérifie la connexion à Internet.' } },
+  en: { titre: 'Pocketgeist account', sans: 'Sign in to the account', avec: m => 'Account: ' + m,
+    detail: 'Links this cloud to your Pocketgeist devices (phones, PCs): they can use its browser and phone. You will receive a code by email, no password.',
+    adresse: 'Email address', recevoir: 'Get a code', envoye: m => 'Code sent to ' + m + ', valid for 10 minutes. Check your spam folder too.',
+    code: '6-digit code', valider: 'Sign in', retour: 'Another address', connecte: 'Signed in', cet: 'this cloud', sans_nom: 'Unnamed device',
+    en_ligne: 'Online', hors_ligne: 'Offline', retirer: 'Remove', deconnexion: 'Sign this cloud out of the account', oui: 'Yes', non: 'Cancel', chargement: 'Looking for the account\'s devices…',
+    q_retirer: n => '“' + n + '” leaves the account: it will no longer see your other devices. It can come back with a new code. Remove?',
+    q_deconnexion: 'This cloud leaves the account: your other devices will no longer see it. You can sign it in again with a new code. Sign out?',
+    e: { adresse: 'This email address is not valid.', code: 'Wrong or expired code.', trop: 'Too many requests: try again in an hour.',
+         envoi: 'The email could not be sent: try again later.', reseau: 'No answer from the Pocketgeist server: check your Internet connection.' } },
+  es: { titre: 'Cuenta de Pocketgeist', sans: 'Iniciar sesión en la cuenta', avec: m => 'Cuenta: ' + m,
+    detail: 'Vincula esta nube a tus dispositivos Pocketgeist (teléfonos, PC): podrán usar su navegador y su teléfono. Recibirás un código por correo, sin contraseña.',
+    adresse: 'Correo electrónico', recevoir: 'Recibir un código', envoye: m => 'Código enviado a ' + m + ', válido 10 minutos. Mira también en el correo no deseado.',
+    code: 'Código de 6 cifras', valider: 'Iniciar sesión', retour: 'Otra dirección', connecte: 'Sesión iniciada', cet: 'esta nube', sans_nom: 'Dispositivo sin nombre',
+    en_ligne: 'En línea', hors_ligne: 'Desconectado', retirer: 'Quitar', deconnexion: 'Desconectar esta nube de la cuenta', oui: 'Sí', non: 'Cancelar', chargement: 'Buscando los dispositivos de la cuenta…',
+    q_retirer: n => '«' + n + '» sale de la cuenta: ya no verá tus otros dispositivos. Podrá volver con un código nuevo. ¿Quitar?',
+    q_deconnexion: 'Esta nube sale de la cuenta: tus otros dispositivos ya no la verán. Podrás volver a conectarla con un código nuevo. ¿Desconectar?',
+    e: { adresse: 'Esta dirección de correo no es válida.', code: 'Código incorrecto o caducado.', trop: 'Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.',
+         envoi: 'No se ha podido enviar el correo: inténtalo más tarde.', reseau: 'Sin respuesta del servidor de Pocketgeist: comprueba la conexión a Internet.' } },
+};
+const tc = (k, ...a) => { const x = (TC[langue] || TC.en)[k]; return typeof x === 'function' ? x(...a) : x; };
+const errC = e => (TC[langue] || TC.en).e[e] || tc('e').reseau;
+let COMPTE = null;
+async function apiCompte(chemin, corps) {   // sans le toast des erreurs : la feuille les affiche elle-même
+  try {
+    const r = await fetch('api/' + chemin, corps === undefined ? { credentials: 'same-origin' } :
+      { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    if (r.status === 401) { deconnecte(); return { erreur: 'jeton' }; }
+    return await r.json();
+  } catch (x) { return { erreur: 'reseau' }; }
+}
+function libelleCompte() { document.querySelectorAll('.l-compte').forEach(e => e.textContent = COMPTE && COMPTE.compte ? tc('avec', COMPTE.compte) : tc('sans')); }
+async function lireCompte() { COMPTE = await apiCompte('compte'); libelleCompte(); return COMPTE; }
+function el(tag, cls, texte) { const e = document.createElement(tag); if (cls) e.className = cls; if (texte != null) e.textContent = texte; return e; }
+function boutonC(texte, action, cls) { const b = el('button', 'ligne-reglage' + (cls ? ' ' + cls : ''), texte); b.onclick = action; return b; }
+async function ouvrirCompte() { $('compte-titre').textContent = tc('titre'); ouvrir('f-compte'); dessinerCompte(); }
+async function dessinerCompte() {
+  const c = $('compte-corps'); c.innerHTML = ''; c.appendChild(el('div', 'vide', '…'));
+  const d = await lireCompte(); c.innerHTML = '';
+  if (!d.compte) return formulaireAdresse('');
+  const co = el('div', 'compte-co'); co.append(el('i'), el('span', null, tc('connecte') + ' : '), el('b', null, d.compte)); c.appendChild(co);
+  if (d.erreur) c.appendChild(el('div', 'compte-err', errC(d.erreur)));
+  (d.appareils || []).forEach(a => {
+    const l = el('div', 'appareil-l');
+    l.append(el('span', 'ic-e', a.genre === 'pc' ? '💻' : a.genre === 'cloud' ? '☁️' : '📱'));
+    const t = el('div', 't'); t.append(el('b', null, (a.nom || tc('sans_nom')) + (a.moi ? ' · ' + tc('cet') : '')),
+      el('small', a.en_ligne ? 'en-ligne' : '', a.en_ligne ? tc('en_ligne') : tc('hors_ligne'))); l.append(t);
+    if (!a.moi) { const b = el('button', null, '✕ ' + tc('retirer')); b.onclick = async () => {
+      if (!(await confirmerC(tc('q_retirer', a.nom || tc('sans_nom'))))) return; const r = await apiCompte('compte/retirer', { appareil: a.id });
+      if (r.erreur) toast(errC(r.erreur)); dessinerCompte(); }; l.append(b); }
+    c.appendChild(l);
+  });
+  c.appendChild(boutonC(tc('deconnexion'), async () => { if (!(await confirmerC(tc('q_deconnexion')))) return;
+    const r = await apiCompte('compte/retirer', {}); if (r.erreur) toast(errC(r.erreur)); dessinerCompte(); }, 'danger'));
+}
+function confirmerC(q) {   // la question dans la feuille même (jamais une fenêtre du système)
+  return new Promise(ok => {
+    const c = $('compte-corps'); c.innerHTML = ''; c.appendChild(el('p', 'compte-texte', q));
+    c.append(boutonC(tc('oui'), () => ok(true), 'danger'), boutonC(tc('non'), () => { ok(false); dessinerCompte(); }));
+  });
+}
+function formulaireAdresse(email, err) {
+  const c = $('compte-corps'); c.innerHTML = '';
+  c.appendChild(el('p', 'compte-texte', tc('detail')));
+  const champ = el('input', 'champ'); champ.type = 'email'; champ.placeholder = tc('adresse'); champ.value = email || ''; champ.autocomplete = 'email';
+  c.append(champ, el('div', 'compte-err', err || ''));
+  const b = boutonC('✉️  ' + tc('recevoir'), async () => {
+    b.disabled = true; const r = await apiCompte('compte/code', { email: champ.value.trim(), langue }); b.disabled = false;
+    if (r.ok) formulaireCode(champ.value.trim(), r.compte); else c.querySelector('.compte-err').textContent = errC(r.erreur);
+  }, 'vert');
+  champ.onkeydown = ev => { if (ev.key === 'Enter') b.click(); };
+  c.appendChild(b); setTimeout(() => champ.focus(), 300);
+}
+function formulaireCode(email, masque, err) {
+  const c = $('compte-corps'); c.innerHTML = '';
+  c.appendChild(el('p', 'compte-texte', tc('envoye', masque)));
+  const champ = el('input', 'champ'); champ.inputMode = 'numeric'; champ.maxLength = 7; champ.placeholder = '000 000'; champ.autocomplete = 'one-time-code';
+  champ.oninput = () => { champ.value = champ.value.replace(/\D/g, '').slice(0, 6).replace(/^(\d{3})(\d)/, '$1 $2'); };
+  c.append(champ, el('div', 'compte-err', err || ''));
+  const b = boutonC('✓  ' + tc('valider'), async () => {
+    b.disabled = true; const r = await apiCompte('compte/connexion', { email, code: champ.value.replace(/\s/g, '') }); b.disabled = false;
+    if (r.ok) return dessinerCompte();
+    if (r.erreur === 'code') c.querySelector('.compte-err').textContent = errC('code'); else formulaireAdresse(email, errC(r.erreur));
+  }, 'vert');
+  champ.onkeydown = ev => { if (ev.key === 'Enter') b.click(); };
+  c.append(b, boutonC(tc('retour'), () => formulaireAdresse(email)));
+  setTimeout(() => champ.focus(), 300);
+}
+$('p-compte').onclick = ouvrirCompte;
+$('r-compte').onclick = () => apres(ouvrirCompte);
+libelleCompte(); lireCompte();
 $('p-historique').onclick = ouvrirHistorique;
 async function ouvrirHistorique() {
   ouvrir('f-historique');

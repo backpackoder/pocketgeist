@@ -97,7 +97,7 @@ export default {
       // --- côté téléphone
       if (p === "/appareil/inscription" && req.method === "POST") {
         let d = {}; try { d = (await req.json()) || {}; } catch {}
-        const r = await rpc(registre(env), "/inscrire", { genre: d.genre === "pc" ? "pc" : "telephone", nom: String(d.nom || "").slice(0, 40), ip: req.headers.get("cf-connecting-ip") || "" });
+        const r = await rpc(registre(env), "/inscrire", { genre: ["pc", "cloud"].includes(d.genre) ? d.genre : "telephone", nom: String(d.nom || "").slice(0, 40), ip: req.headers.get("cf-connecting-ip") || "" });
         return r.trop ? json({ erreur: "trop d'inscriptions depuis cette adresse : réessaie dans une heure" }, 429) : json(r);
       }
       if (p === "/appareil/ws") {
@@ -516,7 +516,7 @@ export class Registre {
       case "/inscrire": {
         if (!(await inscriptionPermise(this.s, d.ip, Date.now()))) return json({ trop: true });
         const id = aleatoire(12), secret = aleatoire(32);
-        await this.s.put("app:" + id, { secret: await empreinte(secret), cree: maintenant, genre: d.genre === "pc" ? "pc" : "telephone", nom: d.nom || "", menage: true });
+        await this.s.put("app:" + id, { secret: await empreinte(secret), cree: maintenant, genre: ["pc", "cloud"].includes(d.genre) ? d.genre : "telephone", nom: d.nom || "", menage: true });
         return json({ appareil_id: id, secret });
       }
       case "/genre": { const a = await this.s.get("app:" + d.id); return json({ genre: (a && a.genre) || "telephone" }); }
@@ -1087,7 +1087,7 @@ async function listeAppareils(ctx) {
   const liste = (await rpc(registre(ctx.env), "/groupe", { groupe: ctx.groupe })).appareils || [];
   await Promise.all(liste.map(async (a) => { try { a.en_ligne = !!(await rpc(appareil(ctx.env, a.id), "/en_ligne", {})).ok; } catch { a.en_ligne = false; } }));
   for (const a of liste) {
-    const base = a.genre === "pc" ? "PC" : "Téléphone";
+    const base = a.genre === "pc" ? "PC" : a.genre === "cloud" ? "Cloud" : "Téléphone";
     const memes = liste.filter((x) => x.genre === a.genre && !x.nom);
     a.nom_affiche = a.nom || (memes.length > 1 ? `${base} ${memes.indexOf(a) + 1}` : base);
   }
@@ -1176,7 +1176,7 @@ async function actionConnexion(ctx, action, a) {
   if (action === "appareils") {
     const liste = await listeAppareils(ctx);
     if (!liste.length) return "Aucun appareil relié. " + COMMENT_RELIER("telephone").replace(/^Aucun téléphone relié à ce connecteur\. /, "");
-    return liste.map((x) => `- ${x.nom_affiche} : ${x.genre === "pc" ? "PC (Pocketgeist Desktop)" : "téléphone (Pocketgeist)"}, ${x.en_ligne ? "en ligne" : "pas en ligne"}${x.dernier_tous ? ", utilisé en dernier" : ""}`).join("\n");
+    return liste.map((x) => `- ${x.nom_affiche} : ${x.genre === "pc" ? "PC (Pocketgeist Desktop)" : x.genre === "cloud" ? "cloud (Pocketgeist pour Linux : pas encore pilotable par ce connecteur)" : "téléphone (Pocketgeist)"}, ${x.en_ligne ? "en ligne" : "pas en ligne"}${x.dernier_tous ? ", utilisé en dernier" : ""}`).join("\n");
   }
   if (action === "relier") {
     const r = await rpc(reg, "/relier", { groupe: ctx.groupe, code: String(a.code || ""), nom: a.nom ? String(a.nom) : "", ia: nomIA(ctx) });

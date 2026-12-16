@@ -26,6 +26,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlparse, parse_qs, quote
 
 import logique as L
+import compte as C
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 JETON = os.environ.get("JETON", "")
@@ -51,6 +52,7 @@ NAV, TEL = "navigateur", "telephone"   # les appareils
 TEL_POSSIBLE, TEL_RAISON = L.telephone_possible(os.environ)
 TEL_BINDER = L.suffixe_binder(os.environ.get("TELEPHONE_BINDER"))
 UDID_TEL = "telephone:5555"           # le téléphone tel qu'adb le voit depuis son écran (réseau du kit)
+COMPTE = C.Compte(DOSSIER, NOM)   # le compte Pocketgeist de ce cloud (16/12/2026)
 LIENS = {}  # liens de connexion à usage unique (en mémoire : un redémarrage les annule)
 VERROU = threading.RLock()
 
@@ -499,6 +501,8 @@ class Requete(BaseHTTPRequestHandler):
         if chemin == "/api/etat":
             with VERROU:
                 return self.repondre(200, resume())
+        if chemin == "/api/compte":   # le compte Pocketgeist de ce cloud et ses appareils
+            return self.repondre(200, COMPTE.appareils())
         if chemin == "/api/historique":
             try:
                 jours = max(1, min(int(q.get("jours", 14)), HISTORIQUE_JOURS))
@@ -541,6 +545,11 @@ class Requete(BaseHTTPRequestHandler):
         if not self.autorise(True):
             return self.repondre(401, {"erreur": "jeton"})
         d = self.corps()
+        if chemin.startswith("/api/compte/"):   # compte Pocketgeist : e-mail + code, se déconnecter, retirer un appareil
+            r = {"/api/compte/code": lambda: COMPTE.code(d.get("email", ""), d.get("langue", "")),
+                 "/api/compte/connexion": lambda: COMPTE.connexion(d.get("email", ""), d.get("code", "")),
+                 "/api/compte/retirer": lambda: COMPTE.retirer(str(d.get("appareil") or "") or None)}.get(chemin)
+            return self.repondre(200, r()) if r else self.repondre(404, {"erreur": "introuvable"})
         qui = L.nom_valide(d.get("qui")) or "?"
         page = d.get("page") is True
         tache = str(d.get("tache") or "")[:200]
