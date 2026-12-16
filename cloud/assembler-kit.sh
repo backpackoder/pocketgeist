@@ -11,4 +11,4 @@ cp "$ICI/docker-compose.yaml" "$ICI/installer.sh" "$ICI/detecter-telephone.sh" "
 cp "$ICI/ecran-telephone/Dockerfile" "$ICI/ecran-telephone/adapter.sh" "$ICI/ecran-telephone/apres.sh" \
    "$ICI/ecran-telephone/demarrer.sh" "$1/ecran-telephone/"
 cp "$ICI/distant/Dockerfile" "$RACINE/distant/serveur.py" "$1/distant/"
-cp "$RACINE/moncloud/Dockerfile" "$RACINE/moncloud/serveur.py" "$RACINE/moncloud/logique.py" "$RACINE/moncloud/compte.py" "$RACINE/moncloud/tunnel.py" "$RACINE/moncloud/page.html" "$1/moncloud/"
+cp "$RACINE/moncloud/Dockerfile" "$RACINE/moncloud/serveur.py" "$RACINE/moncloud/logique.py" "$RACINE/moncloud/compte.py" "$RACINE/moncloud/tunnel.py" "$RACINE/moncloud/copies.py" "$RACINE/moncloud/page.html" "$1/moncloud/"

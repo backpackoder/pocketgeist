@@ -29,8 +29,11 @@ REGLAGES_MARCHE = {"navigateur": ("toujours", "delai_min"), "telephone": ("tel_t
 
 def marche_reglages(reglages, appareil):
     """(toujours allumé, délai en minutes) de cet appareil."""
-    t, d = REGLAGES_MARCHE.get(appareil, REGLAGES_MARCHE["navigateur"])
-    return bool(reglages.get(t, REGLAGES_DEFAUT[t])), int(reglages.get(d, REGLAGES_DEFAUT[d]))
+    genre = "telephone" if str(appareil).startswith("telephone") else "navigateur"
+    t, d = REGLAGES_MARCHE[genre]
+    # un appareil en plus (navigateur-2, telephone-2…) n'est jamais « toujours allumé » : il s'éteint après le délai de son genre
+    toujours = bool(reglages.get(t, REGLAGES_DEFAUT[t])) and "-" not in str(appareil)
+    return toujours, int(reglages.get(d, REGLAGES_DEFAUT[d]))
 PAGE_SILENCE = 120          # main prise depuis la page : libérée après 2 min sans signe de vie (appli tuée sans prévenir)
 ABSENT_DEMANDE_PAGE = 60    # une demande est accordée d'office si celui qui a la main ne donne plus signe de vie
 ABSENT_DEMANDE_IA = 3 * 60
@@ -351,6 +354,12 @@ ETIQUETTE_SERVICE = "com.docker.compose.service"
 SERVICES = {"navigateur", "distant", "telephone", "ecran-telephone"}
 
 
+def service_connu(s):
+    """Un service du kit, ou un appareil en plus créé par Mon cloud (navigateur-2, son distant-navigateur-2, telephone-2…)."""
+    import re
+    return s in SERVICES or bool(re.fullmatch(r"(distant-)?navigateur-([2-9]|[1-9][0-9])|telephone-([2-9]|[1-9][0-9])", s or ""))
+
+
 def etiquettes(c):
     """Les étiquettes d'un conteneur, qu'il vienne de la liste (Labels) ou de l'inspection (Config.Labels)."""
     return (c.get("Labels") if "Labels" in c else (c.get("Config") or {}).get("Labels")) or {}
@@ -361,7 +370,7 @@ def autorise(c, projet):
     que lui, et un des services connus. Tout autre conteneur de la machine est laissé tel quel."""
     e = etiquettes(c)
     return (bool(projet) and e.get(ETIQUETTE) == "1" and e.get(ETIQUETTE_PROJET) == projet
-            and e.get(ETIQUETTE_SERVICE) in SERVICES)
+            and service_connu(e.get(ETIQUETTE_SERVICE)))
 
 
 # ---------- le téléphone virtuel ----------

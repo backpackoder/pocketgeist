@@ -177,6 +177,10 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   .histo .ev .t { flex:1; min-width:0; }
   .histo .ev .t small { display:block; color:var(--doux); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .vide { color:var(--doux); text-align:center; padding:20px; }
+  .aide-ajout { display:block; color:var(--doux); font-size:13px; margin:4px 4px 2px; }
+  #f-appareils .ligne-reglage { margin-top:10px; justify-content:flex-start; }
+  #cartes-plus:empty { display:none; }
+  nav.appareils .plus { flex:0 0 auto; width:48px; }
   .compte-texte { color:var(--doux); margin:0 0 12px; line-height:1.45; }
   .compte-err { color:var(--erreur); min-height:1.2em; margin:6px 0; font-size:14px; }
   .compte-co { display:flex; align-items:center; gap:8px; margin:0 0 10px; }
@@ -342,6 +346,8 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
       <span class="infos"><b data-t="telephone"></b><span class="l-etat"><i></i><span></span></span><span class="l-main"></span></span>
     </button>
   </div>
+  <div class="cartes" id="cartes-plus"></div>
+  <button class="ligne-reglage" id="p-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg><span class="l-plus"></span></button>
   <div class="actions" id="p-actions">
     <button class="ligne-reglage" id="p-main"></button>
     <button class="ligne-reglage" id="p-marche"></button>
@@ -367,6 +373,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
 <nav class="appareils" id="appareils">
   <button id="vue-navigateur" data-vue="navigateur" class="choisi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></svg><span data-t="navigateur"></span></button>
   <button id="vue-telephone" data-vue="telephone" class="indispo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg><span data-t="telephone"></span></button>
+  <button id="vue-plus" class="plus" aria-label="Appareils"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg></button>
 </nav>
 
 <div class="bandeau" id="bandeau">
@@ -449,6 +456,14 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
       <div class="choix" id="choix-langue"></div>
     </div>
     <button class="ligne-reglage danger" id="r-deconnexion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg><span data-t="deconnexion"></span></button>
+  </div>
+</div>
+
+<div class="feuille-boite" id="f-appareils">
+  <div class="voile"></div>
+  <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg><span id="appareils-titre"></span></h2>
+    <div id="appareils-corps"></div>
   </div>
 </div>
 
@@ -701,7 +716,7 @@ let langue = localStorage.getItem('langue') || (navigator.language || 'en').slic
 if (!T[langue]) langue = 'en';
 const t = (cle, ...a) => { const v = T[langue][cle] ?? T.en[cle] ?? cle; return typeof v === 'function' ? v(...a) : v; };
 // le texte de l'appareil regardé : celui du téléphone (clé_tel) quand il existe, sinon celui du navigateur
-const td = (cle, ...a) => vue === 'telephone' && (T[langue][cle + '_tel'] ?? T.en[cle + '_tel']) !== undefined ? t(cle + '_tel', ...a) : t(cle, ...a);
+const td = (cle, ...a) => estTel(vue) && (T[langue][cle + '_tel'] ?? T.en[cle + '_tel']) !== undefined ? t(cle + '_tel', ...a) : t(cle, ...a);
 function traduire() {
   document.documentElement.lang = langue;
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
@@ -726,7 +741,8 @@ let etat = null, occupe = null, vueChargee = null;   // vueChargee : l'appareil 
 const OPTIONS = new URLSearchParams(location.search);
 // l'appareil regardé : Navigateur ou Téléphone (gardé sur cet appareil ; ?vue=telephone l'impose)
 let vue = OPTIONS.get('vue') || localStorage.getItem('vue') || 'navigateur';
-if (vue !== 'telephone') vue = 'navigateur';
+if (!/^(navigateur|telephone)(-[0-9]{1,2})?$/.test(vue)) vue = 'navigateur';
+const estTel = id => String(id).startsWith('telephone');   // un téléphone (le principal ou un en plus)
 const SUITE = new URLSearchParams(location.search).get('suite');   // revenir à l'écran ouvert directement (appli) après la connexion
 const duree = m => m < 60 ? m + ' min' : m < 1440 ? (Math.round(m / 6) / 10) + ' h' : (Math.round(m / 144) / 10) + ' ' + (m < 2880 ? t('jour') : t('jours'));
 const ICONES = {
@@ -773,7 +789,7 @@ let RAPPORT = 1280 / 800;
 // ordinateur : au moins 900 px de large et une souris (la même condition que le @media du style)
 const PC = matchMedia('(min-width: 900px) and (hover: hover)');
 function taille() {
-  RAPPORT = vue === 'telephone' ? 1080 / 2400 : 1280 / 800;
+  RAPPORT = estTel(vue) ? 1080 / 2400 : 1280 / 800;
   const z = $('zone'), plein = document.body.classList.contains('plein');
   const h = $('piste').clientHeight - (plein || PC.matches ? 0 : 10);
   const l = Math.floor(Math.min(h * RAPPORT, z.clientWidth - (plein ? 0 : PC.matches ? 56 : 28)));
@@ -795,13 +811,15 @@ PC.addEventListener('change', () => { tailleActuelle = 0; taille(); });
 // spectateur : un toucher sur l'écran explique pourquoi rien ne se passe
 $('vitre').onclick = () => { const a = dev(); toast(a && a.main ? t('vitre_autre', a.main.qui) : td('vitre_libre')); };
 
-const dev = () => etat && etat[vue];                    // l'appareil regardé
+// un appareil par son identifiant : le navigateur, le téléphone, ou un en plus (navigateur-2, telephone-2…)
+const ap = id => etat && (etat[id] && etat[id].etat !== undefined ? etat[id] : (etat.extras || []).find(x => x.id === id));
+const dev = () => ap(vue);                    // l'appareil regardé
 const telOk = () => !!(etat && etat.telephone && etat.telephone.disponible);
 
 // l'adresse de l'écran dans le cadre : celui du navigateur (Selkies), ou celui du téléphone (ws-scrcpy, même origine)
 function adresseEcran() {
-  if (vue !== 'telephone') return 'ecran/';
-  const base = new URL('ecran-telephone', location.href).href, udid = etat.telephone.udid;
+  if (!estTel(vue)) return vue === 'navigateur' ? 'ecran/' : 'ecran-' + vue + '/';
+  const base = new URL('ecran-telephone', location.href).href, udid = (ap(vue) || etat.telephone).udid;
   const ws = base.replace(/^http/, 'ws') + '/?action=proxy-adb&remote=' + encodeURIComponent('tcp:8886') + '&udid=' + encodeURIComponent(udid);
   const lecteur = OPTIONS.get('lecteur') || (window.VideoDecoder ? 'webcodecs' : 'mse');
   return base + '/#!action=stream&udid=' + encodeURIComponent(udid) + '&player=' + lecteur + '&ws=' + encodeURIComponent(ws);
@@ -809,16 +827,16 @@ function adresseEcran() {
 
 // l'état d'un appareil en une ligne : « Allumé · toujours allumé », « Éteint », « Démarrage… »
 function texteEtat(id) {
-  const a = etat[id], ici = id === vue;
+  const a = ap(id), ici = id === vue;
   const vu = ici && occupe === 'allumer' ? 'demarrage' : a.etat;
-  const toujours = id === 'telephone' ? etat.reglages.tel_toujours : etat.reglages.toujours;
+  const toujours = id === 'telephone' ? etat.reglages.tel_toujours : id === 'navigateur' ? etat.reglages.toujours : false;
   let st = (ici && occupe === 'eteindre') || a.occupe === 'eteindre' ? t('arret') : t(vu);
   if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
   return st.replace(/ · $/, '');
 }
 // qui a la main sur un appareil, vu de cette page
 function texteMain(id) {
-  const a = etat[id];
+  const a = ap(id);
   if (a.main && a.main.qui === qui) return a.demande ? t('demande_la', a.demande.qui) : t('tu_as');
   if (a.main) return a.demande && a.demande.qui === qui ? t('envoyee', a.main.qui) : t('a_la_main', a.main.qui);
   return t('libre');
@@ -842,9 +860,10 @@ function afficher(e) {
   versionPage = versionPage || e.version;
   etat = e;
   document.body.classList.remove('deconnecte');
-  if (vue === 'telephone' && !telOk()) { choisirVue('navigateur'); return; }   // plus possible ici : retour au navigateur
-  document.body.classList.toggle('vue-telephone', vue === 'telephone');
+  if ((estTel(vue) && !telOk()) || !ap(vue)) { choisirVue('navigateur'); return; }   // plus possible (ou supprimé) : retour au navigateur
+  document.body.classList.toggle('vue-telephone', estTel(vue));
   for (const b of document.querySelectorAll('#appareils button')) b.classList.toggle('choisi', b.dataset.vue === vue);
+  $('vue-plus').classList.toggle('choisi', vue.includes('-'));   // un appareil en plus : l'onglet « Appareils »
   $('vue-telephone').classList.toggle('indispo', !telOk());
   const a = dev(), r = e.reglages;
   const vu = occupe === 'allumer' ? 'demarrage' : a.etat;
@@ -853,7 +872,7 @@ function afficher(e) {
   document.body.classList.toggle('spectateur', !moi);
   $('etat').textContent = texteEtat(vue);
   // bandeau : qui a la main
-  const nom = t(vue) + (e.nom ? ' · ' + e.nom : '');
+  const nom = nomAppareil(vue) + (e.nom ? ' · ' + e.nom : '');
   const band = $('bandeau'), act = $('bandeau-action'), am = actionMain(a);
   band.className = 'bandeau' + (moi ? ' moi' : (a.main ? ' autre' : ''));
   $('bandeau-titre').textContent = nom;
@@ -862,8 +881,11 @@ function afficher(e) {
   boutonAvec(act, am.icone, am.court); act.className = 'petit' + (am.fort ? '' : ' clair'); act.onclick = am.fn;
   // ordinateur : le panneau de gauche (les deux appareils en cartes, les actions de celui qu'on regarde)
   $('p-nom').textContent = e.nom || '';
-  for (const id of ['navigateur', 'telephone']) {
-    const c = $('carte-' + id), x = e[id], possible = id === 'navigateur' || telOk();
+  dessinerCartesPlus(e);
+  if (((e.copies || {}).creation || {}).en_cours || $('f-appareils').classList.contains('ouverte')) { if (!$('appareils-corps').querySelector('input')) dessinerAppareils(); }
+  for (const id of ['navigateur', 'telephone'].concat((e.extras || []).map(x => x.id))) {
+    const c = $('carte-' + id), x = ap(id) || e[id], possible = !estTel(id) || telOk();
+    if (!c || !x) continue;
     c.classList.toggle('choisi', id === vue);
     c.classList.toggle('indispo', !possible);
     c.dataset.etat = possible ? (id === vue && occupe === 'allumer' ? 'demarrage' : x.etat) : 'absent';
@@ -965,7 +987,7 @@ function remplirChoix(boite, valeurs, actuel, texte, corps, action) {
 }
 
 // ----- feuilles du bas -----
-const FEUILLES = ['f-question', 'f-info', 'f-historique', 'f-reglages', 'f-compte'];
+const FEUILLES = ['f-question', 'f-info', 'f-historique', 'f-reglages', 'f-compte', 'f-appareils'];
 function ouvrir(id) { $(id).classList.add('ouverte'); history.pushState({ feuille: id }, ''); }
 function fermer(id) { $(id).classList.remove('ouverte'); }
 function fermerFeuille() {   // ferme la feuille du dessus, avec le bouton retour d'Android si elle y est
@@ -1040,12 +1062,12 @@ function confirmerRedemarrer() {
 
 // ----- Navigateur ou Téléphone -----
 function choisirVue(v) {
-  if (v !== 'telephone') v = 'navigateur';
+  if (!/^(navigateur|telephone)(-[0-9]{1,2})?$/.test(v)) v = 'navigateur';
   if (v === vue) return;
   if (etat) partir();   // on ne regarde plus cet appareil (il pourra s'éteindre, la main se lâchera)
   vue = v; localStorage.setItem('vue', v);
   changerVue('about:blank'); vueChargee = null; tailleActuelle = 0; zoom = 1;
-  document.body.classList.toggle('vue-telephone', v === 'telephone');
+  document.body.classList.toggle('vue-telephone', estTel(v));
   traduire();
   if (etat) { afficher(etat); envoyerVivant(); }
   setTimeout(taille, 50);
@@ -1074,6 +1096,120 @@ $('bouton-tel-toujours').onclick = async () => { if (etat) afficher(await api('r
 $('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { partir(); qui = v; localStorage.setItem('qui', qui); toast(t('vu_comme', qui)); envoyerVivant(); } };
 $('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexion', { method: 'POST', credentials: 'same-origin' }); fermerFeuille(); deconnecte(); };
 $('r-historique').onclick = () => apres(ouvrirHistorique);
+// ----- plusieurs navigateurs et téléphones (16/12/2026) : chacun avec ses connexions, ou une copie du principal -----
+const TA = {
+  fr: { titre: 'Appareils de ce cloud', plus: 'Appareils', ajouter: 'Ajouter', nav_vierge: 'Navigateur vierge', nav_copie: 'Copie du navigateur',
+    tel_vierge: 'Téléphone vierge', tel_copie: 'Copie du téléphone', voir: 'Voir', renommer: 'Renommer', supprimer: 'Supprimer',
+    nav_n: n => 'Navigateur ' + n, tel_n: n => 'Téléphone ' + n, creation: 'Création en cours… (une copie prend quelques minutes)',
+    d_vierge: 'Aucune connexion aux sites : pour un autre compte.', d_copie: 'Les mêmes connexions que le principal (il doit être éteint).',
+    d_tel_vierge: 'Un Android neuf.', d_tel_copie: 'Les mêmes applis et comptes que le principal (il doit être éteint).',
+    tel_unique: 'Un seul téléphone sur ce serveur : son noyau n\'a qu\'un jeu binder pour Android. Avec binderfs (noyau Linux récent), chaque téléphone a le sien.',
+    q_supprimer: n => 'Supprimer « ' + n + ' » ? Ses données (connexions aux sites, ou applis et comptes) sont effacées ; les téléchargements partagés restent.',
+    nom: 'Nom', enregistrer: 'Enregistrer', oui: 'Supprimer', non: 'Annuler',
+    e: { base_allumee: 'Éteins d\'abord l\'appareil principal : il ne se recopie pas pendant qu\'il tourne.', trop: 'Huit au plus par genre.',
+         telephone_unique: 'Un seul téléphone sur ce serveur.', creation_en_cours: 'Une création est déjà en cours.' } },
+  en: { titre: 'Devices of this cloud', plus: 'Devices', ajouter: 'Add', nav_vierge: 'Blank browser', nav_copie: 'Copy of the browser',
+    tel_vierge: 'Blank phone', tel_copie: 'Copy of the phone', voir: 'View', renommer: 'Rename', supprimer: 'Delete',
+    nav_n: n => 'Browser ' + n, tel_n: n => 'Phone ' + n, creation: 'Creating… (a copy takes a few minutes)',
+    d_vierge: 'No sign-in to websites: for another account.', d_copie: 'The same sign-ins as the main one (it must be off).',
+    d_tel_vierge: 'A brand-new Android.', d_tel_copie: 'The same apps and accounts as the main one (it must be off).',
+    tel_unique: 'Only one phone on this server: its kernel has a single binder set for Android. With binderfs (recent Linux kernel), each phone gets its own.',
+    q_supprimer: n => 'Delete “' + n + '”? Its data (sign-ins to websites, or apps and accounts) is erased; shared downloads stay.',
+    nom: 'Name', enregistrer: 'Save', oui: 'Delete', non: 'Cancel',
+    e: { base_allumee: 'Turn off the main device first: it cannot be copied while it runs.', trop: 'Eight at most of each kind.',
+         telephone_unique: 'Only one phone on this server.', creation_en_cours: 'A creation is already in progress.' } },
+  es: { titre: 'Dispositivos de esta nube', plus: 'Dispositivos', ajouter: 'Añadir', nav_vierge: 'Navegador en blanco', nav_copie: 'Copia del navegador',
+    tel_vierge: 'Teléfono en blanco', tel_copie: 'Copia del teléfono', voir: 'Ver', renommer: 'Renombrar', supprimer: 'Eliminar',
+    nav_n: n => 'Navegador ' + n, tel_n: n => 'Teléfono ' + n, creation: 'Creando… (una copia tarda unos minutos)',
+    d_vierge: 'Sin sesiones iniciadas: para otra cuenta.', d_copie: 'Las mismas sesiones que el principal (debe estar apagado).',
+    d_tel_vierge: 'Un Android nuevo.', d_tel_copie: 'Las mismas apps y cuentas que el principal (debe estar apagado).',
+    tel_unique: 'Un solo teléfono en este servidor: su núcleo solo tiene un juego binder para Android. Con binderfs (núcleo Linux reciente), cada teléfono tiene el suyo.',
+    q_supprimer: n => '¿Eliminar «' + n + '»? Se borran sus datos (sesiones, o apps y cuentas); las descargas compartidas se quedan.',
+    nom: 'Nombre', enregistrer: 'Guardar', oui: 'Eliminar', non: 'Cancelar',
+    e: { base_allumee: 'Apaga primero el dispositivo principal: no se copia mientras funciona.', trop: 'Ocho como máximo de cada tipo.',
+         telephone_unique: 'Un solo teléfono en este servidor.', creation_en_cours: 'Ya hay una creación en curso.' } },
+};
+const ta = (k, ...a) => { const x = (TA[langue] || TA.en)[k]; return typeof x === 'function' ? x(...a) : x; };
+function nomAppareil(id) {
+  if (id === 'navigateur' || id === 'telephone') return t(id);
+  const x = ap(id), n = id.split('-')[1];
+  return (x && x.nom) || ta(estTel(id) ? 'tel_n' : 'nav_n', n);
+}
+const SVG_NAV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M2 9h20M6 6.5h.01M9 6.5h.01"/></svg>';
+const SVG_TEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>';
+// les cartes des appareils en plus, dans le panneau de l'ordinateur (même forme que celles du navigateur et du téléphone)
+function dessinerCartesPlus(e) {
+  const boite = $('cartes-plus'), ids = (e.extras || []).map(x => x.id);
+  [...boite.children].forEach(c => { if (!ids.includes(c.dataset.vue)) c.remove(); });
+  for (const id of ids) {
+    let c = $('carte-' + id);
+    if (!c) {
+      c = el('button', 'carte-app'); c.id = 'carte-' + id; c.dataset.vue = id;
+      c.innerHTML = '<span class="ic">' + (estTel(id) ? SVG_TEL : SVG_NAV) + '</span><span class="infos"><b></b><span class="l-etat"><i></i><span></span></span><span class="l-main"></span></span>';
+      c.onclick = () => choisirVue(id);
+      boite.appendChild(c);
+    }
+    c.querySelector('b').textContent = nomAppareil(id);
+  }
+  document.querySelectorAll('.l-plus').forEach(x => x.textContent = ta('plus'));
+}
+function ouvrirAppareils() { $('appareils-titre').textContent = ta('titre'); ouvrir('f-appareils'); dessinerAppareils(); }
+function dessinerAppareils(err) {
+  if (!etat || !$('f-appareils').classList.contains('ouverte')) return;
+  const c = $('appareils-corps'); c.innerHTML = '';
+  const ids = ['navigateur'].concat(telOk() ? ['telephone'] : []).concat((etat.extras || []).map(x => x.id));
+  for (const id of ids) {
+    const l = el('div', 'appareil-l'), x = ap(id);
+    l.append(el('span', 'ic-e', estTel(id) ? '📱' : '🌐'));
+    const tt = el('div', 't'); tt.append(el('b', null, nomAppareil(id)), el('small', x && x.etat === 'allume' ? 'en-ligne' : '', x ? texteEtat(id) : '')); l.append(tt);
+    const v = el('button', null, '👁 ' + ta('voir')); v.onclick = () => { fermerFeuille(); choisirVue(id); }; l.append(v);
+    if (id.includes('-')) {
+      const r = el('button', null, '✏️'); r.title = ta('renommer'); r.onclick = () => renommerAppareil(id); l.append(r);
+      const s = el('button', null, '🗑'); s.title = ta('supprimer'); s.onclick = () => supprimerAppareil(id); l.append(s);
+    }
+    c.appendChild(l);
+  }
+  const cr = (etat.copies || {}).creation || {};
+  if (cr.en_cours) c.appendChild(el('p', 'compte-texte', ta('creation')));
+  const e2 = err || (cr.erreur ? ((TA[langue] || TA.en).e[cr.erreur] || cr.erreur) : '');
+  c.appendChild(el('div', 'compte-err', e2));
+  const ajout = (genre, mode, texte, detail) => { const b = boutonC('＋  ' + texte, () => ajouterAppareil(genre, mode)); b.title = detail;
+    b.disabled = !!cr.en_cours; const d = el('small', 'aide-ajout', detail); c.append(b, d); };
+  ajout('navigateur', 'vierge', ta('nav_vierge'), ta('d_vierge'));
+  ajout('navigateur', 'copie', ta('nav_copie'), ta('d_copie'));
+  if (telOk()) {
+    if ((etat.copies || {}).telephone_multiple) { ajout('telephone', 'vierge', ta('tel_vierge'), ta('d_tel_vierge')); ajout('telephone', 'copie', ta('tel_copie'), ta('d_tel_copie')); }
+    else c.appendChild(el('p', 'compte-texte', ta('tel_unique')));
+  }
+}
+async function apiCopies(chemin, corps) {
+  try {
+    const r = await fetch('api/copies/' + chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qui, ...corps }) });
+    if (r.status === 401) { deconnecte(); return {}; }
+    return await r.json();
+  } catch (x) { return { erreur: 'reseau' }; }
+}
+async function ajouterAppareil(genre, mode) {
+  const r = await apiCopies('ajouter', { genre, mode });
+  if (r.navigateur) afficher(r);
+  dessinerAppareils(r.erreur ? ((TA[langue] || TA.en).e[r.erreur] || r.erreur) : '');
+}
+function renommerAppareil(id) {
+  const c = $('appareils-corps'); c.innerHTML = '';
+  const champ = el('input', 'champ'); champ.value = nomAppareil(id); champ.maxLength = 40; champ.placeholder = ta('nom');
+  const ok = boutonC('💾  ' + ta('enregistrer'), async () => { const r = await apiCopies('renommer', { id, nom: champ.value.trim() }); if (r.navigateur) afficher(r); dessinerAppareils(); }, 'vert');
+  champ.onkeydown = ev => { if (ev.key === 'Enter') ok.click(); };
+  c.append(champ, ok, boutonC(ta('non'), () => dessinerAppareils()));
+  setTimeout(() => champ.focus(), 200);
+}
+function supprimerAppareil(id) {
+  const c = $('appareils-corps'); c.innerHTML = '';
+  c.appendChild(el('p', 'compte-texte', ta('q_supprimer', nomAppareil(id))));
+  c.append(boutonC('🗑  ' + ta('oui'), async () => { if (vue === id) choisirVue('navigateur'); const r = await apiCopies('supprimer', { id }); if (r.navigateur) afficher(r); dessinerAppareils(); }, 'danger'),
+           boutonC(ta('non'), () => dessinerAppareils()));
+}
+$('vue-plus').onclick = ouvrirAppareils;
+$('p-plus').onclick = ouvrirAppareils;
 // ----- compte Pocketgeist (16/12/2026) : ce cloud rejoint le compte de la personne (e-mail + code) -----
 const TC = {
   fr: { titre: 'Compte Pocketgeist', sans: 'Se connecter au compte', avec: m => 'Compte : ' + m,
@@ -1276,7 +1412,7 @@ async function marcheArret() {
     } catch (_) {} finally { occupe = null; rafraichir(); }
   };
   if (allumer) return go();
-  question(td('q_eteindre'), td('t_eteindre') + ((vue === 'telephone' ? etat.reglages.tel_toujours : etat.reglages.toujours) ? t('t_eteindre_toujours') : ''), [['marche', t('eteindre'), 'fort', go], ['non', t('annuler')]]);
+  question(td('q_eteindre'), td('t_eteindre') + ((vue === 'telephone' ? etat.reglages.tel_toujours : vue === 'navigateur' ? etat.reglages.toujours : false) ? t('t_eteindre_toujours') : ''), [['marche', t('eteindre'), 'fort', go], ['non', t('annuler')]]);
 }
 $('grand-allumer').onclick = marcheArret;
 

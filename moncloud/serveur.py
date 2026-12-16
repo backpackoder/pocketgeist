@@ -28,6 +28,7 @@ from urllib.parse import urlparse, parse_qs, quote
 import logique as L
 import compte as C
 import tunnel as TU
+import copies as CP
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 JETON = os.environ.get("JETON", "")
@@ -140,10 +141,11 @@ class Docker:
         self.socket = socket_
         self.projet = None
 
-    def requete(self, methode, chemin, delai=60):
+    def requete(self, methode, chemin, corps=None, delai=60):
         c = ConnexionUnix(self.socket, delai)
         try:
-            c.request(methode, chemin, headers={"Content-Type": "application/json"})
+            c.request(methode, chemin, body=json.dumps(corps).encode() if corps is not None else None,
+                      headers={"Content-Type": "application/json"})
             r = c.getresponse()
             corps = r.read()
             try:
@@ -194,9 +196,34 @@ D = Docker(SOCKET_DOCKER)
 
 # l'écran de chaque appareil (dans le réseau Docker du kit, jamais publié) et le préfixe sous lequel Mon cloud le relaie
 ECRANS = {NAV: ("/ecran", ECRAN_HOTE, ECRAN_PORT), TEL: ("/ecran-telephone", ECRAN_TEL_HOTE, ECRAN_TEL_PORT)}
+DISTANTS = {}   # navigateur en plus → (préfixe, hôte, port) de son Pocketgeist Distant, relayé avec le jeton (16/12/2026)
 MARCHE = {NAV: "eteint", TEL: "eteint"}                  # 'absent' | 'eteint' | 'demarrage' | 'allume'
 OCCUPE = {NAV: None, TEL: None}                          # 'allumer' | 'eteindre' | 'redemarrer' pendant une action
 ACTION = {NAV: threading.Lock(), TEL: threading.Lock()}  # une seule marche / arrêt à la fois, par appareil
+COPIES = None    # copies.Copies : les navigateurs et téléphones en plus
+CREATION = {}    # la création en cours d'un appareil en plus (elle peut durer : recopie d'un volume)
+
+
+def genre(app):
+    return CP.genre_de(app)
+
+
+def connaitre(app):
+    """Un appareil (de base ou en plus) a son état, son verrou, et, pour un navigateur en plus, son écran et son Distant."""
+    MARCHE.setdefault(app, "eteint"); OCCUPE.setdefault(app, None); ACTION.setdefault(app, threading.Lock())
+    if genre(app) == "navigateur" and app != NAV:
+        ECRANS[app] = ("/ecran-" + app, app, ECRAN_PORT)
+        DISTANTS[app] = ("/distant-" + app, app, 8043)
+
+
+def oublier(app):
+    for d in (MARCHE, OCCUPE, ACTION, ECRANS, DISTANTS):
+        d.pop(app, None)
+
+
+def telephone_multiple():
+    """Plusieurs téléphones à la fois : seulement si le noyau donne un binder à chaque Android (binderfs), sans jeu fixe."""
+    return TEL_POSSIBLE and TEL_RAISON == "binderfs" and not TEL_BINDER
 BINDER = {"present": None}                               # binder vu dans le noyau à la dernière lecture
 
 
@@ -212,11 +239,14 @@ def une_a_la_fois(f):
 
 
 def appareils_geres():
-    return [NAV, TEL] if TEL_POSSIBLE else [NAV]
+    extras = COPIES.ids() if COPIES else []
+    navs = [NAV] + [a for a in extras if genre(a) == "navigateur"]
+    tels = ([TEL] + [a for a in extras if genre(a) == "telephone"]) if TEL_POSSIBLE else []
+    return navs + tels
 
 
 def ecran_repond(appareil):
-    _, hote, port = ECRANS[appareil]
+    _, hote, port = ECRANS[appareil if genre(appareil) == "navigateur" else TEL]   # l'écran des téléphones est partagé
     try:
         c = http.client.HTTPConnection(hote, port, timeout=3)
         c.request("HEAD", "/")
@@ -246,12 +276,14 @@ def relire_marche():
     except Exception as ex:
         journal("Docker :", repr(ex))
         return dict(MARCHE)
-    c = cs.get("navigateur")
-    MARCHE[NAV] = "absent" if not c else "eteint" if c.get("State") != "running" else "allume" if ecran_repond(NAV) else "demarrage"
+    for app in appareils_geres():
+        c = cs.get(app)
+        if genre(app) == "navigateur":
+            MARCHE[app] = "absent" if not c else "eteint" if c.get("State") != "running" else "allume" if ecran_repond(app) else "demarrage"
+        else:
+            pret = bool(c) and c.get("State") == "running" and "(healthy)" in str(c.get("Status", ""))
+            MARCHE[app] = L.marche_telephone(c, pret and ecran_repond(app))   # l'écran n'est interrogé qu'Android prêt
     if TEL_POSSIBLE:
-        c = cs.get("telephone")
-        pret = bool(c) and c.get("State") == "running" and "(healthy)" in str(c.get("Status", ""))
-        MARCHE[TEL] = L.marche_telephone(c, pret and ecran_repond(TEL))   # l'écran n'est interrogé qu'Android prêt
         binder_ici()
     return dict(MARCHE)
 
@@ -272,18 +304,21 @@ def _demarrer_ou_redemarrer(service, t=5):
 def allumer(appareil, qui):
     OCCUPE[appareil] = "allumer"
     try:
-        if appareil == NAV:
-            D.agir("navigateur", "start")
+        if genre(appareil) == "navigateur":
+            D.agir(appareil, "start")
             # Pocketgeist Distant partage le réseau du navigateur : il doit repartir après lui (sinon son réseau est mort)
-            _attendre_en_marche("navigateur")
-            D.agir("distant", "restart", 5)
+            _attendre_en_marche(appareil)
+            D.agir(CP.compagnon(appareil), "restart", 5)   # « restart » démarre aussi un Distant arrêté ou jamais lancé
         else:
             if not binder_ici():
                 return False, "binder_disparu"
-            D.agir("telephone", "start")
-            _attendre_en_marche("telephone")
-            # l'écran repart avec le téléphone : sa liaison adb et son serveur vidéo dans Android sont neufs
-            _demarrer_ou_redemarrer("ecran-telephone")
+            D.agir(appareil, "start")
+            _attendre_en_marche(appareil)
+            if appareil == TEL:
+                # l'écran repart avec le téléphone : sa liaison adb et son serveur vidéo dans Android sont neufs
+                _demarrer_ou_redemarrer("ecran-telephone")
+            else:
+                relier_ecran(appareil)
         with VERROU:
             A.activite(appareil)
             noter(appareil, qui, "allume")
@@ -302,11 +337,16 @@ def allumer(appareil, qui):
 def eteindre(appareil, qui, raison="eteint"):
     OCCUPE[appareil] = "eteindre"
     try:
-        compagnon, principal, t = ("distant", "navigateur", 15) if appareil == NAV else ("ecran-telephone", "telephone", 10)
-        try:
-            D.agir(compagnon, "stop", 10 if appareil == NAV else 5)
-        except RuntimeError as ex:   # Distant (ou l'écran) déjà arrêté ou absent : l'appareil s'arrête quand même
-            journal("éteindre", compagnon, ":", ex)
+        nav = genre(appareil) == "navigateur"
+        compagnon, principal, t = CP.compagnon(appareil), appareil, (15 if nav else 10)
+        # l'écran des téléphones est partagé : il ne s'arrête qu'avec le dernier téléphone allumé
+        if not nav and any(MARCHE.get(a) in ("allume", "demarrage") for a in appareils_geres() if genre(a) == "telephone" and a != appareil):
+            compagnon = None
+        if compagnon:
+            try:
+                D.agir(compagnon, "stop", 10 if nav else 5)
+            except RuntimeError as ex:   # Distant (ou l'écran) déjà arrêté ou absent : l'appareil s'arrête quand même
+                journal("éteindre", compagnon, ":", ex)
         D.agir(principal, "stop", t)   # arrêt propre (sinon Brave dit ensuite « a cessé de fonctionner »)
         with VERROU:
             A.eteint(appareil)
@@ -326,12 +366,15 @@ def eteindre(appareil, qui, raison="eteint"):
 def redemarrer(appareil, qui):
     OCCUPE[appareil] = "redemarrer"
     try:
-        if appareil == NAV:
-            D.agir("navigateur", "restart", 15)
-            D.agir("distant", "restart", 5)
+        if genre(appareil) == "navigateur":
+            D.agir(appareil, "restart", 15)
+            D.agir(CP.compagnon(appareil), "restart", 5)
         else:
-            D.agir("telephone", "restart", 10)
-            _demarrer_ou_redemarrer("ecran-telephone")
+            D.agir(appareil, "restart", 10)
+            if appareil == TEL:
+                _demarrer_ou_redemarrer("ecran-telephone")
+            else:
+                relier_ecran(appareil)
         with VERROU:
             noter(appareil, qui, "redemarre")
             sauver()
@@ -345,6 +388,37 @@ def redemarrer(appareil, qui):
         relire_marche()
 
 
+def relier_ecran(appareil):
+    """L'écran des téléphones (ws-scrcpy) est partagé : un téléphone en plus y est relié par adb, écran allumé s'il le faut."""
+    if (D.conteneurs().get("ecran-telephone") or {}).get("State") != "running":
+        D.agir("ecran-telephone", "start")
+        time.sleep(3)
+    c = D.conteneurs().get("ecran-telephone")
+    if not c:
+        return
+    for _ in range(24):   # Android met un moment à ouvrir adb : on retente 2 minutes
+        code, d = D.requete("POST", f"/containers/{c['Id']}/exec", {"Cmd": ["adb", "connect", f"{appareil}:5555"], "AttachStdout": False, "AttachStderr": False})
+        if code == 201:
+            D.requete("POST", f"/exec/{d['Id']}/start", {"Detach": True})
+        time.sleep(5)
+        if MARCHE.get(appareil) == "allume" or (D.conteneurs().get(appareil) or {}).get("State") != "running":
+            return
+        relire_marche()
+
+
+def creer_copie(g, mode, nom, base_allumee):
+    try:
+        app = COPIES.ajouter(g, mode, nom, telephone_multiple(), base_allumee)
+        with VERROU:
+            connaitre(app)
+            sauver()
+        CREATION.clear()
+    except Exception as ex:
+        journal("copies :", repr(ex))
+        CREATION.update({"en_cours": False, "erreur": str(ex)[:120]})
+    relire_marche()
+
+
 def usage_distant():
     """Le dernier usage par l'IA : le journal de Pocketgeist Distant change à chaque action (sans contenu des pages)."""
     try:
@@ -355,7 +429,7 @@ def usage_distant():
 
 def usage_ailleurs(appareil):
     """Un usage vu hors de Mon cloud : pour le navigateur, l'IA par Pocketgeist Distant ; le téléphone n'en a pas encore."""
-    return usage_distant() if appareil == NAV else 0
+    return usage_distant() if appareil == NAV else 0   # les Distant des navigateurs en plus gardent leur journal en mémoire
 
 
 def surveiller():
@@ -373,7 +447,7 @@ def surveiller():
                     ok, msg = allumer(app, "auto")
                     if not ok and msg == "binder_disparu":
                         with VERROU:   # « toujours allumé » ne peut rien sans binder : on ne réessaie pas sans fin
-                            A.e["reglages"][L.REGLAGES_MARCHE[app][0]] = False
+                            A.e["reglages"][L.REGLAGES_MARCHE[genre(app)][0]] = False
                             noter(app, "auto", "binder_disparu")
                             sauver()
                 elif quoi == "eteindre":
@@ -391,7 +465,7 @@ def surveiller():
 def vue_appareil(appareil):
     a = A.info(appareil)
     marche = "demarrage" if OCCUPE[appareil] == "allumer" else MARCHE[appareil]
-    return {"id": appareil, "etat": marche, "occupe": OCCUPE[appareil], "main": a.get("main"), "demande": a.get("demande"),
+    return {"id": appareil, "genre": genre(appareil), "nom": COPIES.nom(appareil) if COPIES else "", "etat": marche, "occupe": OCCUPE[appareil], "main": a.get("main"), "demande": a.get("demande"),
             "spectateurs": sorted(a.get("spectateurs", {})),
             "eteint_dans_min": A.eteint_dans_min(appareil, marche, usage_ailleurs(appareil))}
 
@@ -402,7 +476,15 @@ def resume():
         tel.update(vue_appareil(TEL), udid=UDID_TEL)
         if MARCHE[TEL] == "eteint" and not binder_ici():   # deux petits fichiers du noyau, relus à chaque fois
             tel["raison"] = "binder_disparu"   # le serveur a redémarré sans recharger binder : l'allumer échouera
-    return {"nom": NOM, "occupe": OCCUPE[NAV], "navigateur": vue_appareil(NAV), "telephone": tel,
+    extras = []
+    for app in appareils_geres():
+        if app not in (NAV, TEL):
+            v = vue_appareil(app)
+            if genre(app) == "telephone":
+                v["udid"] = f"{app}:5555"
+            extras.append(v)
+    return {"nom": NOM, "occupe": OCCUPE[NAV], "navigateur": vue_appareil(NAV), "telephone": tel, "extras": extras,
+            "copies": {"telephone_multiple": telephone_multiple(), "creation": dict(CREATION)},
             "reglages": dict(A.e["reglages"]),
             "version": int(os.path.getmtime(os.path.join(ICI, "page.html")))}
 
@@ -553,11 +635,13 @@ class Requete(BaseHTTPRequestHandler):
                  "/api/compte/ouvrir": lambda: COMPTE.ouvrir(d.get("appareil", "")),
                  "/api/compte/retirer": lambda: COMPTE.retirer(str(d.get("appareil") or "") or None)}.get(chemin)
             return self.repondre(200, r()) if r else self.repondre(404, {"erreur": "introuvable"})
+        if chemin.startswith("/api/copies/"):   # navigateurs et téléphones en plus (16/12/2026)
+            return self.copies(chemin, d)
         qui = L.nom_valide(d.get("qui")) or "?"
         page = d.get("page") is True
         tache = str(d.get("tache") or "")[:200]
-        app = d.get("appareil") or NAV   # l'appareil visé : le navigateur (par défaut) ou le téléphone
-        if app not in (NAV, TEL):
+        app = d.get("appareil") or NAV   # l'appareil visé : un navigateur (par défaut le principal) ou un téléphone
+        if app not in appareils_geres() and app != TEL:
             return self.repondre(400, {"erreur": "appareil_inconnu"})
         if app == TEL and not TEL_POSSIBLE and chemin != "/api/reglages":
             with VERROU:
@@ -574,7 +658,7 @@ class Requete(BaseHTTPRequestHandler):
                 m = A.info(app).get("main")
                 if m and m["qui"] != qui:
                     return self.repondre(409, {"erreur": "occupe", "qui": m["qui"], **resume()})
-                cle = L.REGLAGES_MARCHE[app][0]
+                cle = L.REGLAGES_MARCHE[genre(app)][0]
                 if chemin == "/api/eteindre" and A.e["reglages"].get(cle):
                     A.e["reglages"][cle] = False   # éteindre à la main retire « toujours allumé »
             ok, msg = eteindre(app, qui) if chemin == "/api/eteindre" else redemarrer(app, qui)
@@ -619,6 +703,41 @@ class Requete(BaseHTTPRequestHandler):
             rep["erreur"] = msg or "refuse"
         self.repondre(200 if ok else 409, rep)
 
+    def copies(self, chemin, d):
+        """Ajouter (vierge ou copie), renommer ou supprimer un navigateur ou un téléphone en plus."""
+        if chemin == "/api/copies/ajouter":
+            g, mode = str(d.get("genre") or ""), str(d.get("mode") or "vierge")
+            with VERROU:
+                if CREATION.get("en_cours"):
+                    return self.repondre(409, {"erreur": "creation_en_cours", **resume()})
+                if g == "telephone" and not telephone_multiple():
+                    return self.repondre(409, {"erreur": "telephone_unique", **resume()})
+                CREATION.clear(); CREATION.update({"en_cours": True, "genre": g, "mode": mode, "depuis": int(time.time())})
+            base_allumee = MARCHE.get(g) in ("allume", "demarrage")
+            threading.Thread(target=creer_copie, args=(g, mode, d.get("nom", ""), base_allumee), daemon=True).start()
+            with VERROU:
+                return self.repondre(202, resume())
+        app = str(d.get("id") or "")
+        if not CP.id_valide(app) or app not in COPIES.ids():
+            return self.repondre(400, {"erreur": "appareil_inconnu"})
+        if chemin == "/api/copies/renommer":
+            with VERROU:
+                COPIES.renommer(app, L.nom_valide(d.get("nom")) or "")
+                sauver()
+                return self.repondre(200, resume())
+        if chemin == "/api/copies/supprimer":
+            if MARCHE.get(app) in ("allume", "demarrage"):
+                eteindre(app, L.nom_valide(d.get("qui")) or "?")
+            try:
+                COPIES.supprimer(app)
+            except Exception as ex:
+                return self.repondre(500, {"erreur": str(ex)[:200]})
+            with VERROU:
+                oublier(app); A.e["appareils"].pop(app, None)
+                sauver()
+                return self.repondre(200, resume())
+        return self.repondre(404, {"erreur": "introuvable"})
+
     def appairer(self):
         d = self.corps()
         if not L.origine_ok(self.headers.get("Origin"), self.headers.get("Host")):
@@ -640,13 +759,18 @@ class Requete(BaseHTTPRequestHandler):
     # --- l'écran du navigateur (/ecran/) et celui du téléphone (/ecran-telephone/), par ici seulement ---
     @staticmethod
     def appareil_ecran(chemin):
-        for app, (prefixe, _, _) in ECRANS.items():
+        for app, (prefixe, _, _) in list(DISTANTS.items()):
+            if chemin == prefixe or chemin.startswith(prefixe + "/"):
+                return "distant:" + app
+        # le plus long préfixe d'abord (/ecran-navigateur-2 avant /ecran)
+        for app, (prefixe, _, _) in sorted(ECRANS.items(), key=lambda x: -len(x[1][0])):
             if chemin == prefixe or chemin.startswith(prefixe + "/"):
                 return app
         return None
 
     def ecran(self, appareil):
-        prefixe, hote, port = ECRANS[appareil]
+        distant = appareil.startswith("distant:")
+        prefixe, hote, port = DISTANTS[appareil[8:]] if distant else ECRANS[appareil]
         ws = self.headers.get("Upgrade", "").lower() == "websocket"
         if not self.autorise(ws or self.command not in ("GET", "HEAD")):
             # une page ouverte directement (appli, onglet) : la page de connexion, puis retour ici
@@ -659,7 +783,9 @@ class Requete(BaseHTTPRequestHandler):
         if url.path == prefixe:   # les adresses relatives (Selkies, ws-scrcpy) veulent la barre finale
             return self.repondre(301, "", entetes=[("Location", prefixe + "/" + ("?" + url.query if url.query else ""))])
         chemin = self.path[len(prefixe):]
-        entetes = [(k, v) for k, v in self.headers.items() if k.lower() not in SAUT and k.lower() not in ("authorization", "content-length")]
+        # vers un Distant, le jeton passe (c'est le sien, le même que celui du kit) ; vers un écran, jamais
+        retires = ("content-length",) if distant else ("authorization", "content-length")
+        entetes = [(k, v) for k, v in self.headers.items() if k.lower() not in SAUT and k.lower() not in retires]
         entetes = [(k, sans_notre_cookie(v) if k.lower() == "cookie" else v) for k, v in entetes]
         entetes = [(k, v) for k, v in entetes if v]
         if ws:
@@ -784,6 +910,10 @@ def preparer():
     os.makedirs(DOSSIER, exist_ok=True)
     A = L.Appareils(charger(), noter)
     APPAIRAGE = L.Appairage(FICHIER_CODE, JETON)
+    global COPIES
+    COPIES = CP.Copies(D, A.e, journal)   # les navigateurs et téléphones en plus, retenus dans l'état
+    for app in COPIES.ids():
+        connaitre(app)
 
 
 def main():

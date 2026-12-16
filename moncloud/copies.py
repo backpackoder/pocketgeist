@@ -1,0 +1,223 @@
+"""Pocketgeist pour Linux : plusieurs navigateurs et plusieurs téléphones dans le même cloud (16/12/2026).
+
+Le kit installe un navigateur (avec son Pocketgeist Distant, par où l'IA passe) et, si le serveur le permet, un
+téléphone. Chaque appareil en plus est une copie de ces conteneurs, créée ici par l'API de Docker :
+  - « vierge » : un volume neuf (aucune connexion aux sites, Android neuf) ;
+  - « copie » : le volume de l'appareil principal recopié (connexions, applis, comptes) ; l'appareil principal doit
+    être éteint pendant la copie (des fichiers en cours d'écriture ne se recopient pas bien).
+Un navigateur en plus a son propre Pocketgeist Distant (mêmes règles, même jeton), joignable par Mon cloud
+(/distant-<appareil>/…), et son écran (/ecran-<appareil>/…). Un téléphone en plus a besoin d'un noyau qui donne un
+binder à chaque Android (binderfs) : avec un jeu binder fixe (un seul Android à la fois), Mon cloud le dit et refuse.
+Tout ce qui est créé porte les étiquettes du kit (pocketgeist.cloud=1, même projet) : Mon cloud ne touche qu'à ça.
+Rien n'est publié sur la machine (aucun port) : tout passe par Mon cloud, avec le jeton.
+"""
+import json
+import re
+import time
+
+import logique as L
+
+GENRES = ("navigateur", "telephone")
+DONNEES = {"navigateur": "/config", "telephone": "/data"}   # où chaque appareil garde ses données
+MAX_PAR_GENRE = 8
+
+
+def nouvel_id(genre, existants):
+    """navigateur-2, navigateur-3… : le premier numéro libre."""
+    n = 2
+    while f"{genre}-{n}" in existants:
+        n += 1
+    return f"{genre}-{n}"
+
+
+def id_valide(app):
+    return bool(re.fullmatch(r"(navigateur|telephone)-[2-9]|(navigateur|telephone)-[1-9][0-9]", app or ""))
+
+
+def genre_de(app):
+    return "telephone" if app == "telephone" or str(app).startswith("telephone-") else "navigateur"
+
+
+def compagnon(app):
+    """Le conteneur qui va avec l'appareil : Distant pour un navigateur ; l'écran (partagé) pour un téléphone."""
+    if app == "navigateur":
+        return "distant"
+    if app == "telephone":
+        return "ecran-telephone"
+    return "distant-" + app if genre_de(app) == "navigateur" else None
+
+
+def _volume_donnees(inspect, cible):
+    """Le volume Docker monté sur `cible` dans le conteneur inspecté (nom), ou None."""
+    for m in inspect.get("Mounts") or []:
+        if m.get("Destination") == cible and m.get("Type") == "volume":
+            return m.get("Name")
+    return None
+
+
+def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, mode_reseau=None, sans_binds=(), tmpfs=None):
+    """Le corps de POST /containers/create d'une copie, tiré de l'inspection du conteneur de base.
+
+    remplacements : {volume de base : volume neuf} ; sans_binds : dossiers de la machine à ne pas remonter (par cible) ;
+    tmpfs : {cible : options} à ajouter ; mode_reseau : « container:<id> » (Distant partage le réseau de son navigateur).
+    """
+    cfg, hc = inspect.get("Config") or {}, dict(inspect.get("HostConfig") or {})
+    etiquettes = {k: v for k, v in (cfg.get("Labels") or {}).items() if not k.startswith("com.docker.compose.")}
+    etiquettes.update({L.ETIQUETTE: "1", L.ETIQUETTE_PROJET: projet, L.ETIQUETTE_SERVICE: service,
+                       "com.docker.compose.oneoff": "False", "pocketgeist.copie": "1"})
+    binds = []
+    for b in hc.get("Binds") or []:
+        source, _, reste = b.partition(":")
+        cible = reste.split(":")[0]
+        if cible in sans_binds:
+            continue
+        binds.append(remplacements.get(source, source) + ":" + reste)
+    mounts = []
+    for m in hc.get("Mounts") or []:
+        if m.get("Target") in sans_binds:
+            continue
+        m = dict(m)
+        if m.get("Type") == "volume" and m.get("Source") in remplacements:
+            m["Source"] = remplacements[m["Source"]]
+        mounts.append(m)
+    # les volumes de compose apparaissent aussi (souvent seulement) dans « Mounts » de l'inspection : on les reprend
+    deja = {m.get("Target") for m in mounts} | {b.split(":")[1] for b in binds if b.count(":") >= 1}
+    for m in inspect.get("Mounts") or []:
+        if m.get("Type") == "volume" and m.get("Destination") not in deja and m.get("Destination") not in sans_binds:
+            mounts.append({"Type": "volume", "Source": remplacements.get(m.get("Name"), m.get("Name")),
+                           "Target": m.get("Destination"), "ReadOnly": not m.get("RW", True)})
+    hc.update({"Binds": binds or None, "Mounts": mounts or None, "PortBindings": {}, "PublishAllPorts": False,
+               "RestartPolicy": {"Name": "no"}, "Links": None, "VolumesFrom": None})
+    if tmpfs:
+        hc["Tmpfs"] = {**(hc.get("Tmpfs") or {}), **tmpfs}
+    if mode_reseau:
+        hc["NetworkMode"] = mode_reseau
+    corps = {k: cfg.get(k) for k in ("Image", "Env", "Cmd", "Entrypoint", "User", "WorkingDir", "Healthcheck",
+                                      "StopSignal", "StopTimeout", "Tty", "OpenStdin") if cfg.get(k) is not None}
+    corps.update({"Labels": etiquettes, "HostConfig": hc})
+    if not mode_reseau:   # un conteneur qui partage le réseau d'un autre n'a ni nom d'hôte ni ports à lui
+        corps["Hostname"] = service
+        corps["ExposedPorts"] = cfg.get("ExposedPorts") or {}
+    if reseau_alias:
+        nom_reseau, alias = reseau_alias
+        corps["NetworkingConfig"] = {"EndpointsConfig": {nom_reseau: {"Aliases": [alias]}}}
+    return corps
+
+
+class Copies:
+    """Les appareils en plus : la liste (dans l'état de Mon cloud), leur création et leur suppression."""
+
+    def __init__(self, docker, etat, journal=print):
+        self.d, self.e, self.journal = docker, etat, journal
+        self.e.setdefault("extras", [])
+
+    def liste(self):
+        return list(self.e["extras"])
+
+    def ids(self):
+        return [x["id"] for x in self.e["extras"]]
+
+    def nom(self, app):
+        return next((x.get("nom", "") for x in self.e["extras"] if x["id"] == app), "")
+
+    def _inspect(self, service):
+        c = self.d.conteneurs().get(service)
+        if not c:
+            raise RuntimeError(f"conteneur « {service} » introuvable")
+        code, d = self.d.requete("GET", f"/containers/{c['Id']}/json")
+        if code != 200 or not L.autorise(d, self.d.trouver_projet()):
+            raise RuntimeError("conteneur refusé")
+        return d
+
+    def _volume(self, nom, projet):
+        code, d = self.d.requete("POST", "/volumes/create", {"Name": nom, "Labels": {L.ETIQUETTE: "1", L.ETIQUETTE_PROJET: projet}})
+        if code not in (200, 201):
+            raise RuntimeError(f"volume refusé ({code})")
+
+    def _creer(self, corps, nom):
+        code, d = self.d.requete("POST", "/containers/create?name=" + nom, corps, delai=120)
+        if code != 201:
+            raise RuntimeError(f"création refusée ({code}) {d if isinstance(d, str) else (d or {}).get('message', '')}")
+        return d["Id"]
+
+    def _recopier(self, source, cible, projet):
+        """Recopie un volume dans un autre, par un conteneur éphémère fait de l'image de Mon cloud (cp -a, puis les
+        verrous de profil du navigateur effacés : sinon la copie se croirait déjà ouverte ailleurs)."""
+        moi = self.d.requete("GET", "/containers/" + __import__("socket").gethostname() + "/json")[1] or {}
+        image = (moi.get("Config") or {}).get("Image")
+        corps = {"Image": image, "User": "0", "Cmd": ["sh", "-c", "cp -a /de/. /vers/ && find /vers -name 'Singleton*' -delete; true"],
+                 "Labels": {L.ETIQUETTE: "1", L.ETIQUETTE_PROJET: projet, L.ETIQUETTE_SERVICE: "copie-temporaire"},
+                 "HostConfig": {"Binds": [f"{source}:/de:ro", f"{cible}:/vers"], "NetworkMode": "none", "AutoRemove": False}}
+        cid = self._creer(corps, f"{projet}-copie-{int(time.time())}")
+        try:
+            self.d.requete("POST", f"/containers/{cid}/start")
+            code, r = self.d.requete("POST", f"/containers/{cid}/wait", delai=1800)
+            if code != 200 or (r or {}).get("StatusCode") != 0:
+                raise RuntimeError("la copie a échoué")
+        finally:
+            self.d.requete("DELETE", f"/containers/{cid}?force=1")
+
+    def ajouter(self, genre, mode, nom, telephone_multiple, base_allumee):
+        """Crée un navigateur ou un téléphone en plus (éteint). Renvoie son identifiant."""
+        if genre not in GENRES or mode not in ("vierge", "copie"):
+            raise ValueError("demande")
+        if genre == "telephone" and not telephone_multiple:
+            raise RuntimeError("telephone_unique")
+        if sum(1 for x in self.e["extras"] if x["genre"] == genre) >= MAX_PAR_GENRE:
+            raise RuntimeError("trop")
+        if mode == "copie" and base_allumee:
+            raise RuntimeError("base_allumee")
+        projet = self.d.trouver_projet()
+        base = self._inspect(genre)
+        app = nouvel_id(genre, set(self.ids()))
+        vol_base = _volume_donnees(base, DONNEES[genre])
+        if not vol_base:
+            raise RuntimeError("volume introuvable")
+        vol = f"{projet}_{app}"
+        crees = []
+        try:
+            self._volume(vol, projet)
+            if mode == "copie":
+                self._recopier(vol_base, vol, projet)
+            reseau = next(iter((base.get("NetworkSettings") or {}).get("Networks") or {}), None)
+            cid = self._creer(corps_creation(base, projet, app, {vol_base: vol}, (reseau, app) if reseau else None), f"{projet}-{app}-1")
+            crees.append(cid)
+            if genre == "navigateur":
+                # son Pocketgeist Distant : dans le réseau de ce navigateur, données de travail en mémoire seulement
+                d = self._inspect("distant")
+                crees.append(self._creer(corps_creation(d, projet, compagnon(app), {}, mode_reseau=f"container:{cid}",
+                                                        sans_binds=("/donnees",), tmpfs={"/donnees": "rw,size=64m,uid=1000,gid=1000"}),
+                                         f"{projet}-{compagnon(app)}-1"))
+        except Exception:
+            # rien à moitié : ce qui a été créé pour cet appareil est retiré
+            for c in crees:
+                self.d.requete("DELETE", f"/containers/{c}?force=1")
+            self.d.requete("DELETE", f"/volumes/{vol}")
+            raise
+        self.e["extras"].append({"id": app, "genre": genre, "nom": str(nom or "")[:40], "mode": mode, "cree": int(time.time())})
+        self.journal("copies : créé", app, mode)
+        return app
+
+    def renommer(self, app, nom):
+        for x in self.e["extras"]:
+            if x["id"] == app:
+                x["nom"] = str(nom or "")[:40]
+                return True
+        return False
+
+    def supprimer(self, app):
+        """Supprime l'appareil en plus, son compagnon et son volume (ses données : connexions, applis)."""
+        if app not in self.ids():
+            return False
+        projet = self.d.trouver_projet()
+        cs = self.d.conteneurs()
+        for service in (compagnon(app), app):
+            c = service and cs.get(service)
+            if c:
+                code, d = self.d.requete("GET", f"/containers/{c['Id']}/json")
+                if code == 200 and L.autorise(d, projet) and L.etiquettes(d).get("pocketgeist.copie") == "1":
+                    self.d.requete("DELETE", f"/containers/{c['Id']}?force=1", delai=60)
+        self.d.requete("DELETE", f"/volumes/{projet}_{app}")
+        self.e["extras"] = [x for x in self.e["extras"] if x["id"] != app]
+        self.journal("copies : supprimé", app)
+        return True
