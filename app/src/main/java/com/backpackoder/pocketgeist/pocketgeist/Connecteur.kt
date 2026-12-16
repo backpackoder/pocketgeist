@@ -237,6 +237,50 @@ object Connecteur {
         try { appel(c, "/appareil/refuser", true, JSONObject().put("demande", demande)) } catch (_: Exception) { }
     }
 
+    // ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; relie les appareils d'une même personne ----
+    /** L'adresse masquée du compte (« t•••@gmail.com »), ou "" sans compte. */
+    fun compte(c: Context): String = prefs(c).getString("compte", "").orEmpty()
+
+    /** Comme [appel], mais l'erreur du connecteur revient dans la réponse (« erreur » : adresse, code, trop, envoi…). */
+    private fun appelCompte(c: Context, chemin: String, corps: JSONObject): JSONObject {
+        inscrire(c)
+        val cn = URL(adresse(c) + chemin).openConnection() as HttpURLConnection
+        try {
+            cn.requestMethod = "POST"; cn.connectTimeout = 15_000; cn.readTimeout = 30_000; cn.doOutput = true
+            cn.setRequestProperty("Content-Type", "application/json")
+            cn.setRequestProperty("Authorization", "Bearer ${prefs(c).getString("id", "")}:${prefs(c).getString("secret", "")}")
+            cn.outputStream.use { it.write(corps.toString().toByteArray()) }
+            val code = cn.responseCode
+            val texte = (if (code in 200..299) cn.inputStream else cn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            return try { JSONObject(texte) } catch (_: Exception) { JSONObject().put("erreur", "http $code") }
+        } finally { cn.disconnect() }
+    }
+
+    /** Envoie un code à l'adresse. Réponse : ok + compte (masqué), ou erreur. */
+    fun compteCode(c: Context, email: String): JSONObject =
+        appelCompte(c, "/compte/code", JSONObject().put("email", email.trim()).put("langue", java.util.Locale.getDefault().language))
+
+    /** Rejoint le compte avec le code reçu. */
+    fun compteConnexion(c: Context, email: String, code: String): JSONObject {
+        val r = appelCompte(c, "/compte/connexion", JSONObject().put("email", email.trim()).put("code", code.trim()))
+        if (r.optBoolean("ok")) prefs(c).edit().putString("compte", r.optString("compte")).apply()
+        return r
+    }
+
+    /** Les appareils du compte : id, nom, genre (telephone, pc…), moi, en_ligne. */
+    fun compteAppareils(c: Context): JSONObject {
+        val r = appelCompte(c, "/compte/appareils", JSONObject())
+        if (!r.has("erreur")) prefs(c).edit().putString("compte", r.optString("compte")).apply() // retiré ailleurs : plus de compte ici
+        return r
+    }
+
+    /** Quitte le compte (appareil = null) ou en retire un autre appareil. */
+    fun compteRetirer(c: Context, appareil: String?): JSONObject {
+        val r = appelCompte(c, "/compte/retirer", JSONObject().apply { if (appareil != null) put("appareil", appareil) })
+        if (appareil == null && r.optBoolean("ok")) prefs(c).edit().remove("compte").apply()
+        return r
+    }
+
     /** Nombre de comptes Claude reliés à ce téléphone (exception si le connecteur ne sait pas répondre). */
     fun comptes(c: Context): Int { inscrire(c); return appel(c, "/appareil/comptes", true).getInt("comptes") }
 
@@ -244,7 +288,7 @@ object Connecteur {
      *  oublie son identifiant (nouvelle inscription, sans aucune connexion, si le connecteur reste allumé). */
     fun revoquer(c: Context) {
         appel(c, "/appareil/revoquer", true)
-        prefs(c).edit().remove("id").remove("secret").remove("nomme").apply()
+        prefs(c).edit().remove("id").remove("secret").remove("nomme").remove("compte").apply() // la fiche effacée quitte aussi le compte
         arreter()
         if (actif(c)) demarrer(c)
     }

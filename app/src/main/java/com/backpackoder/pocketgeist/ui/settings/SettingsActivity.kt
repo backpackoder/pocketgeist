@@ -253,7 +253,8 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val entete = e.colonne.getChildAt(0)
         // l'essentiel d'abord ; les autorisations Android seulement s'il en manque une, sinon dans « Avancé » (05/11/2026)
         val manque = !sansRestrictionBatterie() || !notifsAutorisees()
-        val principales = listOf(vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue), vue(apparence)) + (if (manque) listOf(vue(perms)) else emptyList())
+        val compte = CarteCompte(this, e) // le compte d'abord : il relie les appareils (16/12/2026)
+        val principales = listOf(vue(compte.carte), vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue), vue(apparence)) + (if (manque) listOf(vue(perms)) else emptyList())
         val cloud = carteCloud()
         val ajout = e.carte(getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail))
         e.bouton(ajout, "➕  " + getString(R.string.pg_appareil_ajouter)) { ajouterAppareil() }

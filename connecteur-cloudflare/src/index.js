@@ -18,6 +18,12 @@ const RETOURS_CLAUDE = ["https://claude.ai/api/mcp/auth_callback", "https://clau
 const DUREE_DEMANDE = 300; // une demande de connexion attend la réponse du téléphone 5 minutes
 const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5;
 const ECHECS_GLOBAL = 30, ECHECS_IP = 10, INSCRIPTIONS_IP = 30;
+// Comptes Pocketgeist (16/12/2026) : un e-mail et un code reçu par mail relient les appareils d'une même personne.
+// L'adresse n'est gardée qu'en empreinte (et une forme masquée « t•••@gmail.com » pour l'affichage) ; le code n'est
+// gardé qu'en empreinte, 10 minutes, 5 essais. Envois : au plus 5 par adresse et 10 par réseau par heure, 250 par jour
+// pour tout le connecteur (offre gratuite de Brevo : 300 par jour).
+const DUREE_CODE_COMPTE = 600, ESSAIS_COMPTE = 5, ENVOIS_ADRESSE_H = 5, ENVOIS_IP_H = 10, ENVOIS_JOUR = 250;
+const EXPEDITEUR = "pocketgeist.app@proton.me";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Utilitaires
@@ -39,6 +45,28 @@ function echap(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;",
 async function s256(v) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(v)));
   return btoa(String.fromCharCode(...h)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+/** L'adresse e-mail telle qu'on la compare (minuscules, sans espaces), ou "" si elle n'en est pas une. */
+export function adresseNormale(v) {
+  const a = String(v || "").trim().toLowerCase();
+  return a.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a) ? a : "";
+}
+/** La forme affichée d'une adresse : première lettre, puis le domaine (« t•••@gmail.com »). */
+export function adresseMasquee(a) { const [n, dom] = a.split("@"); return (n[0] || "") + "•••@" + dom; }
+const MAILS = {
+  fr: { sujet: (c) => `${c} est ton code Pocketgeist`, corps: (c) => `Ton code Pocketgeist : <b style="font-size:24px;letter-spacing:4px">${c}</b><br><br>Il est valable 10 minutes. Si tu n'as rien demandé, ignore ce message : rien ne se passera.` },
+  es: { sujet: (c) => `${c} es tu código de Pocketgeist`, corps: (c) => `Tu código de Pocketgeist: <b style="font-size:24px;letter-spacing:4px">${c}</b><br><br>Es válido 10 minutos. Si no has pedido nada, ignora este mensaje: no pasará nada.` },
+  en: { sujet: (c) => `${c} is your Pocketgeist code`, corps: (c) => `Your Pocketgeist code: <b style="font-size:24px;letter-spacing:4px">${c}</b><br><br>It is valid for 10 minutes. If you did not ask for it, ignore this message: nothing will happen.` },
+};
+/** Envoie le code par Brevo (clé : secret BREVO_KEY du Worker). Rien n'est gardé de l'envoi. */
+async function envoyerCode(env, adresse, code, lang) {
+  if (!env.BREVO_KEY) return false;
+  const m = MAILS[lang] || MAILS.en;
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST",
+    headers: { "api-key": env.BREVO_KEY, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ sender: { name: "Pocketgeist", email: env.EXPEDITEUR || EXPEDITEUR }, to: [{ email: adresse }],
+      subject: m.sujet(code), htmlContent: `<div style="font-family:system-ui,sans-serif;font-size:16px;color:#1c1630">${m.corps(code)}</div>` }) });
+  return r.ok;
 }
 const registre = (env) => env.REGISTRE.get(env.REGISTRE.idFromName("registre"));
 const appareil = (env, id) => env.APPAREIL.get(env.APPAREIL.idFromName(id));
@@ -116,6 +144,34 @@ export default {
         const r = await rpc(registre(env), "/nommer", { id, secret, nom: String(d.nom || "") });
         return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
       }
+      // --- comptes Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; l'appareil qui se connecte rejoint le compte
+      if (p === "/compte/code" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        return await demanderCode(env, req, String(d.email || ""), String(d.langue || ""), { id, secret });
+      }
+      if (p === "/compte/connexion" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const email = adresseNormale(d.email);
+        if (!email) return json({ erreur: "adresse" }, 400);
+        const r = await rpc(registre(env), "/compte_lier", { id, secret, email_h: await empreinte(email), masque: adresseMasquee(email),
+          code: String(d.code || "").replace(/\s/g, ""), ip: req.headers.get("cf-connecting-ip") || "" });
+        return r.ok ? json({ ok: true, compte: r.masque }) : json({ erreur: r.raison || "refusé" }, r.raison === "trop" ? 429 : 401);
+      }
+      if (p === "/compte/appareils" && req.method === "POST") {
+        const [id, secret] = authAppareil(req, url);
+        const r = await rpc(registre(env), "/compte_appareils", { id, secret });
+        if (!r.ok) return json({ erreur: "refusé" }, 401);
+        for (const a of r.appareils) a.en_ligne = a.id === id || !!(await rpc(appareil(env, a.id), "/en_ligne", {}).catch(() => ({}))).ok;
+        return json({ compte: r.masque, appareils: r.appareils });
+      }
+      if (p === "/compte/retirer" && req.method === "POST") { // se déconnecter du compte, ou retirer un autre appareil du compte
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const r = await rpc(registre(env), "/compte_retirer", { id, secret, autre: String(d.appareil || "") });
+        return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
+      }
       if (p === "/appareil/revoquer" && req.method === "POST") {
         const [id, secret] = authAppareil(req, url);
         const r = await rpc(registre(env), "/revoquer", { id, secret });
@@ -181,21 +237,47 @@ function authAppareil(req, url) {
   return i > 0 ? [v.slice(0, i), v.slice(i + 1)] : [null, null];
 }
 
+/** Envoie un code de compte : demandé par un appareil (auth) ou par la page de connexion de l'appli Claude (sans appareil). */
+async function codeCompte(env, req, brut, lang, auth) {
+  const email = adresseNormale(brut);
+  if (!email) return { ok: false, raison: "adresse" };
+  const r = await rpc(registre(env), "/compte_code", { ...(auth || {}), sans_appareil: !auth, email_h: await empreinte(email),
+    ip: req.headers.get("cf-connecting-ip") || "", jour: new Date().toISOString().slice(0, 10) });
+  if (!r.ok) return { ok: false, raison: r.raison || "refusé" };
+  const l = ["fr", "es", "en"].includes(lang) ? lang : langue(req).lang;
+  if (!(await envoyerCode(env, email, r.code, l))) return { ok: false, raison: "envoi" };
+  return { ok: true, compte: adresseMasquee(email) };
+}
+async function demanderCode(env, req, brut, lang, auth) {
+  const r = await codeCompte(env, req, brut, lang, auth);
+  if (!r.ok) return json({ erreur: r.raison }, { adresse: 400, trop: 429, envoi: 502 }[r.raison] || 401);
+  return json({ ok: true, compte: r.compte, expire_s: DUREE_CODE_COMPTE });
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Page de connexion (le code vient de l'appli Pocketgeist)
 // Page de connexion dans la langue du navigateur (français, espagnol, sinon anglais)
-const TEXTES = {
-  fr: { lang: "fr", intro: (n) => `${n} demande à piloter tes appareils avec Pocketgeist.`, ouvrir: "Ouvrir Pocketgeist pour autoriser",
+export const TEXTES = {
+  fr: { lang: "fr", compte_intro: "Ou avec ton compte Pocketgeist : tous les appareils de ce compte seront reliés.", compte_bouton: "Recevoir un code par e-mail", email: "ton@adresse.fr",
+        compte_envoye: (m) => `Code envoyé à ${m}, valable 10 minutes.`, compte_valider: "Se connecter", compte_vide: "Aucun appareil dans ce compte : connecte d'abord un appareil dans Pocketgeist (Réglages → Compte).",
+        compte_trop: "Trop de demandes : réessaie dans une heure.", compte_envoi: "L'e-mail n'a pas pu partir : réessaie plus tard.", adresse: "Adresse e-mail non valable.",
+        intro: (n) => `${n} demande à piloter tes appareils avec Pocketgeist.`, ouvrir: "Ouvrir Pocketgeist pour autoriser",
         attente: "En attente de ta réponse dans Pocketgeist…", pc: "Avec un code : dans Pocketgeist (sur ton téléphone ou ton PC) : Réglages → Connecteur → « Afficher un code », puis tape-le ici (valable 2 minutes).",
         bouton: "Autoriser avec le code", code_tel: "Voir mon code dans Pocketgeist", ou_code: "Ou avec un code : ouvre Pocketgeist, copie le code, reviens ici et colle-le.", faux: "Code faux ou expiré.", trop: "Trop d'essais : demande un nouveau code dans Pocketgeist.", ton_ia: "Ton IA",
         confirmer: (n) => `Code bon. Pour relier ${n}, confirme maintenant dans Pocketgeist, sur l'appareil qui a affiché le code.`,
         refuse: "Refusé sur l'appareil : rien n'est relié.", expire: "Pas de réponse de l'appareil : recommence depuis l'appli de ton IA." },
-  es: { lang: "es", intro: (n) => `${n} pide controlar tus dispositivos con Pocketgeist.`, ouvrir: "Abrir Pocketgeist para permitir",
+  es: { lang: "es", compte_intro: "O con tu cuenta de Pocketgeist: se vincularán todos los dispositivos de esta cuenta.", compte_bouton: "Recibir un código por correo", email: "tu@correo.es",
+        compte_envoye: (m) => `Código enviado a ${m}, válido 10 minutos.`, compte_valider: "Iniciar sesión", compte_vide: "No hay ningún dispositivo en esta cuenta: conecta primero un dispositivo en Pocketgeist (Ajustes → Cuenta).",
+        compte_trop: "Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.", compte_envoi: "No se ha podido enviar el correo: inténtalo más tarde.", adresse: "Dirección de correo no válida.",
+        intro: (n) => `${n} pide controlar tus dispositivos con Pocketgeist.`, ouvrir: "Abrir Pocketgeist para permitir",
         attente: "Esperando tu respuesta en Pocketgeist…", pc: "Con un código: en Pocketgeist (en tu teléfono o tu PC): Ajustes → Conector → « Mostrar un código », y escríbelo aquí (válido 2 minutos).",
         bouton: "Permitir con el código", code_tel: "Ver mi código en Pocketgeist", ou_code: "O con un código: abre Pocketgeist, copia el código, vuelve aquí y pégalo.", faux: "Código incorrecto o caducado.", trop: "Demasiados intentos: pide un código nuevo en Pocketgeist.", ton_ia: "Tu IA",
         confirmer: (n) => `Código correcto. Para vincular ${n}, confírmalo ahora en Pocketgeist, en el dispositivo que mostró el código.`,
         refuse: "Rechazado en el dispositivo: no se ha vinculado nada.", expire: "Sin respuesta del dispositivo: vuelve a empezar desde la app de tu IA." },
-  en: { lang: "en", intro: (n) => `${n} asks to control your devices with Pocketgeist.`, ouvrir: "Open Pocketgeist to allow",
+  en: { lang: "en", compte_intro: "Or with your Pocketgeist account: all the devices of this account will be linked.", compte_bouton: "Get a code by email", email: "you@example.com",
+        compte_envoye: (m) => `Code sent to ${m}, valid for 10 minutes.`, compte_valider: "Sign in", compte_vide: "No device in this account yet: first sign in on a device in Pocketgeist (Settings → Account).",
+        compte_trop: "Too many requests: try again in an hour.", compte_envoi: "The email could not be sent: try again later.", adresse: "Invalid email address.",
+        intro: (n) => `${n} asks to control your devices with Pocketgeist.`, ouvrir: "Open Pocketgeist to allow",
         attente: "Waiting for your answer in Pocketgeist…", pc: "With a code: in Pocketgeist (on your phone or PC): Settings → Connector → « Show a code », then type it here (valid 2 minutes).",
         bouton: "Allow with the code", code_tel: "See my code in Pocketgeist", ou_code: "Or with a code: open Pocketgeist, copy the code, come back here and paste it.", faux: "Wrong or expired code.", trop: "Too many attempts: get a new code in Pocketgeist.", ton_ia: "Your AI",
         confirmer: (n) => `Code accepted. To link ${n}, confirm now in Pocketgeist, on the device that showed the code.`,
@@ -206,7 +288,7 @@ function langue(req) {
   const premiere = l.split(",")[0] || "";
   return premiere.startsWith("fr") ? TEXTES.fr : premiere.startsWith("es") ? TEXTES.es : TEXTES.en;
 }
-const PAGE = (t, cache, erreur, nom, demande, android) => `<!doctype html><html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+export const PAGE = (t, cache, erreur, nom, demande, android) => `<!doctype html><html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pocketgeist</title><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><style>body{background:#14111f;color:#f2eeff;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:40px 16px}
 .c{max-width:420px;background:#1e1a2e;border:1px solid #3a3360;border-radius:20px;padding:28px}h1{font-size:22px;margin:0 0 12px}p{color:#c9c2e6;line-height:1.5}.e{color:#ff8a8a}.p{font-size:14px;color:#a79fc9}
 .o{display:block;text-align:center;text-decoration:none;margin:18px 0 6px;padding:16px;font-size:17px;border-radius:14px;background:#b39dff;color:#14111f;font-weight:600}
@@ -214,13 +296,22 @@ input{font-size:30px;letter-spacing:10px;text-align:center;width:100%;padding:14
 input:focus{border-color:#7c5cfa}input::placeholder{color:#4a4370}
 button{margin-top:12px;width:100%;padding:15px;font-size:16px;font-weight:600;border:0;border-radius:16px;background:#7c5cfa;color:#fff;cursor:pointer}
 .s{display:block;text-align:center;text-decoration:none;margin:4px 0 16px;padding:14px;font-size:16px;border-radius:16px;border:1px solid #7c5cfa;color:#b39dff;font-weight:600}
-hr{border:0;border-top:1px solid #3a3360;margin:22px 0}</style></head>
+hr{border:0;border-top:1px solid #3a3360;margin:22px 0}input.m{font-size:17px;letter-spacing:0;text-align:left}</style></head>
 <body><div class="c"><h1><img src="/icon.svg" width="34" height="34" style="vertical-align:middle;border-radius:9px;margin-right:8px">Pocketgeist</h1><p>${echap(t.intro(nom))}</p>
 ${demande ? `<a class="o" href="pocketgeist://approuver?d=${echap(demande)}&amp;n=${encodeURIComponent(nom)}">${t.ouvrir}</a><p class="p" id="att">${t.attente}</p>
 <script>setInterval(async()=>{try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret)location.href=r.url;if(r.fin)document.getElementById("att").textContent="";}catch(e){}},2000)</script>` : ""}
 <hr><p class="p">${android ? t.ou_code : t.pc}</p>${android ? `<a class="s" href="pocketgeist://code">${t.code_tel}</a>` : ""}${erreur ? `<p class="e">${echap(erreur)}</p>` : ""}<form method="post" action="/authorize">${cache}
 <input name="code_tel" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="••••••" autofocus>
-<button type="submit">${t.bouton}</button></form></div></body></html>`;
+<button type="submit">${t.bouton}</button></form>
+<hr><p class="p">${t.compte_intro}</p><form method="post" action="/authorize">${cache}
+<input class="m" name="email" type="email" autocomplete="email" maxlength="254" placeholder="${t.email}" required>
+<button type="submit">${t.compte_bouton}</button></form></div></body></html>`;
+
+// Connexion par le compte : le code reçu par e-mail
+export const PAGE_COMPTE = (t, cache, email, masque, erreur) => PAGE(t, "", "", "", "", false).split("<hr>")[0].replace(/<p>[^]*?<\/p>\s*$/, "") +
+  `<p>${echap(t.compte_envoye(masque))}</p>${erreur ? `<p class="e">${echap(erreur)}</p>` : ""}<form method="post" action="/authorize">${cache}
+<input type="hidden" name="email" value="${echap(email)}"><input name="code_compte" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="••••••" autofocus>
+<button type="submit">${t.compte_valider}</button></form></div></body></html>`;
 
 const ATTENTE = (t, nom, demande) => `<!doctype html><html lang="${t.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pocketgeist</title><link rel="icon" href="/icon.png"><style>body{background:#14111f;color:#f2eeff;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:40px 16px}
@@ -232,7 +323,7 @@ if(r.fin){clearInterval(i);const a=document.getElementById("att");a.className="e
 
 async function autoriser(req, env, url) {
   const params = req.method === "POST" ? Object.fromEntries(new URLSearchParams(await req.text())) : Object.fromEntries(url.searchParams);
-  const { code_tel, ...p } = params;
+  const { code_tel, email, code_compte, ...p } = params;
   if (p.response_type !== "code" || !RETOURS_CLAUDE.includes(p.redirect_uri) || p.code_challenge_method !== "S256" || !p.code_challenge)
     return html("Demande refusée : seule l'appli Claude peut se connecter.", 400);
   const cli = await rpc(registre(env), "/client_lire", { client_id: p.client_id });
@@ -243,6 +334,24 @@ async function autoriser(req, env, url) {
   if (req.method !== "POST") {
     const dem = await rpc(registre(env), "/demande", { client_id: p.client_id, redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom });
     return html(PAGE(t, cache, "", nom, dem.d, /android|windows/i.test(req.headers.get("user-agent") || "")));
+  }
+  if (email !== undefined) { // avec le compte Pocketgeist : d'abord le code par e-mail, puis ce code
+    const adr = adresseNormale(email), ip = req.headers.get("cf-connecting-ip") || "";
+    const msg = { adresse: t.adresse, trop: t.compte_trop, envoi: t.compte_envoi, vide: t.compte_vide, code: t.faux };
+    if (!adr) return html(PAGE(t, cache, t.adresse, nom, "", false), 400);
+    if (code_compte === undefined) {
+      const r = await codeCompte(env, req, adr, t.lang, null);
+      if (!r.ok) return html(PAGE(t, cache, msg[r.raison] || t.compte_envoi, nom, "", false), r.raison === "trop" ? 429 : 200);
+      return html(PAGE_COMPTE(t, cache, adr, r.compte, ""));
+    }
+    const r = await rpc(registre(env), "/compte_autoriser", { email_h: await empreinte(adr), code: String(code_compte).replace(/\s/g, ""), ip,
+      client_id: p.client_id, redirect_uri: p.redirect_uri, challenge: p.code_challenge });
+    if (!r.ok) return r.raison === "code" ? html(PAGE_COMPTE(t, cache, adr, adresseMasquee(adr), t.faux))
+      : html(PAGE(t, cache, msg[r.raison] || t.faux, nom, "", false), r.raison === "trop" ? 403 : 200);
+    const retour = new URL(p.redirect_uri);
+    retour.searchParams.set("code", r.code_oauth);
+    if (p.state) retour.searchParams.set("state", p.state);
+    return Response.redirect(retour.toString(), 302);
   }
   const r = await rpc(registre(env), "/echanger_code", { code: String(code_tel || "").replace(/\s/g, ""), client_id: p.client_id,
     redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom, ip: req.headers.get("cf-connecting-ip") || "" });
@@ -290,6 +399,16 @@ export async function noterEchec(s, ip, t) {
   }
 }
 
+/** Au plus n envois dans la fenêtre (ms) pour cette clé ; compte l'envoi s'il est permis. Exportée pour les tests. */
+export async function envoiPermis(s, cle, n, fenetre, t = Date.now()) {
+  const k = "limite:envoi:" + cle;
+  const l = ((await s.get(k)) || []).filter((x) => t - x < fenetre);
+  if (l.length >= n) return false;
+  l.push(t); await s.put(k, l);
+  return true;
+}
+const groupeDuCompte = (h) => "compte-" + h.slice(0, 32);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Registre : appareils, clients OAuth, codes et jetons (un seul objet, stockage SQLite)
 export class Registre {
@@ -325,6 +444,32 @@ export class Registre {
       for (const [k, v] of tout) if (v.groupe === g) await this.s.delete(k);
     }
   }
+  /** Code de compte : bon, pas expiré, 5 essais au plus ; effacé dès qu'il a servi ou qu'il a trop échoué. */
+  async verifierCodeCompte(d) {
+    if (await this.bloque(d.ip)) return { ok: false, raison: "trop" };
+    const k = "ccode:" + (d.email_h || "");
+    const c = await this.s.get(k);
+    if (!c || c.expire < Date.now() / 1000) { await this.echec(d.ip); return { ok: false, raison: "code" }; }
+    if (c.h !== (await empreinte(String(d.code || "") + d.email_h))) {
+      c.essais++; await this.echec(d.ip);
+      if (c.essais >= ESSAIS_COMPTE) { await this.s.delete(k); return { ok: false, raison: "trop" }; }
+      await this.s.put(k, c);
+      return { ok: false, raison: "code" };
+    }
+    await this.s.delete(k);
+    return { ok: true };
+  }
+  async quitterCompte(id) {
+    const app = await this.s.get("app:" + id);
+    if (!app || !app.compte) return;
+    const k = "compte:" + app.compte, c = await this.s.get(k);
+    if (c) {
+      c.appareils = c.appareils.filter((x) => x !== id);
+      if (c.appareils.length) await this.s.put(k, c); else await this.s.delete(k); // plus d'appareil : le compte disparaît
+    }
+    await this.retirer(groupeDuCompte(app.compte), id);
+    delete app.compte; await this.s.put("app:" + id, app);
+  }
   async appareilsDe(g) {
     const grp = await this.s.get("groupe:" + (g || ""));
     if (!grp) return [];
@@ -340,12 +485,14 @@ export class Registre {
   async alarm() {
     const maintenant = Date.now() / 1000;
     let n = 0;
-    for (const prefixe of ["code:", "demande:", "auth:", "jeton:", "renouv:"]) {
+    for (const prefixe of ["code:", "ccode:", "demande:", "auth:", "jeton:", "renouv:"]) {
       const tout = await this.s.list({ prefix: prefixe });
       for (const [k, v] of tout) if (v && v.expire && v.expire < maintenant) { await this.s.delete(k); n++; }
     }
-    for (const [k, v] of await this.s.list({ prefix: "limite:" }))  // compteurs : 10 minutes (codes faux), 1 heure (inscriptions)
-      if (!Array.isArray(v) || !v.some((x) => Date.now() - x < 3600_000)) { await this.s.delete(k); n++; }
+    for (const [k, v] of await this.s.list({ prefix: "limite:" })) { // compteurs : 10 minutes (codes faux), 1 heure (inscriptions, envois), 1 jour (envois du jour)
+      const garde = k.startsWith("limite:envoi:jour:") ? 86400_000 : 3600_000;
+      if (!Array.isArray(v) || !v.some((x) => Date.now() - x < garde)) { await this.s.delete(k); n++; }
+    }
     // clients OAuth jamais utilisés (24 h), appareils jamais reliés à aucune connexion (30 jours) : effacés (01/12/2026).
     // Un appareil effacé reçoit 410 à sa prochaine liaison et se réinscrit tout seul.
     for (const [k, v] of await this.s.list({ prefix: "client:" }))
@@ -384,6 +531,7 @@ export class Registre {
         if (!(await okApp())) return json({ ok: false });
         // l'appareil quitte toutes ses connexions ; une connexion sans appareil perd ses jetons (d'accès ET de
         // renouvellement : sinon l'appli Claude pourrait se reconnecter toute seule)
+        await this.quitterCompte(d.id); // son compte Pocketgeist aussi
         for (const g of (await this.s.get("appgroupes:" + d.id)) || []) await this.retirer(g, d.id);
         await this.s.delete("appgroupes:" + d.id);
         for (const prefixe of ["jeton:", "renouv:", "code:", "auth:"]) {
@@ -483,7 +631,7 @@ export class Registre {
           const a = await this.s.get("auth:" + (d.code || ""));
           await this.s.delete("auth:" + (d.code || ""));
           if (!a || a.expire < maintenant || a.client_id !== d.client_id || a.redirect_uri !== d.redirect_uri || a.challenge !== d.verif) return json({ erreur: "invalid_grant" });
-          app = a.app;
+          app = a.app; groupe = a.groupe; // par un compte : la connexion du compte (tous ses appareils)
         } else if (d.grant_type === "refresh_token") {
           const k = "renouv:" + (await empreinte(d.refresh_token || ""));
           const r = await this.s.get(k);
@@ -512,6 +660,67 @@ export class Registre {
           j.groupe = await this.nouveauGroupe(j.app, "ancien-" + j.app); await this.s.put(k, j);
         }
         return (await this.s.get("groupe:" + j.groupe)) ? json({ groupe: j.groupe }) : json({});
+      }
+      // --- comptes Pocketgeist : codes envoyés par mail, appareils rattachés au compte
+      case "/compte_code": {
+        if (!d.sans_appareil && !(await okApp())) return json({ ok: false });
+        if (!d.email_h) return json({ ok: false, raison: "adresse" });
+        if (!(await envoiPermis(this.s, "adresse:" + d.email_h, ENVOIS_ADRESSE_H, 3600_000)) ||
+            !(await envoiPermis(this.s, "ip:" + (await empreinte(d.ip || "")), ENVOIS_IP_H, 3600_000)) ||
+            !(await envoiPermis(this.s, "jour:" + (d.jour || ""), ENVOIS_JOUR, 86400_000))) return json({ ok: false, raison: "trop" });
+        const code = code6();
+        await this.s.put("ccode:" + d.email_h, { h: await empreinte(code + d.email_h), expire: maintenant + DUREE_CODE_COMPTE, essais: 0 });
+        return json({ ok: true, code });
+      }
+      case "/compte_lier": {
+        if (!(await okApp())) return json({ ok: false });
+        const v = await this.verifierCodeCompte(d);
+        if (!v.ok) return json(v);
+        const app = await this.s.get("app:" + d.id);
+        if (app.compte && app.compte !== d.email_h) await this.quitterCompte(d.id); // un appareil n'a qu'un compte
+        const k = "compte:" + d.email_h;
+        const c = (await this.s.get(k)) || { appareils: [], cree: maintenant, masque: d.masque };
+        if (!c.appareils.includes(d.id)) c.appareils.push(d.id);
+        c.masque = d.masque || c.masque;
+        await this.s.put(k, c);
+        app.compte = d.email_h; await this.s.put("app:" + d.id, app);
+        // l'appli Claude reliée par le compte voit tous ses appareils : ils sont dans la connexion du compte
+        const g = groupeDuCompte(d.email_h);
+        if (!(await this.s.get("groupe:" + g))) await this.s.put("groupe:" + g, { appareils: [], dernier: {}, cree: Date.now() / 1000, compte: d.email_h });
+        await this.ajouter(g, d.id);
+        return json({ ok: true, masque: c.masque });
+      }
+      case "/compte_appareils": {
+        if (!(await okApp())) return json({ ok: false });
+        const app = await this.s.get("app:" + d.id);
+        const c = app.compte && (await this.s.get("compte:" + app.compte));
+        if (!c) return json({ ok: true, masque: "", appareils: [] });
+        const appareils = [];
+        for (const id of c.appareils) {
+          const a = await this.s.get("app:" + id);
+          if (a) appareils.push({ id, genre: a.genre || "telephone", nom: a.nom || "", moi: id === d.id });
+        }
+        return json({ ok: true, masque: c.masque, appareils });
+      }
+      case "/compte_retirer": {
+        if (!(await okApp())) return json({ ok: false });
+        const app = await this.s.get("app:" + d.id);
+        if (!app.compte) return json({ ok: true });
+        const cible = d.autre || d.id;
+        const c = await this.s.get("compte:" + app.compte);
+        if (!c || !c.appareils.includes(cible)) return json({ ok: false });
+        await this.quitterCompte(cible);
+        return json({ ok: true });
+      }
+      case "/compte_autoriser": { // page de connexion de l'appli Claude : e-mail + code → la connexion du compte
+        const v = await this.verifierCodeCompte(d);
+        if (!v.ok) return json(v);
+        const c = await this.s.get("compte:" + d.email_h);
+        if (!c || !c.appareils.length) return json({ ok: false, raison: "vide" });
+        const code_oauth = aleatoire(32);
+        await this.s.put("auth:" + code_oauth, { groupe: groupeDuCompte(d.email_h), client_id: d.client_id, redirect_uri: d.redirect_uri,
+          challenge: d.challenge, expire: maintenant + DUREE_AUTORISATION });
+        return json({ ok: true, code_oauth });
       }
       // --- une connexion (un ajout du connecteur dans l'appli Claude) = un ou plusieurs appareils reliés
       case "/groupe": return json({ appareils: await this.appareilsDe(d.groupe) });
