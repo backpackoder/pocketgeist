@@ -81,7 +81,7 @@ class TestTable(unittest.TestCase):
     def test_listes_tirees_de_la_table(self):
         self.assertEqual(pr.ACTIONS, {"Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit"})
         self.assertEqual(pr.LECTURES, {"Snapshot", "Screenshot", "Scrape", "WaitFor"})
-        self.assertEqual(pr.SORTIES, {"App", "Shortcut", "Wait", "DisplayInventory"})
+        self.assertEqual(pr.SORTIES, {"App", "Navigateur", "Shortcut", "Wait", "DisplayInventory"})
         self.assertEqual(pg.SANS_ECRAN, {"Commande", "AToi", "Autoriser", "ControlStatus", "EndSession", "Notification",
                                          "Question"})
         self.assertEqual(pg.SANS_SOURIS, pg.SANS_ECRAN | {"Page", "Snapshot", "Screenshot", "Scrape", "DisplayInventory",

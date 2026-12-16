@@ -446,6 +446,14 @@ def verifier(nom: str, args: dict) -> None:
             f"APPLI_PROTEGEE: {programme} est interdite à l'IA (réglage de la personne) : tu ne peux ni la lire ni y "
             f"agir ; ouvre une autre appli (outil App), demande-lui de le faire (outil AToi), ou si tu en as vraiment "
             f"besoin propose de l'autoriser (outil Autoriser, reglage=appli:{programme}).")
+    if nom == "Navigateur":  # une séance du navigateur de ce PC : refusée si ce navigateur est une appli interdite
+        from windows_mcp.pocketgeist import navigateur
+
+        exe = navigateur.NAVIGATEURS[navigateur.choisi()][0]
+        if appli_interdite(exe) and _pg.R.get("applis_mode") == "sauf":
+            raise _pg.Refus(f"APPLI_PROTEGEE: {exe} est interdite à l'IA (réglage de la personne). Si tu en as vraiment "
+                            f"besoin, propose de l'autoriser (outil Autoriser, reglage=appli:{exe}).")
+        return
     if nom == "App":
         cible = str(args.get("name") or args.get("executable") or "").strip().lower()
         if cible and (appli_interdite(cible) or appli_interdite(cible.replace("\\", "/").rsplit("/", 1)[-1])) and (

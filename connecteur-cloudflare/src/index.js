@@ -1047,6 +1047,14 @@ const OUTILS = {
     if (r.applis && r.applis.length) t += "\n" + r.applis.slice(0, 25).map((x) => `${x.nom} (${x.paquet}) · ${(x.total / 1e9).toFixed(2)} Go (données ${(x.donnees / 1e9).toFixed(2)} Go, cache ${(x.cache / 1e9).toFixed(2)} Go)`).join("\n");
     else if (r.applis_note) t += "\n" + r.applis_note;
     return t; }],
+  telephone_navigateur: ["Le navigateur intégré de Pocketgeist sur le téléphone, en séances : chacune a ses propres connexions aux sites (comptes), séparées des autres et du navigateur habituel. quoi=liste : les séances ; quoi=ouvrir : la séance « seance » (sinon la dernière), à « adresse » si donnée (http ou https) ; quoi=nouvelle : une séance vierge. Ensuite, pilote-le comme une appli.",
+    { quoi: { type: "string", enum: ["liste", "ouvrir", "nouvelle"] }, seance: { type: "string" }, adresse: { type: "string" } }, ["quoi"], async (s, a) => {
+      if (a.quoi === "liste") {
+        const r = await geste(s, "navigateur/liste", {});
+        return ((r && r.seances) || []).map((x) => `- ${x.nom} (seance=${x.seance}) : ${x.titre || x.adresse}`).join("\n") || "Aucune séance.";
+      }
+      const r = await geste(s, "navigateur/ouvrir", { adresse: a.adresse || "", ...(a.quoi === "nouvelle" ? { nouvelle: true } : a.seance ? { seance: a.seance } : {}) });
+      return `Séance « ${r && r.nom} » ouverte (seance=${r && r.seance}).` + (await apres(s, 1500)); }],
   telephone_applis: ["Liste les applis lançables (nom = paquet).", {}, [], async (s) => { const r = await geste(s, "packages", {}); return ((r && r.packages) || r || []).map((p) => `${p.label} = ${p.packageName}`).join("\n"); }],
   telephone_ouvrir: ["Ouvre une appli par son nom affiché ou son paquet.", { appli: { type: "string" } }, ["appli"], async (s, a) => (await ouvrir(s, a)) + (await apres(s, 1500))],
   telephone_raccourci: ["Action Android directe sans menus : type=alarme (heure, minute, message), minuteur (secondes, message), web (url), carte (lieu), numero (numero : clavier d'appel sans appeler), reglages (page : " + Object.keys(REGLAGES).join(", ") + ").",

@@ -29,6 +29,7 @@ OUTILS: dict[str, str] = {
     "Question": TECHNIQUE,
     "Autoriser": TECHNIQUE,
     "Commande": COMMANDE,
+    "Navigateur": ACTION,  # ouvre une séance du navigateur de ce PC (navigateur.py) : comme lancer une appli
     # tools/notification.py
     "Notification": TECHNIQUE,
     # tools/snapshot.py, tools/scrape.py, tools/display.py
@@ -76,10 +77,10 @@ HORS_SEANCE = frozenset({"ControlStatus", "EndSession"})
 # lisent ce que montre l'écran : refusées dans une appli interdite (WaitFor aussi : son texte attendu sert de sonde)
 LECTURES_DE_CONTENU = frozenset({"Snapshot", "Screenshot", "Scrape", "WaitFor"})
 # outils d'action qui ont leurs propres règles dans protections.verifier (App : lancer ou changer de fenêtre)
-ACTIONS_A_PART = frozenset({"App"})
+ACTIONS_A_PART = frozenset({"App", "Navigateur"})  # lancent un programme : leurs propres règles (protections.py)
 # permis même quand une appli interdite est au premier plan : pour en sortir (App, Shortcut avec TOUCHES_SORTIE) ou
 # sans rien lire de l'écran (Wait, DisplayInventory)
-SORTIES = frozenset({"App", "Shortcut", "Wait", "DisplayInventory"})
+SORTIES = frozenset({"App", "Navigateur", "Shortcut", "Wait", "DisplayInventory"})
 
 
 def outils(*categories: str) -> frozenset[str]:

@@ -72,6 +72,50 @@ def register(mcp, *, get_desktop, get_analytics):
 
 
     @mcp.tool(
+        name="Navigateur",
+        description=(
+            "Pocketgeist Desktop: this PC's browser in sessions. Each session has its own sign-ins to websites (accounts), "
+            "separate from the other sessions and from the user's usual browser (its own profile in Brave, Edge or Chrome). "
+            "quoi=liste: the sessions (name, id); quoi=ouvrir: opens session « seance » (else the last used one), at "
+            "« adresse » if given (http or https only); quoi=nouvelle: a new blank session (no sign-in). Then drive the "
+            "window like any app (Snapshot, Click, Type). Prefer it for a web task that must stay apart (a given account, a test)."
+        ),
+        annotations=ToolAnnotations(
+            title="Navigateur",
+            readOnlyHint=False,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=True,
+        ),
+    )
+    def navigateur_tool(quoi: str = "liste", seance: str = "", adresse: str = "") -> str:
+        from windows_mcp.pocketgeist import navigateur, texte
+
+        quoi = (quoi or "liste").strip().lower()
+        if quoi == "liste":
+            l = navigateur.toutes()
+            return "\n".join(f"- {s['nom']} (seance={s['id']})" for s in l) or "Aucune séance."
+        if adresse and not adresse.lower().startswith(("http://", "https://")):
+            return "Adresse refusée : seulement http:// ou https://"
+        if quoi == "nouvelle":
+            seance = navigateur.creer(texte("Séance", "Session", "Sesión"))["id"]
+        elif quoi != "ouvrir":
+            return "quoi : « liste », « ouvrir » ou « nouvelle »."
+        if not seance:
+            l = navigateur.toutes()
+            seance = l[0]["id"] if l else navigateur.creer(texte("Séance", "Session", "Sesión"))["id"]
+        try:
+            r = navigateur.ouvrir(seance, adresse)
+        except ValueError:
+            return "Séance inconnue."
+        if r.get("erreur") == "absent":
+            return f"Le navigateur choisi ({r['navigateur']}) n'est pas installé sur ce PC : demande à la personne de l'installer, ou de choisir un autre navigateur dans Pocketgeist."
+        if r.get("erreur"):
+            return "Séance inconnue."
+        return f"Séance ouverte (seance={seance}, {r.get('navigateur')}). Lis l'écran (Snapshot) avant d'agir."
+
+
+    @mcp.tool(
         name="Question",
         description=(
             "Pocketgeist Desktop: you need a decision or an information from the user during the task (an unexpected case, "
