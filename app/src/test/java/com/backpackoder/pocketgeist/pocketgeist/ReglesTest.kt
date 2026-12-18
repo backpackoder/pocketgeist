@@ -52,8 +52,10 @@ class ReglesTest {
     @Test fun leToucherQuiDonneLAccordOuReprendNeRedemandePasLEcran() {
         // j'appuie sur « Autoriser » ou ▶ à 10 000 ms, l'accord est donné à 10 050 ms : l'IA agit à 11 000 ms, pas de pause
         assertFalse(Regles.redemanderEcran(false, true, false, 10_000L, 11_000L, 10_050L))
-        // un vrai geste ensuite (10 900 ms) : la main m'est redemandée
-        assertTrue(Regles.redemanderEcran(false, true, false, 10_900L, 11_000L, 10_050L))
+        // la bulle qui se replie et l'accueil qui revient 1,5 s après : toujours pas (triple pause du 17/12/2026)
+        assertFalse(Regles.redemanderEcran(false, true, false, 11_550L, 12_000L, 10_050L))
+        // un vrai geste ensuite (plus de 2 s après) : la main m'est redemandée
+        assertTrue(Regles.redemanderEcran(false, true, false, 12_200L, 12_500L, 10_050L))
     }
 
     @Test

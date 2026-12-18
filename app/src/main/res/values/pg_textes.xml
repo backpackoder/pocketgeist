@@ -602,4 +602,5 @@
     <string name="pg_partage_separateur">", "</string>
     <string name="pg_partage_demande_feuille_en_cours">This device belongs to your Pocketgeist account. Its screen is already being shared: it will see it at once. You can stop at any time from the notification.</string>
     <string name="pg_partage_nom_cite">%1$s</string>
+    <string name="pg_echanges_sa_reponse">Reply from %1$s</string>
 </resources>

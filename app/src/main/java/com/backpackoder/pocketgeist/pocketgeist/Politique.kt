@@ -69,7 +69,7 @@ object Politique {
         "session/a_toi" to T, "session/autoriser" to T, "session/droit_etat" to T, "session/question_etat" to T,
         "session/question_retirer" to T, "connecteur/code" to T, "connecteur/resultat" to T,
         // accord de la séance, rien à l'écran (session/question peut être la première demande d'une séance)
-        "session/question" to A, "connecteur/demander" to A, "time" to A,
+        "session/question" to A, "session/reponse" to A, "connecteur/demander" to A, "time" to A,
         "overlay/offset" to A, "overlay/set-visible" to A, "overlay/visible" to A, "socket_port" to R, // change le port du serveur de Pocketgeist : un réglage, jamais par l'IA (01/12/2026)
         "clipboard/get" to Regle(Categorie.ACCORD, droit = DROIT_PRESSE_PAPIERS),
         // lire l'écran ; les formes GET du serveur local seulement par HTTP (state/liste = GET /state, éléments à plat)

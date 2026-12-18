@@ -26,7 +26,8 @@ pw = None
 # La séance, suivie par la bulle du téléphone. C'est le téléphone qui vient ici (il est souvent derrière une box ou en 4G).
 cv = threading.Condition()
 S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "reponse": None,
-     "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None}
+     "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None,
+     "reponse_ia": None}  # la réponse de l'IA à ce que la personne lui a écrit : {"num", "texte"} (18/12/2026)
 
 
 def changer(**kw):
@@ -190,7 +191,7 @@ def suivre(depuis):
         while S["version"] == depuis and time.time() < fin:  # après un redémarrage du serveur, la version repart de 0 : on répond tout de suite
             cv.wait(1)
         S["vu"] = time.time()
-        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "question")} | {"voir": VOIR, "nom": NOM}
+        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
 
 
 # Playwright ne supporte qu'un fil : toutes les actions passent par celui-ci
@@ -580,7 +581,7 @@ AIDE = {
         "fichier": {"nom": "…"}, "effacer_telechargement": {"nom": "…", "sha256": "…"},
         "attendre": {"jusqu_a": "un bout d'adresse ou de texte de la page", "secondes": "230 au plus"},
         "apercu_telephone": {"adresse": "…", "toute_la_page": False, "appareil": "Pixel 7 (ou iPhone 13…)"},
-        "a_toi": {"texte": "le geste à faire par la personne"}, "question": {"question": "…", "choix": ["…"]}, "terminer": {},
+        "a_toi": {"texte": "le geste à faire par la personne"}, "question": {"question": "…", "choix": ["…"]}, "repondre": {"texte": "ta réponse à ce qu'elle t'a écrit"}, "terminer": {},
     },
     "conseils": ["cliquer, ecrire, retour, defiler, touche renvoient déjà la page relue : pas besoin de lire après.",
                  "Pour attendre que la personne finisse quelque chose (connexion), attendre plutôt que relire en boucle.",
@@ -609,7 +610,9 @@ class Requete(BaseHTTPRequestHandler):
             with cv:
                 messages, S["messages"] = S.get("messages") or [], []
             corps = dict(corps, message_de_la_personne=" / ".join(messages),
-                         consigne_message="La personne t'a écrit : tiens-en compte avant de continuer ; si c'est une question, réponds-lui.")
+                         consigne_message="La personne t'a écrit depuis sa bulle : tiens-en compte avant de continuer. Si elle te pose "
+                                          "une question ou attend un mot de toi, réponds-lui avec l'action « repondre » (texte) : ta réponse "
+                                          "s'affiche dans sa bulle (elle ne voit pas forcément ta conversation).")
         data = json.dumps(corps, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -647,6 +650,16 @@ class Requete(BaseHTTPRequestHandler):
                 return self.repondre(200 if ok else 500, res if ok else {"erreur": str(res)[:200]})
             if action == "aide":
                 return self.repondre(200, AIDE)
+            if action == "repondre":  # l'IA répond à ce que la personne lui a écrit : affiché dans sa bulle (18/12/2026)
+                texte_ia = str(d.get("texte") or "").strip()[:2000]
+                if S["etat"] != "accepte" or not texte_ia:
+                    return self.repondre(200, {"ok": False, "raison": "pas de séance" if texte_ia else "texte vide"})
+                with cv:
+                    n = ((S.get("reponse_ia") or {}).get("num") or 0) + 1
+                    S["reponse_ia"] = {"num": n, "texte": texte_ia}
+                    S["version"] += 1
+                    cv.notify_all()
+                return self.repondre(200, {"ok": True, "info": "Réponse affichée dans sa bulle. Continue la tâche."})
             if action == "presence":  # l'IA dit ce qu'elle fait ailleurs (crochet de la VM) : la bulle l'affiche, la séance reste ouverte
                 if S["etat"] != "accepte":
                     return self.repondre(200, {"ok": False, "raison": "pas de séance"})

@@ -34,7 +34,7 @@ object Distant {
     private fun suivreCible(nouvelle: String) {
         if (nouvelle.isNotBlank()) cibleVue = android.os.SystemClock.elapsedRealtime()
         if (nouvelle == cible) return
-        cible = nouvelle; version = 0; suiviCoupe = true
+        cible = nouvelle; version = 0; suiviCoupe = true; reponseVue = -1
         try { suiviEnCours?.disconnect() } catch (_: Exception) { }
     }
     @Volatile var aMoi = false
@@ -54,6 +54,7 @@ object Distant {
     /** J'ai choisi « Via l'appli » sur ce téléphone : la demande du navigateur qui suit est acceptée d'office (jusqu'à cette heure). */
     @Volatile var preAccord = 0L
     @Volatile private var questionVue = 0
+    @Volatile private var reponseVue = -1   // -1 : pas encore lu (la réponse déjà là en arrivant n'est pas rejouée)
     fun pret() = bureau.isNotBlank()
 
     /** Un appareil de travail est relié : la demande propose de l'y envoyer. */
@@ -236,6 +237,10 @@ object Distant {
     private fun appliquer(c: Context, r: JSONObject) {
         val etat = r.optString("etat"); bureau = r.optString("voir"); aMoi = r.optString("pause") == "a_toi"
         nom = r.optString("nom").trim().take(40); occupe = etat == "accepte"; enPause = !r.isNull("pause") && r.optString("pause").isNotBlank()
+        // la réponse de l'IA à ce que j'ai écrit dans la bulle (18/12/2026)
+        val rep = r.optJSONObject("reponse_ia"); val numRep = rep?.optInt("num") ?: 0
+        if (reponseVue == -1) reponseVue = numRep
+        else if (rep != null && numRep != reponseVue) { reponseVue = numRep; Pilotage.repondreALaPersonne(c, rep.optString("texte"), distante = true) }
         val a = r.optJSONArray("annonces")
         val annonces = (0 until (a?.length() ?: 0)).map { a!!.getString(it) }
         when (etat) {

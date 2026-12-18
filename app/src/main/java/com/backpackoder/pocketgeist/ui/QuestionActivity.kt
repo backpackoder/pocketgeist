@@ -33,7 +33,8 @@ class QuestionActivity : AppCompatActivity() {
                 Toast.texte(this@QuestionActivity, getString(R.string.pg_echanges_aucune)); finish(); return
             }
             // une nouvelle question, ou la question répondue ailleurs : la page se met à jour (sans perdre ce que j'écris)
-            if (attend != attenteVue || (attend && Pilotage.questionNum != numero)) {
+            // … ou une réponse de l'IA à ce que je lui ai écrit
+            if (attend != attenteVue || (attend && Pilotage.questionNum != numero) || Pilotage.echanges.size != echangesVus) {
                 val brouillon = champ.text?.toString().orEmpty()
                 construire(); champ.setText(brouillon); champ.setSelection(brouillon.length)
             }
@@ -41,6 +42,7 @@ class QuestionActivity : AppCompatActivity() {
         }
     }
     private var attenteVue = false
+    private var echangesVus = 0
 
     private object Toast {
         fun texte(c: android.content.Context, t: String) = android.widget.Toast.makeText(c, t, android.widget.Toast.LENGTH_LONG).show()
@@ -64,6 +66,7 @@ class QuestionActivity : AppCompatActivity() {
         numero = Pilotage.questionNum
         val attend = Pilotage.questionEtat == "attente"
         attenteVue = attend
+        echangesVus = Pilotage.echanges.size
         val enSeance = Pilotage.seanceOuverte || Pilotage.demandeAccord
         // les échanges avec l'IA (26/11/2026) : ce qui m'attend en haut, un seul champ pour répondre ou lui écrire
         val etat = when {
@@ -91,6 +94,19 @@ class QuestionActivity : AppCompatActivity() {
                     .apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; textAlignment = View.TEXT_ALIGNMENT_VIEW_START }
             }
         }
+        // la dernière réponse de l'IA à ce que je lui ai écrit : en haut, bien visible (18/12/2026)
+        val dernier = Pilotage.echanges.lastOrNull()
+        if (!attend && dernier != null && dernier.question.isNotBlank() && dernier.reponse.isBlank()) {
+            val carte = e.carte(null)
+            carte.addView(TextView(this).apply {
+                text = "💬 " + getString(R.string.pg_echanges_sa_reponse, quiDans); textSize = 12.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(c(R.color.pg_accent))
+            })
+            carte.addView(TextView(this).apply {
+                text = dernier.question; textSize = 17f; setLineSpacing(0f, 1.18f); setTextIsSelectable(true)
+                setTextColor(c(R.color.pg_texte)); setPadding(0, e.dp(4), 0, e.dp(4))
+            })
+        }
         champ = EditText(this).apply {
             hint = if (attend) getString(R.string.pg_echanges_reponse) else getString(R.string.pg_echanges_indice, quiDans)
             textSize = 16f; minLines = 3; maxLines = 8; gravity = Gravity.TOP or Gravity.START
@@ -106,7 +122,6 @@ class QuestionActivity : AppCompatActivity() {
             val carte = e.carte(null)
             carte.addView(champ, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             e.bouton(carte, "➤  " + getString(R.string.pg_echanges_envoyer), plein = true) { envoyer() }
-                .apply { setIconResource(R.drawable.ic_pg_valider); iconTint = android.content.res.ColorStateList.valueOf(c(R.color.pg_sur_bouton)) }
             if (!attend && Pilotage.pausePourEcrire && Pilotage.enPause())
                 e.bouton(carte, "▶  " + getString(R.string.pg_echanges_reprendre)) { Pilotage.pausePourEcrire = false; Pilotage.reprendre(); finish() }
             carte.addView(TextView(this).apply {
@@ -116,8 +131,8 @@ class QuestionActivity : AppCompatActivity() {
         // dessous, repliés : les échanges d'avant (en bulles, le plus récent d'abord) et ce que l'IA a fait
         if (Pilotage.echanges.isNotEmpty()) repli("🕘 " + getString(R.string.pg_echanges_avant) + " (${Pilotage.echanges.size})") { boite ->
             Pilotage.echanges.reversed().forEach { x ->
-                if (x.question.isNotBlank()) boite.addView(bulle(x.question, deMoi = false))
-                boite.addView(bulle(x.reponse, deMoi = true))
+                if (x.question.isNotBlank()) boite.addView(bulle(x.question, deMoi = false, reponseIA = x.reponse.isBlank()))
+                if (x.reponse.isNotBlank()) boite.addView(bulle(x.reponse, deMoi = true))
             }
         }
         val etapes = Pilotage.etapesSeance()
@@ -132,9 +147,10 @@ class QuestionActivity : AppCompatActivity() {
     }
 
     /** Une bulle de conversation : l'IA à gauche, moi à droite. */
-    private fun bulle(texte: String, deMoi: Boolean) = TextView(this).apply {
+    private fun bulle(texte: String, deMoi: Boolean, reponseIA: Boolean = false) = TextView(this).apply {
         val c = { id: Int -> ContextCompat.getColor(this@QuestionActivity, id) }
-        text = if (deMoi) texte else "❓ $texte"; textSize = 14.5f; setLineSpacing(0f, 1.12f)
+        // de l'IA : ❓ pour une question, 💬 pour une réponse à ce que je lui ai écrit
+        text = if (deMoi) texte else (if (reponseIA) "💬 " else "❓ ") + texte; textSize = 14.5f; setLineSpacing(0f, 1.12f)
         setTextColor(if (deMoi) c(R.color.pg_sur_bouton) else c(R.color.pg_texte))
         setPadding(e.dp(12), e.dp(9), e.dp(12), e.dp(9))
         background = android.graphics.drawable.GradientDrawable().apply {

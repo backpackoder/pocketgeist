@@ -905,7 +905,7 @@ async function notePersonne(stub) {
   } catch {}
   try { // ce que la personne t'a écrit dans Pocketgeist (bouton des échanges) depuis ton dernier outil (26/11/2026)
     const m = await geste(stub, "session/messages", {});
-    for (const t of (m && m.messages) || []) notes.push(`💬 La personne t'écrit : « ${t} ». Tiens-en compte avant de continuer ; si elle te pose une question, réponds-lui (dans ta réponse, ou avec l'action question si tu as besoin d'elle).`);
+    for (const t of (m && m.messages) || []) notes.push(`💬 La personne t'écrit depuis sa bulle : « ${t} ». Tiens-en compte avant de continuer. Si elle te pose une question ou attend un mot de toi, réponds-lui avec l'action « repondre » (ta réponse s'affiche dans sa bulle : elle ne voit pas forcément cette conversation) ; l'action « question » seulement si tu as besoin d'une décision d'elle.`);
   } catch {}
   stub.__attente = 0;
   return notes.join("\n");
@@ -1092,6 +1092,13 @@ const OUTILS = {
       }
       return "Pas encore repris : rappelle l'action « a_toi » pour attendre encore, ou demande-lui dans la conversation.";
     }],
+  telephone_repondre: ["Répondre à ce que la personne t'a écrit depuis sa bulle (💬 « La personne t'écrit ») : texte = ta réponse, courte, dans sa langue. Elle s'affiche dans sa bulle et dans sa page des échanges, avec un son ; la séance continue (rien n'attend). Pour une décision dont tu as besoin, c'est l'action « question ».",
+    { texte: { type: "string" } }, ["texte"], async (s, a) => {
+      const t = String(a.texte || "").trim().slice(0, 2000);
+      if (!t) throw new Erreur("Donne « texte » : ta réponse à la personne.");
+      await geste(s, "session/reponse", { texte: t });
+      return "Réponse affichée dans sa bulle. Continue la tâche.";
+    }],
   telephone_question: ["Tu as besoin d'une décision ou d'une information de la personne pendant la tâche (cas imprévu, choix, donnée que tu n'as pas) ? Pose-lui la question ici au lieu de couper la séance : la séance attend, la bulle le dit, elle répond dans Pocketgeist, l'outil te rend sa réponse et tu continues. question = une phrase claire, dans sa langue, compréhensible seule ; choix = réponses toutes prêtes si possible (6 au plus ; elle peut aussi écrire). Jamais pour un mot de passe, un code ou un secret (pour un geste, c'est a_toi). PAUSE = rappelle avec la même question pour attendre encore ; si elle t'a répondu dans la conversation, rappelle avec retirer=true.",
     { question: { type: "string" }, choix: { type: "array", items: { type: "string" } }, retirer: { type: "boolean" } }, ["question"], async (s, a) => {
       if (a.retirer) { await geste(s, "session/question_retirer", {}); return "Question retirée de la bulle. Continue avec la réponse qu'elle t'a donnée dans la conversation."; }
@@ -1139,8 +1146,8 @@ const ACTIONS_CONNEXION = {
 // son PC, qui relaie (27/11/2026). Rien à relier de plus ici ; l'accord se donne dans la bulle, comme pour le reste.
 const ACTIONS_NAVIGATEUR = ["ouvrir", "lire", "cliquer", "ecrire", "retour", "defiler", "touche", "onglets", "onglet",
   "nouvel_onglet", "fermer_onglet", "garder_onglet", "capture", "telecharger", "telechargements", "attendre",
-  "apercu_telephone", "a_toi", "question", "terminer", "navigateurs"];
-ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin. Si le cloud a plusieurs navigateurs : quoi=navigateurs les liste (identifiant, nom, état), et le paramètre navigateur choisit lequel (un navigateur éteint s'allume tout seul).";
+  "apercu_telephone", "a_toi", "question", "repondre", "terminer", "navigateurs"];
+ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question), texte (repondre : ta réponse à ce que la personne t'a écrit, affichée dans sa bulle). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin. Si le cloud a plusieurs navigateurs : quoi=navigateurs les liste (identifiant, nom, état), et le paramètre navigateur choisit lequel (un navigateur éteint s'allume tout seul).";
 const PROPS_CONNEXION = {
   appareil: { type: "string", description: "Facultatif : le nom de l'appareil à piloter, seulement si plusieurs appareils du même type sont reliés et que la personne a dit lequel. Sinon ne le mets pas : le bon appareil est choisi tout seul." },
   code: { type: "string", description: "Action relier : le code à 6 chiffres affiché par l'appareil." },

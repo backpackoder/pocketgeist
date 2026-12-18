@@ -85,8 +85,9 @@ def note_personne(tel) -> str:
         pass
     try:  # ce que la personne t'a écrit dans Pocketgeist (bouton des échanges) depuis ton dernier outil
         for m in (appel_simple(tel, "POST", "/session/messages", {}, 8) or {}).get("messages") or []:
-            notes.append(f"💬 La personne t'écrit : « {m} ». Tiens-en compte avant de continuer ; si elle te pose une "
-                         "question, réponds-lui (dans ta réponse, ou avec telephone_question si tu as besoin d'elle).")
+            notes.append(f"💬 La personne t'écrit depuis sa bulle : « {m} ». Tiens-en compte avant de continuer. Si elle te pose "
+                         "une question ou attend un mot de toi, réponds-lui avec telephone_repondre (ta réponse s'affiche dans sa "
+                         "bulle : elle ne voit pas forcément cette conversation) ; telephone_question seulement pour une décision d'elle.")
     except (Erreur, AttributeError):
         pass
     ATTENTES.clear()
@@ -455,6 +456,14 @@ def outil_a_toi(a):
     return "Pas encore repris après 10 minutes : demande-lui dans la conversation."
 
 
+def outil_repondre(a):
+    t = str(a.get("texte") or "").strip()[:2000]
+    if not t:
+        raise Erreur("Donne « texte » : ta réponse à la personne.")
+    appel_simple(a["telephone"], "POST", "/session/reponse", {"texte": t}, 10)
+    return "Réponse affichée dans sa bulle. Continue la tâche."
+
+
 def outil_question(a):
     """Pose une question à la personne sans couper la séance : la bulle le dit, la discussion s'ouvre dans Pocketgeist.
     Attend sa réponse 4 min au plus ; sinon PAUSE (rappeler avec la même question attend encore, sans la reposer)."""
@@ -705,6 +714,10 @@ OUTILS = {
                              "action": {"type": "string"}, "data": {"type": "string"}, "package": {"type": "string"}, "extras": {"type": "object"}}, ["type"]),
     "telephone_sequence": (outil_sequence, "Enchaîne plusieurs actions sûres d'un coup (plus rapide : l'écran n'est relu qu'à la fin). actions = liste de {\"action\": \"appuyer|glisser|geste|touche|ecrire|ouvrir|raccourci|attendre\", + les mêmes paramètres que l'outil correspondant} ; attendre : secondes. S'arrête à la première erreur. Seulement quand chaque étape est prévisible ; sinon une action à la fois.",
                            {"actions": {"type": "array", "items": {"type": "object"}}}, ["actions"]),
+    "telephone_repondre": (outil_repondre, "Répondre à ce que la personne t'a écrit depuis sa bulle (💬 « La personne t'écrit ») : "
+                           "texte = ta réponse, courte, dans sa langue. Elle s'affiche dans sa bulle et sa page des échanges, avec un son ; "
+                           "la séance continue (rien n'attend). Pour une décision dont tu as besoin, c'est telephone_question.",
+                           {"texte": {"type": "string"}}, ["texte"]),
     "telephone_question": (outil_question, "Tu as besoin d'une décision ou d'une information de la personne pendant la tâche (un cas imprévu, un choix, "
                            "une donnée que tu n'as pas) ? Pose-lui la question ici au lieu de couper la séance : la séance attend, la bulle le dit, "
                            "elle répond dans Pocketgeist, l'outil te rend sa réponse et tu continues. question = une phrase claire, dans sa langue, "

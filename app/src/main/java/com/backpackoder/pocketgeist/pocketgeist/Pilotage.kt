@@ -421,6 +421,21 @@ object Pilotage {
 
     fun prendreMessages(): List<String> = generateSequence { messagesADonner.poll() }.toList()
 
+    /** L'IA répond à ce que la personne lui a écrit (18/12/2026) : la réponse s'affiche dans la bulle et en haut de la page
+     *  des échanges. Avant, l'IA répondait dans sa conversation, que la personne ne voit pas depuis son téléphone. */
+    @Volatile var derniereReponseIA = ""
+        private set
+    fun repondreALaPersonne(c: Context, texte: String, distante: Boolean = false): Boolean {
+        val t = texte.trim().take(2000)
+        if (t.isEmpty() || (!seanceOuverte && !distante)) return false
+        echanges.add(Echange(t, ""))
+        derniereReponseIA = t
+        Journal.note("reponse_ia")
+        Sons.demande(c)
+        annoncer("💬 " + t)
+        return true
+    }
+
     /** Le bouton des échanges : la page s'ouvre, et l'IA attend pendant que j'écris (quel que soit le mode). */
     fun ouvrirEchanges() {
         if (seanceOuverte && !enPause()) { pausePourEcrire = true; mettreEnPause() }
@@ -1108,7 +1123,7 @@ object Pilotage {
     fun signalerSansEcran() { if (derniereActionEcran != 0L) { derniereActionEcran = 0L; principal.post { actualiserHalo(); majFiche() } } }
     /** L'IA veut l'écran alors que je m'en sers (geste il y a moins de 4 s) : elle me redemande la main (▶). */
     fun redemanderEcran(): String? {
-        val dernierGeste = synchronized(gestes) { gestes.lastOrNull()?.second }
+        val dernierGeste = synchronized(gestes) { gestes.lastOrNull { it.first != "volume" }?.second }
         if (!Regles.redemanderEcran(ecranPris(), seanceOuverte, enPause(), dernierGeste, SystemClock.elapsedRealtime(), maxOf(accordA, repriseA))) return null
         pauseJusqua = Long.MAX_VALUE; raisonPause = "ecran"; repliParBouton = false
         Journal.note("pause", "raison" to "ecran")
@@ -1450,10 +1465,16 @@ object Pilotage {
         val type = when {
             classe.contains("recent", ignoreCase = true) -> "recentes"
             paquet == accueil -> "accueil"
-            paquet == "com.android.systemui" -> if (SystemClock.elapsedRealtime() - derniereToucheVolume < 3_000) "volume" else "volet"
+            paquet == "com.android.systemui" && classe.contains("volume", ignoreCase = true) -> "volume"
+            paquet == "com.android.systemui" -> "volet"
             else -> "systeme"
         }
-        if (paquet == accueil || systeme) gesteUtilisateur(service, type)
+        // le panneau du son apparaît parfois avant que la touche de volume (ou le changement de volume) soit vu : on
+        // décide 0,4 s plus tard (sinon « volet » mettait en pause pendant que je réglais le son, 18/12/2026)
+        if (type == "volet") principal.postDelayed({
+            gesteUtilisateur(service, if (SystemClock.elapsedRealtime() - derniereToucheVolume < 3_000) "volume" else "volet")
+        }, 400)
+        else if (paquet == accueil || systeme) gesteUtilisateur(service, type)
     }
 
     /** Tout geste de l'utilisateur (toucher, bouton, écran éteint ou rallumé, accueil…) : pause si c'est le réglage. */
@@ -1464,6 +1485,8 @@ object Pilotage {
         if (quand - derniereActionIA < MARGE_GESTE_IA_MS) return // l'IA vient d'agir : c'est elle
         if (type == "volume") derniereToucheVolume = quand
         synchronized(gestes) { gestes.addLast(type to quand); while (gestes.size > 20) gestes.removeFirst() }
+        // le volume (touches et panneau du son) ne touche pas à l'écran de l'IA : je règle le son sans la mettre en pause (18/12/2026)
+        if (type == "volume") return
         if (droit != null) return // la personne vient répondre dans la bulle : pas une pause
         if (!Regles.gesteMetEnPause(distant, ecranPris())) return // l'IA travaille sans mon écran (fichiers, réflexion) : je peux me servir du téléphone
         if (quand - repriseA < 300) return
@@ -1493,6 +1516,15 @@ object Pilotage {
             addAction(android.content.Intent.ACTION_USER_PRESENT)
         }
         try { service.registerReceiver(r, filtre); recepteurEcran = r } catch (_: Exception) { }
+        // le volume a changé (touches, panneau du son, casque) : ce n'est pas un geste sur l'écran (18/12/2026)
+        val volume = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: android.content.Intent?) { derniereToucheVolume = SystemClock.elapsedRealtime() }
+        }
+        try {
+            val f = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            if (android.os.Build.VERSION.SDK_INT >= 33) service.registerReceiver(volume, f, Context.RECEIVER_NOT_EXPORTED)  // envoyé par Android lui-même
+            else service.registerReceiver(volume, f)
+        } catch (_: Exception) { }
     }
 
     // ---- Capteur de toucher -------------------------------------------------------------------------------------

@@ -91,6 +91,7 @@ object Regles {
     const val ECRAN_TENU_MS = 5_000L
     /** Je me sers de mon écran si j'ai fait un geste il y a moins de 4 s : l'IA me redemande la main. */
     const val GESTE_RECENT_MS = 4_000L
+    const val APRES_ACCORD_MS = 2_000L
     /** Sans aucun signe de vie de l'IA pendant 3 min, la séance se termine (conversation fermée sans finir). */
     const val SEANCE_EXPIRATION_MS = 180_000L
     /** Une pause qui attend la personne dure plus longtemps (10 min) avant d'abandonner. */
@@ -99,11 +100,12 @@ object Regles {
     fun ecranPris(utilise: Boolean, derniereActionEcran: Long, maintenant: Long) =
         utilise && maintenant - derniereActionEcran < ECRAN_TENU_MS
 
-    /** L'IA veut l'écran : faut-il me redemander la main (je m'en sers en ce moment) ? Le toucher qui vient de donner l'accord ou
-     *  d'appuyer sur ▶ (avant « depuis », + 300 ms) ne compte pas : il remettait en pause aussitôt, plusieurs fois d'affilée (19/11/2026). */
+    /** L'IA veut l'écran : faut-il me redemander la main (je m'en sers en ce moment) ? Ce qui suit l'accord ou ▶ de moins de
+     *  2 s ne compte pas : le toucher lui-même, puis la bulle qui se replie et l'écran d'accueil qui revient (le téléphone les
+     *  signale comme des gestes). Avec 300 ms, la pause revenait trois fois d'affilée sur un téléphone (19/11 puis 17/12/2026). */
     fun redemanderEcran(pris: Boolean, seanceOuverte: Boolean, enPause: Boolean, dernierGeste: Long?, maintenant: Long, depuis: Long = 0L) =
         !pris && seanceOuverte && !enPause && dernierGeste != null && maintenant - dernierGeste <= GESTE_RECENT_MS &&
-            dernierGeste > depuis + 300
+            dernierGeste > depuis + APRES_ACCORD_MS
 
     /** Mes gestes mettent-ils en pause ? Seulement si l'IA tient l'écran, et jamais pour une séance sur un autre appareil. */
     fun gesteMetEnPause(distant: Boolean, pris: Boolean) = !distant && pris

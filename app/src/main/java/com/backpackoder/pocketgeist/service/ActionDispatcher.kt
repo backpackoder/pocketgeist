@@ -361,6 +361,11 @@ class ActionDispatcher(
                     .put("etat", if (pilote.enPause() && pilote.raisonPause == "arret") "arret" else pilote.questionEtat)
                     .put("reponse", if (pilote.questionEtat == "repondue") pilote.questionReponse else ""))
             }
+            "session/reponse" -> { // l'IA répond à un message de la personne : dans sa bulle et la page des échanges
+                val c = com.backpackoder.pocketgeist.pocketgeist.Pilotage.contexte()
+                if (c != null && com.backpackoder.pocketgeist.pocketgeist.Pilotage.repondreALaPersonne(c, params.optString("texte"))) ApiResponse.Success("ok")
+                else ApiResponse.Error("Pas de séance ouverte, ou texte vide.")
+            }
             "session/question_retirer" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.retirerQuestion(); ApiResponse.Success("ok") }
             "session/etat" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.presenceIA(); ApiResponse.RawObject(org.json.JSONObject()
                 .put("pause", com.backpackoder.pocketgeist.pocketgeist.Pilotage.enPause())
