@@ -440,6 +440,7 @@ def decrire(action, d, p):
             return f"Écrit dans « {t} »" if t else "Écrit dans un champ"
         return {"lire": "Lit la page", "retour": "Revient à la page précédente", "capture": "Regarde la page",
                 "defiler": "Fait défiler la page", "touche": f"Appuie sur {d.get('nom', '')}".strip(),
+                "cliquer_ici": "Clique dans la page", "taper": "Tape au clavier", "choisir": f"Choisit « {str(d.get('option', ''))[:40]} »",
                 "onglets": "Regarde les onglets", "onglet": "Change d'onglet", "nouvel_onglet": "Ouvre un nouvel onglet",
                 "fermer_onglet": "Ferme un onglet", "telecharger": "Télécharge un fichier",
                 "telechargements": "Regarde les fichiers téléchargés"}.get(action, "")
@@ -494,12 +495,52 @@ def faire(action, d):
             p.mouse.wheel(0, dy)
         p.wait_for_timeout(400)
         return lire(p)
-    if action == "touche":  # Enter, Tab, Escape, PageDown, ArrowDown…
+    if action == "cliquer_ici":  # comme un doigt ou une souris : un clic à un endroit de l'écran (x, y de la capture)
+        x, y = float(d["x"]), float(d["y"])
+        e = p.evaluate_handle("([x, y]) => document.elementFromPoint(x, y)", [x, y]).as_element()
+        if e is not None:
+            if connexion(e) and not r["connexion_ia"]:
+                raise Refus("CONNEXION_PROTEGEE: se connecter à un compte est réservé à la personne (À toi).")
+            if sensible(e) and not r["envoi_ia"]:
+                raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
+                            "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
+        p.mouse.click(x, y)
+        try:
+            p.wait_for_load_state("domcontentloaded", timeout=8000)
+        except Exception:
+            pass
+        return lire(p)
+    if action == "taper":  # comme un clavier : tape le texte là où se trouve le curseur (listes, calendriers, champs spéciaux)
+        if p.evaluate("() => !!document.activeElement && document.activeElement.type === 'password'") and not r["mdp_ia"]:
+            raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
+        p.keyboard.type(str(d.get("texte", "")), delay=40)
+        return lire(p)
+    if action == "choisir":  # une liste déroulante : choisit l'option par son texte (ou sa valeur)
+        e = element(p, par_texte(p, {"n": d.get("n"), "texte": d.get("champ") or ""}) if d.get("n") in (None, "") else d["n"])
+        voulu = str(d.get("option", ""))
+        try:
+            e.select_option(label=voulu, timeout=5000)
+        except Exception:
+            try:
+                e.select_option(value=voulu, timeout=5000)
+            except Exception:
+                options = e.evaluate("s => Array.from(s.options || []).map(o => o.label)")
+                proches = [o for o in options if voulu.lower() in o.lower()]
+                if len(proches) != 1:
+                    raise Refus(f"Option introuvable ou ambiguë : « {voulu} ». Options proches : " + ", ".join(proches[:15] or options[:15]))
+                e.select_option(label=proches[0], timeout=5000)
+        return lire(p)
+    if action == "touche":  # Enter, Tab, Escape, PageDown, ArrowDown… ou n'importe quelle touche (a, F, Control+a…)
         nom = str(d.get("nom") or "")
-        if nom not in TOUCHES:
-            raise Refus("Touche inconnue : " + ", ".join(sorted(TOUCHES)) + ".")
-        if nom == "Enter" and not r["connexion_ia"] and p.evaluate("() => !!document.querySelector('input[type=password]')"):
+        if nom not in TOUCHES and not re.fullmatch(r"((Control|Alt|Shift|Meta)\+)*([^\s+]|F\d{1,2}|[A-Z][A-Za-z]+)", nom):
+            raise Refus("Touche inconnue : " + ", ".join(sorted(TOUCHES)) + ", une lettre ou un chiffre, avec Control+ / Shift+ / Alt+ si besoin.")
+        if nom.split("+")[-1] in ("Enter", "Return") and not r["connexion_ia"] and p.evaluate("() => !!document.querySelector('input[type=password]')"):
             raise Refus("CONNEXION_PROTEGEE: valider une page de connexion est réservé à la personne (À toi).")
+        if nom.split("+")[-1] in ("Enter", "Return", "Space", " ") and not r["envoi_ia"]:
+            focus = p.evaluate_handle("() => document.activeElement").as_element()
+            if focus is not None and sensible(focus):  # Entrée sur « Envoyer » vaut un clic sur « Envoyer »
+                raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
+                            "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
         p.keyboard.press(nom)
         try:
             p.wait_for_load_state("domcontentloaded", timeout=8000)
@@ -565,7 +606,7 @@ def faire(action, d):
 
 # les actions de l'IA : une autre est refusée tout de suite, sans demander l'accord de la personne pour rien (16/11/2026 :
 # un essai d'action retirée a ouvert une séance acceptée qui n'a rien fait pendant 3 min)
-ACTIONS = {"ouvrir", "lire", "cliquer", "ecrire", "retour", "defiler", "touche", "onglets", "onglet", "fermer_onglet",
+ACTIONS = {"ouvrir", "lire", "cliquer", "cliquer_ici", "ecrire", "taper", "choisir", "retour", "defiler", "touche", "onglets", "onglet", "fermer_onglet",
            "nouvel_onglet", "garder_onglet", "capture", "telecharger", "telechargements"}
 # hors du navigateur (sans le fil de Playwright) : récupérer un fichier téléchargé, attendre, l'aide
 ACTIONS_SERVEUR = {"fichier", "effacer_telechargement", "attendre", "aide", "apercu_telephone"}
@@ -575,7 +616,9 @@ AIDE = {
     "actions": {
         "ouvrir": {"adresse": "https://…"}, "lire": {}, "cliquer": {"n": "15 ou 2.15", "ou texte": "texte du bouton ou du lien"},
         "ecrire": {"n": "numéro du champ", "ou champ": "étiquette du champ", "texte": "ce qu'il faut écrire"},
-        "retour": {}, "defiler": {"vers": "haut|bas|debut|fin", "ou dy": 700}, "touche": {"nom": "Enter|Tab|Escape|PageDown|ArrowDown…"},
+        "cliquer_ici": {"x": "abscisse dans la capture", "y": "ordonnée dans la capture"},
+        "taper": {"texte": "tapé au clavier là où est le curseur"}, "choisir": {"n": "numéro de la liste déroulante", "ou champ": "son étiquette", "option": "texte de l'option"},
+        "retour": {}, "defiler": {"vers": "haut|bas|debut|fin", "ou dy": 700}, "touche": {"nom": "Enter|Tab|Escape|ArrowDown|a|F|Control+a…"},
         "onglets": {}, "onglet": {"n": 2}, "nouvel_onglet": {"adresse": "…"}, "fermer_onglet": {"n": 2}, "garder_onglet": {},
         "capture": {}, "telecharger": {"n": "…", "ou texte": "…"}, "telechargements": {},
         "fichier": {"nom": "…"}, "effacer_telechargement": {"nom": "…", "sha256": "…"},
@@ -584,6 +627,7 @@ AIDE = {
         "a_toi": {"texte": "le geste à faire par la personne"}, "question": {"question": "…", "choix": ["…"]}, "repondre": {"texte": "ta réponse à ce qu'elle t'a écrit"}, "terminer": {},
     },
     "conseils": ["cliquer, ecrire, retour, defiler, touche renvoient déjà la page relue : pas besoin de lire après.",
+                 "Comme un humain quand un élément ne se laisse pas faire (calendrier, case dans un cadre, bouton dessiné) : capture, puis cliquer_ici x y et taper ; une liste déroulante : choisir.",
                  "Pour attendre que la personne finisse quelque chose (connexion), attendre plutôt que relire en boucle.",
                  "Un fichier à télécharger : telecharger, puis fichier (nom) pour le récupérer et effacer_telechargement (nom, sha256) une fois vérifié.",
                  "Voir une page à la taille d'un téléphone : apercu_telephone (navigateur caché, capture et texte), jamais une page "
