@@ -261,6 +261,20 @@ def _ecran() -> dict:
     return {"adresse": distant.adresse_vue(True) if distant.voir else "", "mains": True, "occupe": occupe, "nom": distant.nom}
 
 
+def _reduire_bientot() -> None:
+    """Après ma réponse à l'IA (ou « Reprendre ») : la fenêtre se réduit, pour ne plus être devant l'écran où l'IA
+    travaille (23/12/2026). Un instant d'attente : la page reçoit d'abord sa réponse."""
+    def faire():
+        time.sleep(0.4)
+        try:
+            h = fenetre_appli()
+            if h:
+                ctypes.windll.user32.ShowWindow(h, 6)  # SW_MINIMIZE
+        except Exception:
+            pass
+    threading.Thread(target=faire, daemon=True).start()
+
+
 def _taille_fenetre(grande: bool) -> None:
     """La page « Écran du NAS » prend tout l'écran ; en revenant aux autres pages, la fenêtre reprend sa taille."""
     try:
@@ -547,9 +561,11 @@ def action(d: dict) -> dict:
     elif quoi == "ecrire_ia":  # la page des échanges : un message à l'IA, sans question de sa part
         if not s.ecrire_a_l_ia(str(d.get("texte") or "")):
             return {"erreur": _pg.texte("Aucune IA ne travaille en ce moment.", "No AI is working right now.", "Ninguna IA está trabajando ahora.")}
+        _reduire_bientot()
     elif quoi == "repondre_question":  # « ✓ Répondre et reprendre » de la page de la question
         if not s.repondre_question(str(d.get("texte") or "")):
             return {"erreur": "plus de question"}
+        _reduire_bientot()
     elif quoi == "fini":  # mon tour sur l'écran du NAS est fini : l'IA reprend
         if s.pause == "a_toi":
             s.reprendre()
@@ -557,6 +573,7 @@ def action(d: dict) -> dict:
         s.pause_pour_ecrire = False
         if s.pause in ("manuelle", "utilisateur", "ecran"):  # jamais un « À toi » ni une question : ils ont leur bouton
             s.reprendre()
+            _reduire_bientot()
     elif quoi == "arreter":
         from windows_mcp.pocketgeist import panneau
 

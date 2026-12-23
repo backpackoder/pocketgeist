@@ -185,7 +185,9 @@ class QuestionActivity : AppCompatActivity() {
         if (Pilotage.questionEtat == "attente") Pilotage.repondreQuestion(this, texte) else Pilotage.ecrireALIA(this, texte)
         champ.clearFocus()
         (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(champ.windowToken, 0)
-        finish() // la bulle revient, la séance reprend
+        // la page s'en va et l'écran revient à l'appli où travaille l'IA (sa propre tâche : jamais Pocketgeist derrière,
+        // 23/12/2026) ; la bulle revient, la séance reprend
+        finishAndRemoveTask()
     }
 
     // écran de Pocketgeist : protégé comme ses réglages

@@ -172,6 +172,7 @@
             android:name=".ui.QuestionActivity"
             android:theme="@style/Theme.Pocketgeist"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize"
             android:exported="false" />
