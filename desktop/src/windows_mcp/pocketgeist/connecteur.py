@@ -145,12 +145,24 @@ def compte_appareils() -> dict:
 
 
 def compte_ouvrir(appareil: str) -> dict:
-    """Ouvre la page d'un cloud du compte dans le navigateur de Windows, par le tunnel du connecteur (de n'importe où)."""
+    """Ouvre un appareil du compte (la page d'un cloud, l'écran d'un téléphone ou d'un PC), par le tunnel du connecteur
+    (de n'importe où), dans une fenêtre d'appli comme Mon cloud : pas un onglet du navigateur de la personne (26/12/2026)."""
     r = _appel_compte("/compte/ouvrir", {"appareil": str(appareil)[:64]})
     if r.get("url", "").startswith(adresse() + "/c/"):
-        import webbrowser
+        import subprocess
 
-        webbrowser.open(r["url"])
+        from windows_mcp.pocketgeist import fenetre as _f
+
+        edge = _f._edge()
+        if edge:
+            _f.PROFIL.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen([edge, f"--app={r['url']}", f"--user-data-dir={_f.PROFIL}", "--no-first-run",
+                              "--no-default-browser-check", "--disable-features=Translate", "--disable-extensions",
+                              "--disable-sync", "--window-size=1280,860"], creationflags=0x08000000)
+        else:
+            import webbrowser
+
+            webbrowser.open(r["url"])
         return {"ok": True}
     return r
 
