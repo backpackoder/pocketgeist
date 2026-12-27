@@ -16,6 +16,7 @@ from windows_mcp import pocketgeist as _pg
 
 SESSION = "tutoriel"
 en_cours = False
+tient_ecran = False  # pendant les étapes de la bulle et de la pause, un clic à côté met en pause
 _fil: threading.Thread | None = None
 
 
@@ -45,7 +46,7 @@ def _cible(nom: str):
 
 
 def _derouler() -> None:
-    global en_cours
+    global en_cours, tient_ecran
     from windows_mcp.pocketgeist import panneau
 
     s = _pg.seance
@@ -66,7 +67,7 @@ def _derouler() -> None:
         panneau.noter("tutoriel : " + traceback.format_exc())
     finally:
         panneau.cible_tuto = None
-        en_cours = False
+        en_cours = tient_ecran = False
         if s.active() and s.pilote == SESSION:
             s.arreter("fini")
 
@@ -135,6 +136,8 @@ def _etape_bulle(s, panneau, consigne: str, cible, fait) -> None:
 
 
 def _etapes(s, panneau) -> None:
+    global tient_ecran
+    tient_ecran = True
     R = _pg.R
     # 1) déplacer la bulle
     d0 = panneau.deplacements
@@ -163,32 +166,10 @@ def _etapes(s, panneau) -> None:
             vu["cache"] = True
         return vu["cache"] and R.get("texte_visible", True)
 
-    _etape_bulle(s, panneau, _t("Clique sur le petit bouton de la bulle pour cacher le texte : une pastille rouge compte "
-                                "alors ce que tu n'as pas lu. Clique encore dessus pour le remettre (raccourci : Ctrl+Alt+M)",
-                                "Click the small button on the bubble to hide the text: a red badge then counts what you "
-                                "haven't read. Click it again to show it (shortcut: Ctrl+Alt+M)",
-                                "Haz clic en el botoncito de la burbuja para ocultar el texto: una pastilla roja cuenta "
-                                "lo que no has leído. Haz clic otra vez para mostrarlo"),
+    _etape_bulle(s, panneau, _t("Clique sur le petit bouton de la bulle pour cacher le texte, puis clique encore pour le remettre",
+                                "Click the small button on the bubble to hide the text, then click it again to bring it back",
+                                "Haz clic en el botoncito de la burbuja para ocultar el texto y otra vez para mostrarlo"),
                  lambda: panneau.cibles.get("infos") or panneau.cibles.get("bulle"), cache_puis_remis)
-    # 4 bis) le bouton de mode : on l'essaie une fois, puis on revient au mode de départ
-    depart = _pg.QUAND_JE_TOUCHE
-    vu_mode = {"change": False}
-
-    def mode_change_puis_remis():
-        if _pg.QUAND_JE_TOUCHE != depart:
-            vu_mode["change"] = True
-        return vu_mode["change"] and _pg.QUAND_JE_TOUCHE == depart
-
-    _etape_bulle(s, panneau, _t("Clique sur la bulle, puis sur le bouton aux deux ronds : en mode à deux, tu gardes la "
-                                "souris et le clavier et l'IA continue (le bouton devient violet). Clique encore sur la "
-                                "bulle et ce bouton pour revenir (raccourci : Ctrl+Alt+D)",
-                                "Click the bubble, then the two-rings button: in together mode you keep the mouse and "
-                                "keyboard and the AI carries on (the button turns purple). Click the bubble and that "
-                                "button again to go back (shortcut: Ctrl+Alt+D)",
-                                "Haz clic en la burbuja y luego en el botón de los dos círculos: en modo a dos conservas "
-                                "el ratón y el teclado y la IA sigue (el botón se vuelve violeta). Haz clic otra vez en "
-                                "la burbuja y ese botón para volver (atajo: Ctrl+Alt+D)"),
-                 lambda: panneau.cibles.get("mode") or panneau.cibles.get("bulle"), mode_change_puis_remis)
     # 5) la pause : un seul essai
     if _pg.QUAND_JE_TOUCHE == "pause":
         s.consigner(_t("Clique n'importe où sur l'écran (pas sur la bulle), ou appuie sur une touche : dès que tu "
@@ -197,43 +178,33 @@ def _etapes(s, panneau) -> None:
                        "pantalla (no en la burbuja), o pulsa una tecla: en cuanto haces clic o tecleas, la IA se pausa"))
         panneau.cible_tuto = None
         _attendre(lambda: s.pause == "utilisateur", s)
-        s.consigner(_t("✓ Bien vu : c'est en pause. Pendant une session, un clic, une touche ou un mouvement de souris "
-                       "hors de la bulle met en pause (ici, seulement un clic ou une touche, pour que tu atteignes la "
-                       "bulle) ; Ctrl+Alt+P met aussi en pause, Ctrl+Alt+S arrête l'IA. Appuie sur ▶ (entouré en orange) "
-                       "pour reprendre",
-                       "✓ Well spotted: it's paused. During a session, a click, a key or a mouse move outside the bubble "
-                       "pauses (here, only a click or a key, so you can reach the bubble); Ctrl+Alt+P also pauses, "
-                       "Ctrl+Alt+S stops the AI. Press ▶ (circled in orange) to resume",
-                       "✓ Bien visto: está en pausa. Durante una sesión, un clic, una tecla o un movimiento del ratón "
-                       "fuera de la burbuja pausa (aquí, solo un clic o una tecla, para que llegues a la burbuja); "
-                       "Ctrl+Alt+P también pausa, Ctrl+Alt+S detiene la IA. Pulsa ▶ (rodeado en naranja) para reanudar"))
+        s.consigner(_t("✓ Bien vu : c'est en pause. Une touche fait pareil. Appuie sur ▶ (entouré en orange) pour reprendre",
+                       "✓ Well spotted: it's paused. A key does the same. Press ▶ (circled in orange) to resume",
+                       "✓ Bien visto: está en pausa. Una tecla hace lo mismo. Pulsa ▶ (rodeado en naranja) para reanudar"))
         panneau.cible_tuto = _cible("lecture")
         _attendre(lambda: not s.pause, s)
         _bravo(s, pause=0.6)
+    tient_ecran = False  # la suite se clique dans Pocketgeist
     # 6) « À toi »
     panneau.cible_tuto = _cible("lecture")
-    s.a_toi_texte = _t("quand une IA te demande un geste qu'elle ne peut pas faire (mot de passe, fenêtre "
-                       "administrateur), le texte commence par « À toi » et ce qu'il faut toucher est entouré en orange. "
-                       "Ici, il n'y a rien d'autre à faire",
-                       "when an AI asks you for a gesture it can't do (password, administrator window), the text starts "
-                       "with “Your turn” and what to click is circled in orange. Here there is nothing else to do",
-                       "cuando una IA te pide un gesto que no puede hacer (contraseña, ventana de administrador), el "
-                       "texto empieza por «Te toca» y lo que hay que tocar está rodeado en naranja. Aquí no hay nada más "
-                       "que hacer")
+    s.a_toi_texte = _t("quand l'IA a besoin d'un geste de toi (un mot de passe, par exemple), le texte commence par « À toi » "
+                       "et l'endroit à cliquer est entouré en orange. Ici, il n'y a rien à faire",
+                       "when the AI needs you to do something (a password, for example), the text starts with “Your turn” "
+                       "and the place to click is circled in orange. Nothing to do here",
+                       "cuando la IA necesita un gesto tuyo (una contraseña, por ejemplo), el texto empieza por «Te toca» "
+                       "y el sitio donde hacer clic se rodea en naranja. Aquí no hay nada que hacer")
     s.consigner(_t(f"À toi : {s.a_toi_texte}", f"Your turn: {s.a_toi_texte}", f"Te toca: {s.a_toi_texte}"))
     s.mettre_en_pause("a_toi")
     _attendre(lambda: s.pause != "a_toi", s)
     _bravo(s)
     # 7) la fenêtre de Pocketgeist et ses réglages
     panneau.ouvrir_fenetre("accueil")
-    s.consigner(_t("Voici la fenêtre de Pocketgeist (toujours dans le menu Démarrer). Clique sur "
-                   "Réglages, en bas à droite : c'est là que tu choisis l'accord, la pause, les sons, les "
-                   "protections et les applis interdites à l'IA",
-                   "Here is the Pocketgeist window (always in the Start menu). Click Settings at the "
-                   "bottom right: that's where you choose consent, pause, sounds, protections and the apps the AI may not "
-                   "use", "Esta es la ventana de Pocketgeist (siempre en el menú Inicio). Haz clic en "
-                   "Ajustes, abajo a la derecha: ahí eliges el permiso, la pausa, los sonidos, las "
-                   "protecciones y las apps prohibidas a la IA"))
+    s.consigner(_t("Voici la fenêtre de Pocketgeist. Clique sur Réglages (entouré en orange) : tu y choisis ce que l'IA peut "
+                   "faire, et quand elle doit te demander",
+                   "Here is the Pocketgeist window. Click Settings (circled in orange): that is where you choose what the AI "
+                   "can do, and when it must ask you",
+                   "Esta es la ventana de Pocketgeist. Haz clic en Ajustes (rodeado en naranja): ahí eliges qué puede hacer "
+                   "la IA y cuándo debe preguntarte"))
     time.sleep(0.6)
     from windows_mcp.pocketgeist import fenetre
 

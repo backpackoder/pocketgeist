@@ -32,16 +32,31 @@ object Etapes {
 
     private fun fiche(a: Activity) = a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}")))
 
+    /** [essai] : 0 rien encore, 1 l'accessibilité vient d'être ouverte, 2 la fiche de l'appli vient d'être ouverte. */
+    internal fun <T> ordreAccessibilite(essai: Int, restreint: Boolean, activer: T, debloquer: T): List<T> = when {
+        !restreint || essai == 0 -> listOf(activer)
+        essai == 1 -> listOf(debloquer, activer)
+        else -> listOf(activer, debloquer)
+    }
+
     /** [demanderNotifs] : la demande d'autorisation d'Android (elle appartient à l'écran). */
     fun manquantes(a: Activity, demanderNotifs: () -> Unit): List<Etape> {
         val l = ArrayList<Etape>()
         fun s(id: Int) = a.getString(id)
         val a11y = accessibiliteActive(a)
-        if (!a11y) l += Etape(s(if (Coupures.enCours(a)) R.string.pg_coupure_remettre else R.string.pg_guide_a11y), "♿  " + s(R.string.pg_guide_a11y_bouton)) { a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        // appli téléchargée depuis un navigateur : Android grise l'accessibilité (« Paramètre restreint »). Le menu
-        // « Autoriser les paramètres restreints » n'apparaît dans la fiche de l'appli qu'APRÈS ce premier refus : l'étape
-        // vient donc juste après celle de l'accessibilité, jamais avant (vérifié le 27/11/2026)
-        if (!a11y && !Coupures.enCours(a) && parametresRestreints(a)) l += Etape(s(R.string.pg_guide_restreint_etape), "📱  " + s(R.string.pg_guide_restreint_bouton)) { fiche(a) }
+        val prefs = a.getSharedPreferences("pocketgeist", android.content.Context.MODE_PRIVATE)
+        fun essai(n: Int) = prefs.edit().putInt("a11y_essai", n).apply()
+        // appli téléchargée depuis un navigateur : Android grise l'accessibilité (« Paramètre restreint ») et n'ajoute
+        // « Autoriser les paramètres restreints » à la fiche de l'appli qu'APRÈS ce premier refus (vérifié le 27/11/2026). Il ne
+        // dit pas à l'appli si c'est levé : l'ordre suit donc ce que la personne vient de faire (27/12/2026). D'abord
+        // l'accessibilité seule ; revenue sans l'avoir activée, la fiche passe devant ; la fiche ouverte, l'accessibilité repasse devant.
+        if (!a11y) {
+            val coupure = Coupures.enCours(a)
+            val activer = Etape(s(if (coupure) R.string.pg_coupure_remettre else R.string.pg_guide_a11y), "♿  " + s(R.string.pg_guide_a11y_bouton)) {
+                essai(1); a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            val debloquer = Etape(s(R.string.pg_guide_restreint_etape), "📱  " + s(R.string.pg_guide_restreint_bouton)) { essai(2); fiche(a) }
+            l += ordreAccessibilite(prefs.getInt("a11y_essai", 0), !coupure && parametresRestreints(a), activer, debloquer)
+        }
         // le téléphone a déjà coupé l'appli : le réglage du fabricant qui l'évite (une fois ouvert, l'étape disparaît)
         Coupures.demarrageAuto(a)?.let { i -> l += Etape(s(R.string.pg_coupure_etape), "✓  " + s(R.string.pg_guide_autoriser)) { Coupures.demarrageAutoVu(a); a.startActivity(i) } }
         val pm = a.getSystemService(android.os.PowerManager::class.java)

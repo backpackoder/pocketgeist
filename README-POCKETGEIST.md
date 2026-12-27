@@ -46,6 +46,8 @@ Trois onglets : **Appareils · Accueil (au milieu) · Réglages** ; PC en fenêt
 
 - **Coupure par le téléphone** (`pocketgeist/Coupures.kt`) : un arrêt forcé (nettoyage de la mémoire, économie de batterie du fabricant) retire l'accessibilité à l'appli sans prévenir ; une mise à jour, non (les deux vérifiés sur le téléphone virtuel). Le journal note `service_demarre` (avec la fin précédente de l'appli), `service_detache` et `service_coupe` (avec la cause donnée par Android). L'accueil dit « Pocketgeist est désactivé », comment le réactiver, et propose le réglage de démarrage automatique du fabricant quand il existe. Si l'appli tourne encore au moment de la coupure, une notification le dit, une seule fois.
 - **Attente de l'accord** : par le serveur local, la requête de l'IA attend la réponse de la personne (20 s au plus, trois à la fois) au lieu d'être refusée puis rappelée toutes les 2 s. Le journal ne garde qu'une ligne par attente, puis `attente_repetee` avec le nombre de rappels.
+- **Premier démarrage** (`Etapes.kt`) : l'étape « Android bloque ce réglage » n'apparaît qu'après un premier essai d'activer l'accessibilité, puis l'ordre suit ce que la personne vient de faire (Android ne dit pas à l'appli si le blocage est levé).
+- **Tutoriel** : pendant les étapes de la bulle et de la pause, il tient l'écran (`Tutoriel.tientEcran`, PC : `tutoriel.tient_ecran`), sinon un toucher n'y met pas en pause et il reste bloqué. À refaire en entier, sur un téléphone vierge et sur le PC, après tout changement de la bulle ou de ses boutons.
 - **Erreurs surmontées** (`Journal.ignoree`, sur le PC `erreurs.py`) : l'endroit, le type et le nombre, une ligne par heure ; jamais le message de l'erreur.
 
 ## Voir et piloter cet appareil depuis un autre (1.62.0)

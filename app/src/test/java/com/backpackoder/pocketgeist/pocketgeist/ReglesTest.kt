@@ -142,4 +142,11 @@ class ReglesTest {
         assertEquals(0 to 80, Regles.placeLaPlusProche(0 to 50, places) { it.second != 40 })
         assertEquals(null, Regles.placeLaPlusProche(0 to 50, places) { false })
     }
+
+    @Test fun `les etapes de l accessibilite suivent ce que la personne vient de faire`() {
+        assertEquals(listOf("a"), Etapes.ordreAccessibilite(0, true, "a", "d"))
+        assertEquals(listOf("d", "a"), Etapes.ordreAccessibilite(1, true, "a", "d"))
+        assertEquals(listOf("a", "d"), Etapes.ordreAccessibilite(2, true, "a", "d"))
+        assertEquals(listOf("a"), Etapes.ordreAccessibilite(1, false, "a", "d"))
+    }
 }

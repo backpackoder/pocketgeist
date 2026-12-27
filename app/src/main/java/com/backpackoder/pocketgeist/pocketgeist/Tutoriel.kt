@@ -36,8 +36,6 @@ object Tutoriel {
 
     private var deplacements0 = 0
     private var cacheVu = false
-    private var mode0 = true
-    private var modeChange = false
 
     private val ETAPES: List<Etape> = listOf(
         Etape.Bulle(R.string.pg_tuto_bouger, { Pilotage.Cible.BULLE }) { Pilotage.deplacements > deplacements0 },
@@ -47,18 +45,15 @@ object Tutoriel {
             if (!Pilotage.ficheVisible(it)) cacheVu = true
             cacheVu && Pilotage.ficheVisible(it)
         },
-        // le bouton de mode : on l'essaie une fois, puis on revient au mode de départ
-        Etape.Bulle(R.string.pg_tuto_mode, { if (Pilotage.bulleEstOuverte()) Pilotage.Cible.MODE else Pilotage.Cible.BULLE }) {
-            val m = Pilotage.pauseSiUtilisateur(it)
-            if (m != mode0) modeChange = true
-            modeChange && m == mode0
-        },
         // un seul essai (toucher) ; les boutons et le volet font pareil, c'est dit sans les faire essayer un par un
         Etape.Geste(R.string.pg_tuto_toucher, setOf("toucher")),
         Etape.AToi(R.string.pg_tuto_a_toi),
-        Etape.Info(R.string.pg_tuto_assistant, R.string.pg_assistant_titre),
+        Etape.Info(R.string.pg_tuto_assistant, R.string.pg_cia_titre),
         Etape.Reglages(R.string.pg_tuto_reglages),
     )
+
+    /** Un toucher à côté met en pause pendant ces étapes seulement ; ensuite la personne doit pouvoir toucher Pocketgeist. */
+    fun tientEcran() = enCours && ETAPES.getOrNull(index).let { it is Etape.Bulle || it is Etape.Geste }
 
     private enum class Phase { CONSIGNE, REUSSI, ERREUR, TRANSITION, FIN }
     private var index = -1
@@ -161,17 +156,17 @@ object Tutoriel {
         if (k >= ETAPES.size) return fin(c)
         when (val e = ETAPES[k]) {
             is Etape.Bulle -> {
-                deplacements0 = Pilotage.deplacements; cacheVu = false; mode0 = Pilotage.pauseSiUtilisateur(c); modeChange = false
+                deplacements0 = Pilotage.deplacements; cacheVu = false
                 Pilotage.consigneTuto(c.getString(e.texte))
                 Pilotage.cibleTuto = { e.cible()?.let { Pilotage.rectCible(it) } }
             }
             is Etape.Geste -> { Pilotage.cibleTuto = null; Pilotage.consigneTuto(c.getString(e.texte)) }
             is Etape.AToi -> { Pilotage.cibleTuto = { Pilotage.rectCible(Pilotage.Cible.REPRENDRE) }; Pilotage.aToi(c.getString(e.texte)) }
             is Etape.Info -> {
-                if (!Pilotage.pocketgeistDevant()) Pilotage.ouvrirPocketgeist()
+                if (!Pilotage.pocketgeistDevant() || Pilotage.reglagesPocketgeistOuverts) Pilotage.ouvrirPocketgeist() // sur l'accueil
                 Pilotage.consigneTuto(c.getString(e.texte))
                 Pilotage.mettreEnPause() // ▶ dans la bulle : « j'ai lu »
-                val nom = c.getString(e.element)
+                val nom = c.getString(e.element) + "|" + c.getString(R.string.pg_assistant_titre) // pas encore d'IA : le choix ; sinon : le champ
                 Pilotage.cibleTuto = { Pilotage.rectElement(nom) }
             }
             is Etape.Reglages -> {

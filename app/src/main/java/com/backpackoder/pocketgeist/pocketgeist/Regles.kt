@@ -115,10 +115,10 @@ object Regles {
         ouverte && !tacheEnCours && ((!enPause && silence > SEANCE_EXPIRATION_MS) ||
             (enPause && raisonPause != "arret" && silence > SEANCE_EXPIRATION_PAUSE_MS))
 
-    /** Délai avant de réessayer la liaison avec l'appareil distant : double à chaque échec, de 15 s à 5 min. */
     /** La place la plus proche de [actuelle] parmi [places] où rien ne gêne ; null : il n'y en a pas. */
     fun placeLaPlusProche(actuelle: Pair<Int, Int>, places: List<Pair<Int, Int>>, libre: (Pair<Int, Int>) -> Boolean): Pair<Int, Int>? =
         places.sortedBy { (x, y) -> Math.hypot((x - actuelle.first).toDouble(), (y - actuelle.second).toDouble()) }.firstOrNull(libre)
 
+    /** Délai avant de réessayer la liaison avec l'appareil distant : double à chaque échec, de 15 s à 5 min. */
     fun prochaineAttente(attente: Long) = minOf(attente * 2, 300_000L).coerceAtLeast(15_000L)
 }

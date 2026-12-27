@@ -864,7 +864,12 @@ class Seance:
         return any(t >= limite and (souris or sorte != "souris") for sorte, t in list(self.gestes))
 
     def ecran_pris(self) -> bool:
-        """L'IA tient l'écran : elle s'en est servie il y a moins de 5 s (elle enchaîne souvent geste, lecture, geste)."""
+        """L'IA tient l'écran : elle s'en est servie il y a moins de 5 s (elle enchaîne souvent geste, lecture, geste).
+        Le tutoriel le tient pendant les étapes de la bulle et de la pause : sans ça, un clic n'y mettait jamais en pause et il restait bloqué."""
+        from windows_mcp.pocketgeist import tutoriel
+
+        if tutoriel.tient_ecran:
+            return True
         return bool(self.derniere_action_ecran) and time.monotonic() - self.derniere_action_ecran < 5
 
     def geste_utilisateur(self, sorte: str = "geste") -> None:

@@ -514,6 +514,7 @@ object Pilotage {
         val c = contexteService ?: return
         val i = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return
         i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        i.putExtra(Onglets.EXTRA, Onglets.ACCUEIL) // sa page d'accueil, même si les réglages étaient ouverts
         derniereActionIA = SystemClock.elapsedRealtime() // ce n'est pas un geste de la personne
         try { c.startActivity(i) } catch (e: Exception) { Journal.ignoree("Pilotage.ouvrirPocketgeist", e) }
     }
@@ -544,7 +545,7 @@ object Pilotage {
 
     // ---- Surbrillance : un cadre orange qui pulse autour de ce que la personne doit toucher ----
     // Le tutoriel donne sa cible (la bulle, le texte, ▶…) ; une IA la donne par « element » de telephone_a_toi.
-    enum class Cible { BULLE, TEXTE, REPLIER, INFOS, MODE, REPRENDRE, ARRET }
+    enum class Cible { BULLE, TEXTE, REPLIER, INFOS, REPRENDRE, ARRET }
     @Volatile var cibleTuto: (() -> android.graphics.Rect?)? = null
         set(v) { field = v; principal.post { majSurbrillance() } }
     @Volatile private var cibleAToi: String? = null
@@ -562,7 +563,6 @@ object Pilotage {
         Cible.TEXTE -> rectVue(ficheCadre)
         Cible.REPLIER -> rectVue(boutonReplier)
         Cible.INFOS -> rectVue(boutonInfos)
-        Cible.MODE -> if (bulleOuverte) rectVue(boutonMode) else null
         Cible.REPRENDRE -> if (bulleOuverte) rectVue(boutonPause) else rectVue(fantome)
         Cible.ARRET -> if (bulleOuverte) rectVue(boutonArret) else rectVue(fantome)
     }
@@ -1119,7 +1119,9 @@ object Pilotage {
     @Volatile var ecranUtilise = false
     @Volatile private var derniereActionEcran = 0L
     /** L'IA tient l'écran : elle s'en est servie il y a moins de 5 s (elle enchaîne souvent geste, lecture, geste). */
-    fun ecranPris() = Regles.ecranPris(ecranUtilise, derniereActionEcran, SystemClock.elapsedRealtime())
+    /** Le tutoriel tient l'écran pendant les étapes de la bulle et de la pause : sans ça, toucher l'écran n'y mettait jamais en pause et il restait
+     *  bloqué à cette étape (27/12/2026). */
+    fun ecranPris() = Tutoriel.tientEcran() || Regles.ecranPris(ecranUtilise, derniereActionEcran, SystemClock.elapsedRealtime())
     fun signalerEcranLu() {
         val etait = ecranPris(); ecranUtilise = true; derniereActionEcran = SystemClock.elapsedRealtime()
         relire = false
@@ -1614,7 +1616,6 @@ object Pilotage {
 
     private var menu: android.widget.FrameLayout? = null
     private var boutonInfos: android.widget.ImageView? = null
-    private var boutonMode: android.widget.ImageView? = null
     private var boutonSon: android.widget.ImageView? = null
     private var boutonVoir: android.widget.ImageView? = null
     private var boutonEchanges: android.widget.ImageView? = null // toujours là pendant une séance : écrire à l'IA
@@ -1871,17 +1872,6 @@ object Pilotage {
             setFicheVisible(service, !ficheVisible(service)); majBoutonInfos(); majPastilles(); majFiche()
             if (bulleOuverte) ouvrirBulle(densite) // les boutons se replacent : le texte vient de changer
         }
-        // quatrième bouton : mode pause (toucher met en pause) ou mode à deux (on touche, l'IA continue) ; violet = à deux
-        val mode = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_mode, service.getString(com.backpackoder.pocketgeist.R.string.pg_mode_bouton))
-        fun couleurMode() { (mode.background as? android.graphics.drawable.GradientDrawable)?.setColor(if (pauseSiUtilisateur(service)) 0xEE3A3F55.toInt() else 0xEE7C5CFA.toInt()) }
-        couleurMode()
-        mode.setOnClickListener {
-            val deux = pauseSiUtilisateur(service)
-            setPauseSiUtilisateur(service, !deux); couleurMode()
-            Journal.note("mode", "mode" to if (deux) "a_deux" else "pause")
-            etiquette(service, service.getString(if (deux) com.backpackoder.pocketgeist.R.string.pg_mode_deux else com.backpackoder.pocketgeist.R.string.pg_mode_pause), null)
-            repliParBouton = true; fermerBulle(densite, force = true)
-        }
         // le son : même réglage que « Sons du pilotage »
         val son = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_son, service.getString(com.backpackoder.pocketgeist.R.string.pg_son_couper))
         son.setOnClickListener {
@@ -1930,7 +1920,7 @@ object Pilotage {
         boutonValider = valider; boutonRefuser = refuser; boutonArret = arret; boutonToujours = toujours
         // une seule liste pour les boutons de la bulle et ceux posés dans son cadre (26/11/2026 : un bouton ajouté à l'une
         // et pas à l'autre faisait planter l'ouverture de la bulle)
-        val tousLesBoutons = listOf(son, mode, voir, echangesB, appareil, arret, pause, annuler, valider, toujours, refuser, ici, appli)
+        val tousLesBoutons = listOf(son, voir, echangesB, appareil, arret, pause, annuler, valider, toujours, refuser, ici, appli)
         tousLesBoutons.forEach { cadreMenu.addView(it, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), gauche)) }
         boutonsBulle.clear(); boutonsBulle.addAll(tousLesBoutons)
         // le nom écrit sous les deux boutons du choix
@@ -2073,7 +2063,7 @@ object Pilotage {
         try {
             wm.addView(cadreMenu, pMenu); menu = cadreMenu; menuParams = pMenu
             wm.addView(cadre, params); bulle = cadre; bulleParams = params; boutonPause = pause; boutonAnnuler = annuler; fantome = f
-            boutonInfos = infos; boutonMode = mode; majBoutonInfos()
+            boutonInfos = infos; majBoutonInfos()
         } catch (e: Exception) { Journal.ignoree("Pilotage.onAnimationEnd", e) }
         creerFiche(service, wm)
         Distant.demarrer(service)
@@ -2237,7 +2227,7 @@ object Pilotage {
         else if (demandeAccord && choixAppareil) listOfNotNull(boutonRefuser, boutonIci, boutonAppli)
         else if (demandeAccord) listOfNotNull(boutonSon, boutonRefuser, boutonValider) else boutonsBulle.filter {
             it != boutonValider && it != boutonRefuser && it != boutonToujours && it != boutonAppareil && it != boutonIci && it != boutonAppli && (it != boutonAnnuler || AgentIA.enCours || annulationPossible(c)) &&
-                (it != boutonVoir || distant) && it != boutonMode
+                (it != boutonVoir || distant)
         }
 
     private fun ouvrirBulle(densite: Float) {
