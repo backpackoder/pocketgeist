@@ -15,13 +15,13 @@ import androidx.core.content.ContextCompat
 import com.backpackoder.pocketgeist.R
 
 /**
- * La barre d'onglets du bas (01/12/2026) : Accueil, Mon cloud, Réglages. La même barre, construite ici, sur l'accueil
- * (MainActivity : Accueil et Mon cloud) et sur les Réglages (SettingsActivity, un écran à part, ouvert en fondu).
- * Retour : d'abord la feuille ouverte, puis la page, puis le premier onglet ; sur Accueil, l'appli passe derrière.
+ * La barre d'onglets du bas (01/12/2026) : Appareils, Accueil (au milieu, 27/12/2026), Réglages. La même barre, construite ici,
+ * sur l'accueil (MainActivity : Accueil et Appareils) et sur les Réglages (SettingsActivity, un écran à part, ouvert en fondu).
+ * Retour : d'abord la feuille ouverte, puis la page, puis Accueil ; sur Accueil, l'appli passe derrière.
  */
 object Onglets {
     const val ACCUEIL = 0
-    const val MONCLOUD = 1
+    const val APPAREILS = 1
     const val REGLAGES = 2
     const val EXTRA = "pg_onglet"
 
@@ -42,8 +42,8 @@ object Onglets {
             setBackgroundColor(couleur(R.color.pg_carte)); setPadding(dp(6), dp(6), dp(6), dp(8))
         }
         val elements = listOf(
+            Triple(APPAREILS, R.drawable.ic_pg_appareils, R.string.pg_onglet_appareils),
             Triple(ACCUEIL, R.drawable.ic_pg_accueil, R.string.pg_onglet_accueil),
-            Triple(MONCLOUD, R.drawable.ic_pg_appareils, R.string.pg_onglet_appareils), // « Appareils » : navigateur, Mon cloud, autres appareils (16/12/2026)
             Triple(REGLAGES, R.drawable.ic_pg_reglages, R.string.pg_reglages),
         )
         val pastilles = ArrayList<View>(); val icones = ArrayList<ImageView>(); val libelles = ArrayList<TextView>()

@@ -253,7 +253,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val entete = e.colonne.getChildAt(0)
         // l'essentiel d'abord ; les autorisations Android seulement s'il en manque une, sinon dans « Avancé » (05/11/2026)
         val manque = !sansRestrictionBatterie() || !notifsAutorisees()
-        val compte = CarteCompte(this, e) // le compte d'abord : il relie les appareils (16/12/2026)
+        val compte = CarteCompte(this, e).also { carteCompte = it } // le compte d'abord : il relie les appareils (16/12/2026)
         val principales = listOf(vue(compte.carte), vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue), vue(apparence)) + (if (manque) listOf(vue(perms)) else emptyList())
         val cloud = carteCloud()
         val ajout = e.carte(getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail))
@@ -387,6 +387,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesPocketgeistOuverts = true
         config.addListener(this)
         rafraichir()
+        carteCompte?.afficher()
         com.backpackoder.pocketgeist.pocketgeist.MiseAJour.ecouteur = majApropos
         majApropos?.invoke()
         // « Toutes sauf 2 » / « Seulement 3 »
@@ -403,9 +404,12 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         super.onPause()
     }
 
+    override fun onDestroy() { carteCompte?.detruire(); super.onDestroy() }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private lateinit var e: com.backpackoder.pocketgeist.pocketgeist.Ecran
+    private var carteCompte: CarteCompte? = null
     private var resumeApplis: android.widget.TextView? = null
     private lateinit var etatConnecteur: android.widget.TextView
 

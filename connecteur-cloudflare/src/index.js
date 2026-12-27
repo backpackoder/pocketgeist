@@ -179,6 +179,12 @@ export default {
         const r = await rpc(registre(env), "/compte_retirer", { id, secret, autre: String(d.appareil || "") });
         return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
       }
+      if (p === "/compte/renommer" && req.method === "POST") { // le nom d'un appareil du compte (sans « appareil » : celui qui demande)
+        const [id, secret] = authAppareil(req, url);
+        const d = await req.json().catch(() => ({}));
+        const r = await rpc(registre(env), "/compte_renommer", { id, secret, autre: String(d.appareil || ""), nom: String(d.nom || "") });
+        return r.ok ? json({ ok: true, nom: r.nom }) : json({ erreur: r.raison || "refusé" }, r.raison ? 400 : 401);
+      }
       // --- tunnel d'un cloud (16/12/2026) : le kit s'y branche ; les appareils du même compte ouvrent sa page
       if (p === "/tunnel/source") {
         const [id, secret] = authAppareil(req, url);
@@ -752,6 +758,16 @@ export class Registre {
         if (!c || !c.appareils.includes(cible)) return json({ ok: false });
         await this.quitterCompte(cible);
         return json({ ok: true });
+      }
+      case "/compte_renommer": { // soi-même, ou un autre appareil du même compte ; ce nom remplace celui d'avant partout
+        if (!(await okApp())) return json({ ok: false });
+        const nom = String(d.nom || "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 40);
+        if (!nom) return json({ ok: false, raison: "nom" });
+        const moi = await this.s.get("app:" + d.id), cible = d.autre || d.id;
+        const a = cible === d.id ? moi : await this.s.get("app:" + cible);
+        if (!moi.compte || !a || a.compte !== moi.compte) return json({ ok: false });
+        a.nom = nom; await this.s.put("app:" + cible, a);
+        return json({ ok: true, nom });
       }
       case "/compte_ouvrir": { // un appareil du compte demande à ouvrir la page d'un cloud du même compte
         if (!(await okApp())) return json({ ok: false });

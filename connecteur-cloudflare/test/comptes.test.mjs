@@ -156,3 +156,15 @@ test("trames du tunnel : genre, numéro, contenu", async () => {
   assert.equal(t.genre, T.REP_MORCEAU); assert.equal(t.id, 70000); assert.deepEqual([...t.contenu], [1, 2, 3]);
   assert.equal(new TextDecoder().decode(lireTrame(trame(T.WS_TEXTE, 1, "é")).contenu), "é");
 });
+
+test("renommer un appareil du compte : soi-même, un autre, jamais celui d'un autre compte ni un nom vide", async () => {
+  const { r, a, b } = await deux();
+  await lier(r, a); await lier(r, b);
+  assert.equal((await appel(r, "/compte_renommer", { ...a, nom: "  Mon\ntéléphone " })).nom, "Mon téléphone");
+  assert.ok((await appel(r, "/compte_renommer", { ...a, autre: b.id, nom: "Bureau" })).ok);
+  assert.deepEqual((await appel(r, "/compte_appareils", { ...b })).appareils.map((x) => x.nom), ["Mon téléphone", "Bureau"]);
+  assert.equal((await appel(r, "/compte_renommer", { ...a, nom: "   " })).raison, "nom");
+  await lier(r, b, H2);
+  assert.equal((await appel(r, "/compte_renommer", { ...a, autre: b.id, nom: "Volé" })).ok, false);
+  assert.equal((await appel(r, "/compte_renommer", { id: a.id, secret: "faux", nom: "X" })).ok, false);
+});

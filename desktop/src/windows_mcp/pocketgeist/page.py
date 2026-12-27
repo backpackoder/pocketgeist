@@ -127,7 +127,7 @@ button.b.mini{padding:6px 12px;font-size:13px;margin-left:6px}
 @keyframes apparait{from{opacity:0}}
 .modal{background:var(--carte);border:1px solid var(--bord);border-radius:22px;padding:22px;width:min(420px,88vw);animation:monte .25s}
 .modal h3{margin:0 0 8px;font-size:19px}
-/* la barre d'onglets du bas : Accueil, Mon cloud, Réglages (comme l'appli du téléphone, 01/12/2026) */
+/* la barre d'onglets du bas : Appareils, Accueil, Réglages (comme l'appli du téléphone) */
 .onglets{display:flex;background:var(--carte);border-top:1px solid var(--bord);padding:6px 6px 8px;flex:none}
 .onglets.cache{display:none}
 .onglet{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:transparent;color:var(--doux);cursor:pointer;
@@ -140,8 +140,6 @@ font:500 12.5px "Segoe UI",sans-serif;padding:2px 0;border-radius:14px;min-heigh
 .vide-etat{text-align:center;padding:30px 22px}.vide-etat h2{font:700 20px "Segoe UI Variable Display","Segoe UI",sans-serif;margin:10px 0 6px}
 .grand-icone{width:64px;height:64px;margin:0 auto;border-radius:20px;display:grid;place-items:center;color:var(--accent);
 background:color-mix(in srgb,var(--violet) 12%,transparent)}.grand-icone svg{width:34px;height:34px}
-.appareil-mc{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid var(--bord)}.appareil-mc:first-of-type{border-top:0}
-.appareil-mc .pastille{margin-top:0}.appareil-mc .t{flex:1}.appareil-mc .t b{display:block;font-weight:500}.appareil-mc .t span{color:var(--doux);font-size:13px}
 .adresse{font:13px Consolas,"Cascadia Mono",monospace;color:var(--doux);overflow-wrap:anywhere;user-select:text}
 /* la feuille du bas (choix, liaison) : monte du bas, se ferme en touchant le fond */
 .fond-feuille{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-end;justify-content:center;background:transparent;transition:background .22s}
@@ -150,6 +148,34 @@ background:color-mix(in srgb,var(--violet) 12%,transparent)}.grand-icone svg{wid
 width:min(560px,100%);max-height:90vh;overflow-y:auto;transform:translateY(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);box-shadow:0 -10px 40px #0005}
 .fond-feuille.ouverte .feuille{transform:none}
 .poignee{width:42px;height:4px;border-radius:4px;background:var(--bord);margin:0 auto 14px}
+.onglets .marque{display:none}
+/* ordinateur (fenêtre large, souris) : le menu à gauche comme Mon cloud, le contenu centré, les feuilles au milieu
+   (27/12/2026 : sinon, l'écran du téléphone étiré sur toute la largeur) */
+@media (min-width:900px) and (hover:hover){
+ body{flex-direction:row-reverse}
+ .onglets{flex-direction:column;justify-content:flex-start;gap:6px;width:260px;border-top:0;border-right:1px solid var(--bord);padding:18px 14px}
+ .onglets .marque{display:flex;align-items:center;gap:10px;font:700 19px "Segoe UI Variable Display","Segoe UI",sans-serif;padding:2px 8px 16px;
+  margin-bottom:6px;border-bottom:1px solid var(--bord);color:var(--texte)}
+ .onglets .marque img{width:30px;height:30px}
+ .onglet{flex:none;flex-direction:row;justify-content:flex-start;gap:12px;font-size:15px;min-height:48px;padding:0 10px;text-align:left;
+  transition:background .15s}
+ .onglets .marque{order:-2}.onglet.o-accueil{order:-1}
+ .onglet .pas{width:34px;height:34px;border-radius:11px}
+ .onglet:hover{background:color-mix(in srgb,var(--texte) 5%,transparent)}.onglet:hover .pas{background:transparent}
+ .onglet.actif{background:var(--carte2)}.onglet.actif .pas{background:transparent;animation:none}
+ main{padding:34px 48px 40px}
+ main>*,main>.entete,main>.section,main>.carte{max-width:1040px;margin-left:auto;margin-right:auto}
+ main>.section{padding:0 4px}
+ .entete img{display:none}
+ .choix{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+ .fond-feuille{align-items:center}
+ .feuille{border-bottom:1px solid var(--bord);border-radius:22px;transform:translateY(14px) scale(.98);opacity:0;
+  transition:transform .2s cubic-bezier(.2,.8,.2,1),opacity .2s;box-shadow:0 20px 60px #0006}
+ .fond-feuille.ouverte .feuille{opacity:1}
+ .feuille .poignee{display:none}.feuille{padding:22px 24px}
+ .partage-bandeau{left:280px}
+ .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px;align-items:start}.grille .carte{margin-bottom:0}
+}
 .feuille h3{margin:0 0 6px;font-size:19px}.feuille .titre-champ{font-weight:600;font-size:13.5px;margin:14px 2px 6px}
 .feuille .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .feuille .actions .b{min-width:120px;justify-content:center}
@@ -209,6 +235,10 @@ button.rond{padding:0;font:inherit;flex:none}
 .t-act.derniere{color:var(--texte)}.t-act.derniere .t-num{color:var(--accent);opacity:1}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .ligne-appareil{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--bord)}.ligne-appareil:last-of-type{border-bottom:0}
+.tete-appareil{display:flex;align-items:center;gap:14px;margin-bottom:8px}.tete-appareil .ic{font-size:28px;line-height:1}.tete-appareil .t{min-width:0}
+.tete-appareil h2{font:700 18px "Segoe UI Variable Display","Segoe UI",sans-serif;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tete-appareil span{font-size:13px;color:var(--doux)}.tete-appareil span.en-ligne{color:var(--ok)}
+.ligne-appareil .t b{font-weight:500}.ligne-appareil button.mini{margin-left:0;min-height:38px;white-space:nowrap}
 .ligne-appareil .ic{font-size:20px}.ligne-appareil .t{flex:1;min-width:0}.ligne-appareil .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ligne-appareil .t span{font-size:12.5px;color:var(--doux)}.ligne-appareil .t span.en-ligne{color:var(--ok)}
 .compte-connecte{display:flex;align-items:center;gap:8px;margin-bottom:6px}.compte-connecte .pastille{width:9px;height:9px;flex:none;margin-top:0}
@@ -254,15 +284,16 @@ async function majAction(quoi){MAJ=await api('maj',{quoi});dessiner(true);clearI
 async function api(nom,d){const r=await fetch('/pocketgeist/api/'+nom,{method:d?'POST':'GET',headers:{'X-Pocketgeist-Jeton':J,'Content-Type':'application/json'},body:d?JSON.stringify(d):undefined});return r.json()}
 const R=()=>E.reglages, A=()=>E.assistant;
 const ROUE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
-const NUAGE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7.5 19h9.25a4.25 4.25 0 0 0 .6-8.46A6 6 0 0 0 5.7 9.4 4.8 4.8 0 0 0 7.5 19z"/></svg>';
 const MAISON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>';
 /* les onglets ont remplacé la roue dentée de l'en-tête (comme sur le téléphone) : seules les pages du dessous ont ← */
 function entete(titre,sous,retour){return `<div class="entete">${retour?`<div class="rond retour" onclick="aller('${retour}')">←</div>`:page==='accueil'?'<img src="/pocketgeist/icone.png" alt="">':''}<div><h1>${titre}</h1>${sous?`<div class="sous">${sous}</div>`:''}</div></div>`}
-const ONGLETS=[['accueil',MAISON,()=>T('Accueil','Home','Inicio')],['moncloud',NUAGE,()=>T('Mon cloud','My cloud','Mi nube')],['reglages',ROUE,()=>T('Réglages','Settings','Ajustes')]];
+const ECRANS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="2.5" y="4.5" width="14" height="10" rx="1.5"/><path d="M6.5 18.5h6"/><rect x="15.5" y="9.5" width="6" height="11" rx="1.5" fill="var(--carte)"/></svg>';
+/* Appareils, Accueil au milieu, Réglages (27/12/2026), comme sur le téléphone ; dans le menu de gauche, Accueil est en haut */
+const ONGLETS=[['appareils',ECRANS,()=>T('Appareils','Devices','Dispositivos')],['accueil',MAISON,()=>T('Accueil','Home','Inicio')],['reglages',ROUE,()=>T('Réglages','Settings','Ajustes')]];
 function dessinerOnglets(){const n=$('#onglets');if(!n)return;const vu=ONGLETS.some(o=>o[0]===page);n.classList.toggle('cache',!vu);if(!vu)return;
  const cle=L+'|'+page;if(n.dataset.cle===cle)return;n.dataset.cle=cle;
  /* la roue garde son id « roue » : le tutoriel l'entoure (fenetre.cible("reglages")) */
- n.innerHTML=ONGLETS.map(([p,ic,t])=>`<button class="onglet ${p===page?'actif':''}" ${p==='reglages'?'id="roue"':''} onclick="aller('${p}')"><span class="pas">${ic}</span>${t()}</button>`).join('')}
+ n.innerHTML='<div class="marque"><img src="/pocketgeist/icone.png" alt="">Pocketgeist</div>'+ONGLETS.map(([p,ic,t])=>`<button class="onglet o-${p} ${p===page?'actif':''}" ${p==='reglages'?'id="roue"':''} onclick="aller('${p}')"><span class="pas">${ic}</span>${t()}</button>`).join('')}
 function aller(p){page=p;const m=$('#m');m.classList.add('anime');dessiner(true);m.scrollTop=0;setTimeout(()=>m.classList.remove('anime'),450)}
 function inter(cle,titre,detail){return `<div class="ligne" onclick="basculer('${cle}')"><div class="t"><b>${titre}</b>${detail?`<span>${detail}</span>`:''}</div><label class="inter" onclick="event.preventDefault()"><input type="checkbox" ${(cle==='_connecteur'?E.connecteur.actif:R()[cle])?'checked':''}><i></i></label></div>`}
 const AVERT={partage_sans_demander:T('Tout appareil connecté à ton compte Pocketgeist pourra voir et piloter ce PC sans que tu aies à accepter. Garde ton adresse e-mail à l\'abri.','Any device signed in to your Pocketgeist account will be able to see and control this PC without you accepting. Keep your email address safe.','Cualquier dispositivo conectado a tu cuenta de Pocketgeist podrá ver y controlar este PC sin que tengas que aceptar. Protege tu correo.'),console_ia:T('L\'IA pourra lancer du code dans une page où tu es connecté : ce code agit avec ton compte (supprimer, envoyer, payer…). Active-le seulement si tu fais confiance à l\'IA que tu utilises, et lis ce qu\'elle annonce avant de l\'autoriser.','The AI will be able to run code in a page where you are signed in: that code acts with your account (delete, send, pay…). Only turn this on if you trust the AI you use, and read what it announces before allowing it.','La IA podrá ejecutar código en una página donde has iniciado sesión: ese código actúa con tu cuenta (borrar, enviar, pagar…). Actívalo solo si confías en la IA que usas y lee lo que anuncia antes de permitirlo.'),install_ia:T('L\'IA pourra agir dans les installations sans te demander. Un programme peut lire tes données ou coûter de l\'argent : active-le seulement si tu fais confiance à l\'IA que tu utilises.','The AI will be able to act in installers without asking you. A program can read your data or cost money: only turn this on if you trust the AI you use.','La IA podrá actuar en las instalaciones sin preguntarte. Un programa puede leer tus datos o costar dinero: actívalo solo si confías en la IA que usas.'),
@@ -302,10 +333,9 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  else{titre=T('Prêt','Ready','Listo');det=T('Aucune IA ne pilote ce PC. Quand une IA voudra la main, la bulle te demandera ton accord.','No AI is controlling this PC. When one wants control, the bubble will ask for your consent.','Ninguna IA controla este PC. Cuando una quiera el control, la burbuja te pedirá permiso.')}
  if(s.active&&s.distant&&s.pause==='a_toi'){p='attention vit';titre=T('À toi','Your turn','Te toca');det=T('Va sur le navigateur de l\'IA. Quand c\'est fait : « J\'ai fini ».','Go to the AI\'s browser. When done: “I\'m done”.','Ve al navegador de la IA. Cuando acabes: «He terminado».')}
  else if(s.active&&s.distant&&!s.pause){p='ok vit';const N=esc((E.ecran&&E.ecran.nom)||T('appareil distant','remote device','dispositivo remoto'));titre=T(`${q} travaille ailleurs`,`${q} is working elsewhere`,`${q} trabaja en otro sitio`);det=T(`Sur : ${N}. Tu peux aller sur son navigateur à tout moment.`,`On: ${N}. You can go to its browser at any time.`,`En: ${N}. Puedes ir a su navegador en cualquier momento.`)}
- const vueB=(E.ecran&&E.ecran.adresse)||(E.moncloud||{}).relie?`<button class="b" onclick="ouvrirVue()">🌐 ${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}</button>`:'';
+ const vueB=s.active&&s.distant&&((E.ecran&&E.ecran.adresse)||(E.moncloud||{}).relie)?`<button class="b" onclick="ouvrirVue()">🌐 ${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}</button>`:'';
  if(s.active&&s.distant&&s.pause==='a_toi')btn=`<div class="boutons">${vueB}<button class="b second" onclick="action('fini')">✓ ${T('J\'ai fini','I\'m done','He terminado')}</button></div>`;
  else if(s.active)btn=`<div class="boutons">${vueB}<button class="b second" onclick="action('pause')">${s.pause?T('▶ Reprendre','▶ Resume','▶ Reanudar'):T('⏸ Pause','⏸ Pause','⏸ Pausa')}</button><button class="b danger" onclick="action('arreter')">${T('■ Arrêter l\'IA','■ Stop the AI','■ Detener la IA')}</button></div>`;
- else if(vueB)btn=`<div class="boutons">${vueB}</div>`; // le navigateur de l'IA, toujours à portée, même sans séance
  const ann=s.active&&s.annonces.length?`<ul class="annonces">${s.annonces.slice(-6).map((a,i,t)=>`<li><b>${s.premier+s.annonces.length-t.length+i}</b>${esc(a)}</li>`).join('')}</ul>`:'';
  const a=A();
  return entete('Pocketgeist Desktop',T('Une IA voit et pilote ce PC, avec ton accord','An AI sees and controls this PC, with your consent','Una IA ve y controla este PC, con tu permiso'))+
@@ -315,16 +345,8 @@ accueil(){const s=E.seance,q=esc(s.qui);let p='',titre,det,btn='';
  <li>${T('Sur la page qui s\'ouvre, tape le code :','On the page that opens, type the code:','En la página que se abre, escribe el código:')} <button class="b mini" onclick="montrerCode()">🔢 ${T('Afficher le code','Show the code','Mostrar el código')}</button></li>
  <li>${T('Demande à Claude : « regarde mon écran ». La bulle te demandera ton accord.','Ask Claude: “look at my screen”. The bubble will ask for your consent.','Pide a Claude: «mira mi pantalla». La burbuja te pedirá permiso.')}</li></ol>
  <div class="doux petit" style="margin-top:8px">${T('Une autre IA (clé d\'API, ton serveur) : Avancé → Assistant.','Another AI (API key, your server): Advanced → Assistant.','Otra IA (clave de API, tu servidor): Avanzado → Asistente.')}</div></div>`:''}
- ${carteNavigateur()}
- ${carteCompte()}
- <div class="section">${T('Langue','Language','Idioma')}</div><div class="carte">${choix('langue',[['auto',T('Celle de Windows','Windows language','La de Windows'),''],['fr','Français',''],['en','English',''],['es','Español','']])}</div>
- <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),'']])}</div>
- <details class="plus" ${window.plusOuvert?'open':''} ontoggle="window.plusOuvert=this.open"><summary>${T('Avancé','Advanced','Avanzado')}</summary>
- <div class="section">${T('Assistant','Assistant','Asistente')}</div>
- <div class="carte"><div class="ligne" onclick="aller('assistant')"><div class="t"><b>${T('Donner un ordre à ton IA','Give your AI an order','Dar una orden a tu IA')}</b><span>${a.configure?T('Marche avec ','Runs on ','Funciona con ')+(a.moteur==='serveur'?T('mon serveur','my server','mi servidor'):esc(a.modeles[a.modele]||a.modele)):T('Pas encore réglé : une clé d\'API ou ton serveur','Not set up yet: an API key or your server','Aún sin configurar: una clave de API o tu servidor')}</span></div><div class="chev">›</div></div></div>
- <div class="section">${T('Découvrir','Discover','Descubrir')}</div>
- <div class="carte"><b style="font-size:16px">${T('Découvrir Pocketgeist','Discover Pocketgeist','Descubrir Pocketgeist')}</b><div class="doux petit" style="margin-top:4px">${T('Deux minutes pour essayer la bulle, l\'accord, le texte, la pause et l\'arrêt, comme si une IA pilotait le PC.','Two minutes to try the bubble, consent, text, pause and stop, as if an AI were controlling the PC.','Dos minutos para probar la burbuja, el permiso, el texto, la pausa y la parada, como si una IA controlara el PC.')}</div><div class="boutons"><button class="b" id="tuto" onclick="action('tutoriel')" ${E.tutoriel?'disabled':''}>${E.tutoriel?T('Tutoriel en cours…','Tutorial running…','Tutorial en curso…'):T('Lancer le tutoriel','Start the tutorial','Iniciar el tutorial')}</button></div></div>
- <div class="carte"><b style="font-size:16px">${T('Raccourcis','Shortcuts','Atajos')}</b><div class="doux petit" style="margin-top:6px">Ctrl+Alt+P : ${T('pause / reprendre','pause / resume','pausa / reanudar')}<br>Ctrl+Alt+S : ${T('arrêter l\'IA','stop the AI','detener la IA')}<br>Ctrl+Alt+D : ${T('changer de mode (pause / à deux)','switch mode (pause / together)','cambiar de modo (pausa / a dos)')}<br>Ctrl+Alt+B : ${T('montrer / cacher les boutons','show / hide the buttons','mostrar / ocultar los botones')}<br>Ctrl+Alt+H : ${T('montrer / cacher les raccourcis','show / hide the shortcuts','mostrar / ocultar los atajos')}<br>Ctrl+Alt+Y / N : ${T('autoriser / refuser','allow / refuse','permitir / rechazar')}<br>Ctrl+Alt+M : ${T('montrer / cacher le texte de la bulle','show / hide the bubble text','mostrar / ocultar el texto de la burbuja')}<br>${T('Échap : pause pendant un geste de l\'IA','Esc: pause during an AI gesture','Esc: pausa durante un gesto de la IA')}</div></div>
+ <div class="grille"><div class="carte"><div class="ligne" onclick="aller('assistant')"><div class="t"><b>💬 ${T('Donner un ordre à ton IA','Give your AI an order','Dar una orden a tu IA')}</b><span>${a.configure?T('Marche avec ','Runs on ','Funciona con ')+(a.moteur==='serveur'?T('mon serveur','my server','mi servidor'):esc(a.modeles[a.modele]||a.modele)):T('Pas encore réglé : une clé d\'API ou ton serveur','Not set up yet: an API key or your server','Aún sin configurar: una clave de API o tu servidor')}</span></div><div class="chev">›</div></div></div><div class="carte"><b style="font-size:16px">${T('Découvrir Pocketgeist','Discover Pocketgeist','Descubrir Pocketgeist')}</b><div class="doux petit" style="margin-top:4px">${T('Deux minutes pour essayer la bulle, l\'accord, le texte, la pause et l\'arrêt, comme si une IA pilotait le PC.','Two minutes to try the bubble, consent, text, pause and stop, as if an AI were controlling the PC.','Dos minutos para probar la burbuja, el permiso, el texto, la pausa y la parada, como si una IA controlara el PC.')}</div><div class="boutons"><button class="b" id="tuto" onclick="action('tutoriel')" ${E.tutoriel?'disabled':''}>${E.tutoriel?T('Tutoriel en cours…','Tutorial running…','Tutorial en curso…'):'▶ '+T('Lancer le tutoriel','Start the tutorial','Iniciar el tutorial')}</button></div></div></div>
+ <div class="section">${T('Raccourcis','Shortcuts','Atajos')}</div><div class="carte"><div class="doux petit">Ctrl+Alt+P : ${T('pause / reprendre','pause / resume','pausa / reanudar')}<br>Ctrl+Alt+S : ${T('arrêter l\'IA','stop the AI','detener la IA')}<br>Ctrl+Alt+D : ${T('changer de mode (pause / à deux)','switch mode (pause / together)','cambiar de modo (pausa / a dos)')}<br>Ctrl+Alt+B : ${T('montrer / cacher les boutons','show / hide the buttons','mostrar / ocultar los botones')}<br>Ctrl+Alt+H : ${T('montrer / cacher les raccourcis','show / hide the shortcuts','mostrar / ocultar los atajos')}<br>Ctrl+Alt+Y / N : ${T('autoriser / refuser','allow / refuse','permitir / rechazar')}<br>Ctrl+Alt+M : ${T('montrer / cacher le texte de la bulle','show / hide the bubble text','mostrar / ocultar el texto de la burbuja')}<br>${T('Échap : pause pendant un geste de l\'IA','Esc: pause during an AI gesture','Esc: pausa durante un gesto de la IA')}</div></div>
  <div class="pied">Pocketgeist Desktop ${esc(versionCourte())}</div>`},
 assistant(){const a=A();
  if(!a.configure)return entete(T('Assistant','Assistant','Asistente'),'', 'accueil')+
@@ -346,7 +368,7 @@ historique(){const a=A();return entete(T('Historique','History','Historial'),'',
  ${a.sessions.length?`<div class="boutons"><button class="b second" onclick="confirmer(T('Effacer tout l\\'historique de l\\'assistant ?','Delete the whole assistant history?','¿Borrar todo el historial del asistente?'),()=>asst({quoi:'tout_effacer'}))">${T('Tout effacer','Delete all','Borrar todo')}</button></div>`:''}`},
 reglages(){const r=R(),a=A(),n=(r.applis_liste||[]).length;
  const resume=r.applis_mode==='sauf'&&!n?T('Toutes les applis sont permises','All apps are allowed','Todas las apps están permitidas'):r.applis_mode==='sauf'?T(`Toutes sauf ${n}`,`All except ${n}`,`Todas menos ${n}`):T(`Seulement ${n}`,`Only ${n}`,`Solo ${n}`);
- return entete(T('Réglages','Settings','Ajustes'),'','')+
+ return entete(T('Réglages','Settings','Ajustes'),'','')+carteCompte()+
  `<div class="section">${T('Pendant le pilotage','While an AI is in control','Mientras una IA controla')}</div><div class="carte">
  <div class="titre-r">${T('Quand je touche la souris ou le clavier','When I touch the mouse or keyboard','Cuando toco el ratón o el teclado')}</div>${choix('quand_je_touche',[['pause',T('Je reprends la main (conseillé)','I take over (recommended)','Retomo el control (recomendado)'),T('Un clic ou une touche met l\'IA en pause : ce premier clic ne touche à rien, et ▶ dans la bulle la relance. Bouger la souris ne fait rien : l\'IA attend juste qu\'elle soit immobile pour agir.','A click or a key pauses the AI: that first click does nothing else, and ▶ in the bubble resumes it. Moving the mouse does nothing: the AI just waits until it is still to act.','Un clic o una tecla pausa la IA: ese primer clic no toca nada, y ▶ en la burbuja la reanuda. Mover el ratón no hace nada: la IA solo espera a que esté quieto para actuar.')],['a_deux',T('À deux','Together','A dos'),T('Souris et clavier libres, l\'IA continue. Il n\'y a qu\'une souris : vos gestes peuvent se croiser.','Mouse and keyboard free, the AI carries on. There is only one mouse: your moves may cross.','Ratón y teclado libres, la IA sigue. Solo hay un ratón: vuestros gestos pueden cruzarse.')]])}
  <div class="titre-r">${T('Avant que l\'IA commence','Before the AI starts','Antes de que la IA empiece')}</div>${choix('accord',[['demander',T('Me demander (conseillé)','Ask me (recommended)','Preguntarme (recomendado)'),T('La bulle demande ✓ Autoriser ou ✕ Refuser.','The bubble asks ✓ Allow or ✕ Decline.','La burbuja pregunta ✓ Permitir o ✕ Rechazar.')],['rebours',T('Compte à rebours de 3 s','3-second countdown','Cuenta atrás de 3 s'),T('Elle commence seule si tu ne refuses pas.','It starts by itself unless you decline.','Empieza sola si no rechazas.')],['rien',T('Tout de suite','Right away','Enseguida'),'']])}
@@ -360,6 +382,10 @@ reglages(){const r=R(),a=A(),n=(r.applis_liste||[]).length;
  ${inter('fichiers_lire',T('L\'IA peut lire tes fichiers sans te demander','The AI may read your files without asking','La IA puede leer tus archivos sin preguntarte'),T('Désactivé : avant de lire le contenu d\'un fichier par une commande, l\'IA attend ton ▶.','Off: before reading a file\'s content with a command, the AI waits for your ▶.','Desactivado: antes de leer el contenido de un archivo con un comando, la IA espera tu ▶.'))}
  ${inter('install_ia',T('L\'IA peut agir dans les installations','The AI may act in installers','La IA puede actuar en las instalaciones'),T('Désactivé : dans un programme d\'installation, l\'IA te demande de cliquer toi-même.','Off: in an installer, the AI asks you to click yourself.','Desactivado: en un instalador, la IA te pide que hagas clic tú.'))}
  <div class="ligne" onclick="aller('applis')"><div class="t"><b>${T('Applis : ne pas déranger, interdites','Apps: do not disturb, forbidden','Apps: no molestar, prohibidas')}</b><span>${resume}</span></div><div class="chev">›</div></div></div>
+ <div class="section">${T('Langue','Language','Idioma')}</div><div class="carte">${choix('langue',[['auto',T('Celle de Windows','Windows language','La de Windows'),''],['fr','Français',''],['en','English',''],['es','Español','']])}</div>
+ <div class="section">${T('Thème','Theme','Tema')}</div><div class="carte">${choix('theme',[['systeme','🖥 '+T('Comme Windows','Like Windows','Como Windows'),T('Clair ou sombre, comme Windows','Light or dark, like Windows','Claro u oscuro, como Windows')],['clair','☀ '+T('Clair','Light','Claro'),''],['sombre','🌙 '+T('Sombre','Dark','Oscuro'),'']])}</div>
+ <details class="plus" ${window.plusOuvert?'open':''} ontoggle="window.plusOuvert=this.open"><summary>${T('Avancé','Advanced','Avanzado')}</summary>
+ ${carteCloud()}
  <div class="section">${T('Extension du navigateur','Browser extension','Extensión del navegador')}</div><div class="carte">
  <div class="ligne"><div class="t"><b>🧩 ${(E.extension||{}).reliee?T('Reliée','Connected','Conectada')+' · '+esc((E.extension||{}).navigateur||'Chrome'):T('Pas installée','Not installed','No instalada')}</b><span>${T('Facultative : l\'IA lit et remplit les pages web directement, plus vite et plus juste. Sans elle, Pocketgeist marche aussi.','Optional: the AI reads and fills web pages directly, faster and more accurately. Pocketgeist also works without it.','Opcional: la IA lee y rellena las páginas web directamente, más rápido y con más precisión. Pocketgeist también funciona sin ella.')}</span></div></div>
  ${(E.extension||{}).reliee?'':`<ol class="etapes">
@@ -400,30 +426,10 @@ commande(){const c=E.commande||{};
  return entete(T('Commande à autoriser','Command to allow','Comando por autorizar'),T(`${esc(E.seance.qui)} veut lancer cette commande sur ce PC. Elle peut modifier ou effacer quelque chose : lis-la en entier.`,`${esc(E.seance.qui)} wants to run this command on this PC. It may change or delete something: read all of it.`,`${esc(E.seance.qui)} quiere ejecutar este comando en este PC. Puede modificar o borrar algo: léelo entero.`),'accueil')+
  `<div class="carte"><pre class="cmd" id="cmd" data-id="${esc(c.id||'')}">${esc(c.texte)}</pre><div class="doux" style="margin-top:6px">${c.texte.length} ${T('caractères','characters','caracteres')}</div>
  <div class="boutons"><button class="b" onclick="executer()">▶ ${T('Exécuter','Run','Ejecutar')}</button><button class="b danger" onclick="action('arreter')">■ ${T('Arrêter l\'IA','Stop the AI','Detener la IA')}</button></div></div>`},
-moncloud(){const m=E.moncloud||{};
- /* rien de relié : l'état vide, un seul bouton */
- if(!m.relie&&!m.distant)return entete(T('Mon cloud','My cloud','Mi nube'),'','')+
- `<div class="carte vide-etat"><div class="grand-icone">${NUAGE}</div><h2>${T('Aucun cloud relié','No cloud linked','Ninguna nube vinculada')}</h2>
- <div class="doux">${T('Ton navigateur et ton téléphone virtuel, sur ton propre serveur. L\'IA s\'en sert sans toucher à ce PC.','Your browser and virtual phone, on your own server. The AI uses them without touching this PC.','Tu navegador y tu teléfono virtual, en tu propio servidor. La IA los usa sin tocar este PC.')}</div>
- <div class="boutons" style="justify-content:center;margin-top:18px"><button class="b" onclick="feuilleRelier()">🔗 ${T('Relier mon cloud','Link my cloud','Vincular mi nube')}</button></div></div>`;
- /* un kit plus ancien, sans Mon cloud : seulement le navigateur de l'IA, dans cette fenêtre */
- if(!m.relie)return entete(esc(nomCloud()),'','')+
- `<div class="carte"><div class="appareil-mc"><div class="pastille ${E.ecran&&E.ecran.adresse?'ok':''}"></div><div class="t"><b>🌐 ${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}</b><span class="adresse">${esc(m.distant)}</span></div></div>
- <div class="boutons">${E.ecran&&E.ecran.adresse?`<button class="b" onclick="aller('ecran')">🌐 ${T('Ouvrir','Open','Abrir')}</button>`:''}<button class="b second" onclick="feuilleCloud()">⚙ ${T('Changer','Change','Cambiar')}</button></div></div>`;
- if(!MC.d&&!MC.en_cours||Date.now()-MC.t>10000)lireMC(); /* l'état du serveur, relu toutes les 10 s tant que la page est ouverte */
- const d=MC.d||{},err=d.erreur;
- const ETAT={allume:[T('Allumé','On','Encendido'),'ok'],demarrage:[T('Démarrage…','Starting…','Arrancando…'),'attention vit'],eteint:[T('Éteint','Off','Apagado'),''],absent:[T('Pas installé','Not installed','No instalado'),'']};
- const ligne=(icone,nom,x)=>{x=x||{};const [txt,cl]=!MC.d?['…','']:err?[T('Inconnu','Unknown','Desconocido'),'']:!x.disponible?[T('Pas possible sur ce serveur','Not possible on this server','No es posible en este servidor'),'']:(ETAT[x.etat]||[esc(x.etat||'?'),'']);
-  return `<div class="appareil-mc"><div class="pastille ${cl}"></div><div class="t"><b>${icone} ${nom}</b><span>${txt}${x.main?' · '+T('main : ','in hand: ','mano: ')+esc(x.main):''}</span></div></div>`};
- const msgErr=err==='jeton'?T('Jeton refusé : relie ce cloud de nouveau.','Token refused: link this cloud again.','Token rechazado: vincula esta nube de nuevo.'):err?T('Mon cloud ne répond pas en ce moment.','Mon cloud is not answering right now.','Mon cloud no responde ahora.'):'';
- return entete(esc(nomCloud()),`<span class="adresse">${esc(m.adresse)}</span>`,'')+
- `<div class="carte">${ligne('🌐',T('Navigateur','Browser','Navegador'),d.navigateur)}${ligne('📱',T('Téléphone','Phone','Teléfono'),d.telephone)}
- ${msgErr?`<div class="doux petit" style="color:var(--alerte);margin-top:6px">⚠ ${msgErr}</div>`:''}
- <div class="boutons"><button class="b" onclick="ouvrirMC()">↗ ${T('Ouvrir Mon cloud','Open Mon cloud','Abrir Mon cloud')}</button><button class="b second" onclick="feuilleCloud()">⚙ ${T('Changer','Change','Cambiar')}</button></div>
- <div class="doux petit" style="margin-top:12px">${T('S\'ouvre dans sa propre fenêtre : allumer, éteindre, prendre la main, historique.','Opens in its own window: turn on, turn off, take control, history.','Se abre en su propia ventana: encender, apagar, tomar el control, historial.')}</div></div>`},
+appareils(){return pageAppareils()},
 ecran(){const v=E.ecran||{};const haloC=v=>!v.occupe?'':E.seance.pause?'moi':'ia'; /* comme sur mes appareils : violet quand l'IA s'en sert, orange quand c'est à moi */const s0=E.seance;const sous=s0.distant&&s0.pause==='a_toi'?T('À toi : quand c\'est fait, « J\'ai fini »','Your turn: when done, “I\'m done”','Te toca: cuando acabes, «He terminado»'):verrouV?(v.occupe&&!s0.pause?T('🔒 L\'IA s\'en sert · cadenas fermé : tes clics ne passent pas','🔒 The AI is using it · locked: your clicks do not go through','🔒 La IA lo está usando · candado cerrado: tus clics no pasan'):T('🔒 Cadenas fermé : tes clics ne passent pas','🔒 Locked: your clicks do not go through','🔒 Candado cerrado: tus clics no pasan'))
   :v.occupe&&!s0.pause?T('🔓 L\'IA s\'en sert · cadenas ouvert : tes clics passent','🔓 The AI is using it · unlocked: your clicks go through','🔓 La IA lo está usando · candado abierto: tus clics pasan'):T('🔓 Libre : tu peux t\'en servir','🔓 Free: you can use it','🔓 Libre: puedes usarlo');
- return `<div class="entete"><div class="rond retour" onclick="aller('accueil')">←</div><div><h1>${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}${v.nom?` <span class="doux" style="font-size:15px;font-weight:400">· ${esc(v.nom)}</span>`:''}</h1><div class="sous" id="sous-ecran">${sous}</div></div><div class="esp"></div><button class="b" id="fini-ecran" style="display:${s0.distant&&s0.pause==='a_toi'?'':'none'}" onclick="action('fini')">✓ ${T('J\'ai fini','I\'m done','He terminado')}</button><button class="b second" id="cadenas" onclick="basculerVerrou()" style="margin-left:8px">🔓</button></div>`+
+ return `<div class="entete"><div class="rond retour" onclick="aller('appareils')">←</div><div><h1>${T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA')}${v.nom?` <span class="doux" style="font-size:15px;font-weight:400">· ${esc(v.nom)}</span>`:''}</h1><div class="sous" id="sous-ecran">${sous}</div></div><div class="esp"></div><button class="b" id="fini-ecran" style="display:${s0.distant&&s0.pause==='a_toi'?'':'none'}" onclick="action('fini')">✓ ${T('J\'ai fini','I\'m done','He terminado')}</button><button class="b second" id="cadenas" onclick="basculerVerrou()" style="margin-left:8px">🔓</button></div>`+
   (v.adresse?`<iframe id="vue" data-src="${esc(v.adresse)}" src="${esc(v.adresse)}" allow="autoplay; clipboard-read; clipboard-write; fullscreen; keyboard-map" class="vue ${v.mains?'mains':''}"></iframe><div id="halo" class="halo ${haloC(v)}"></div><div id="attrape" class="vue" tabindex="-1" style="display:none;pointer-events:auto;background:transparent;outline:none" onmousedown="signalerVerrou()" onwheel="signalerVerrou()"></div><div id="voile" class="voile" style="display:none"><span id="voile-texte"></span> <button id="voile-bouton" class="b" style="margin-left:10px;padding:6px 12px" onclick="basculerVerrou()">🔓 ${T('Déverrouiller','Unlock','Desbloquear')}</button></div>`:`<div class="doux">${T('Aucun appareil distant n\'est relié.','No remote device is linked.','Ningún dispositivo remoto está vinculado.')}</div>`)},
 };
 let PROGS=[];
@@ -543,49 +549,92 @@ function proposerTuto(){const d=document.createElement('div');d.className='fond-
 /* ---- Navigateur de ce PC, en séances (16/12/2026) : chacune son profil (connexions aux sites séparées) ---- */
 const NAVS={brave:'Brave',edge:'Microsoft Edge',chrome:'Google Chrome'};
 const NV={d:null,t:0,en_cours:false};
-async function lireNav(){NV.en_cours=true;try{NV.d=await api('navigateur',{quoi:'liste'})}catch(e){NV.d=null}NV.en_cours=false;NV.t=Date.now();if(page==='accueil')dessiner(true)}
-function carteNavigateur(){if(!NV.en_cours&&Date.now()-NV.t>15000)lireNav();
- const d=NV.d||{seances:[],installes:[],choisi:'edge',telecharger:{}},l=d.seances||[];
- const lignes=l.length?l.map((s,i)=>`<div class="ligne-appareil"><span class="ic">🌐</span><div class="t"><b>${esc(s.nom)}</b></div>
-  <button class="b mini" onclick="navAction('ouvrir',${i})">↗ ${T('Ouvrir','Open','Abrir')}</button><button class="b second mini" onclick="feuilleSeance(${i})">⋯</button></div>`).join('')
-  :`<div class="doux petit">${T('Aucune séance pour l\'instant.','No session yet.','Todavía no hay ninguna sesión.')}</div>`;
- const opts=['brave','edge','chrome'].map(n=>[n,NAVS[n],(d.installes||[]).includes(n)?T('Installé','Installed','Instalado'):T('Pas installé : Pocketgeist te propose de le télécharger','Not installed: Pocketgeist offers to download it','No instalado: Pocketgeist te propone descargarlo')]);
- return `<div class="section">${T('Navigateur de ce PC','This PC\'s browser','Navegador de este PC')}</div><div class="carte"><div class="doux petit">${T('Chaque séance a ses propres connexions aux sites, séparées des autres séances et de ton navigateur habituel.','Each session has its own sign-ins to websites, separate from the other sessions and from your usual browser.','Cada sesión tiene sus propios inicios de sesión, separados de las otras sesiones y de tu navegador habitual.')}</div>
+async function lireNav(){NV.en_cours=true;try{NV.d=await api('navigateur',{quoi:'liste'})}catch(e){NV.d=null}NV.en_cours=false;NV.t=Date.now();if(page==='appareils')dessiner(false);if(FN.ouverte)feuilleSeances()}
+const FN={ouverte:false}; /* la feuille des séances est ouverte : elle suit les changements */
+function seancesNav(){return ((NV.d||{}).seances||[]).map((s,i)=>({...s,i})).sort((a,b)=>(b.vue||0)-(a.vue||0))}
+/* « Ouvrir » : la dernière séance utilisée, tout de suite (créée la première fois) */
+async function ouvrirNavigateur(){if(!NV.d)await lireNav();const l=seancesNav();l.length?navAction('ouvrir',l[0].i):navAction('creer')}
+function feuilleSeances(){const d=NV.d||{installes:[],choisi:'edge'},l=seancesNav();if(!NV.d&&!NV.en_cours)lireNav();
+ const lignes=l.map(s=>`<div class="ligne-appareil"><span class="ic">🌐</span><div class="t"><b>${esc(s.nom)}</b></div>
+  <button class="b mini" onclick="navAction('ouvrir',${s.i})">↗ ${T('Ouvrir','Open','Abrir')}</button><button class="b second mini" title="${T('Renommer ou supprimer','Rename or delete','Renombrar o eliminar')}" onclick="feuilleSeance(${s.i})">⋯</button></div>`).join('');
+ const opts=['brave','edge','chrome'].map(n=>[n,NAVS[n],(d.installes||[]).includes(n)?'':T('Pas installé','Not installed','No instalado')]);
+ if(!R().navigateur&&d.choisi)R().navigateur=d.choisi;
+ feuille(`<h3>🌐 ${T('Séances du navigateur','Browser sessions','Sesiones del navegador')}</h3><div class="doux petit">${T('Chaque séance a ses propres connexions aux sites, séparées des autres séances et de ton navigateur habituel.','Each session has its own sign-ins to websites, separate from the other sessions and from your usual browser.','Cada sesión tiene sus propios inicios de sesión, separados de las otras sesiones y de tu navegador habitual.')}</div>
  ${lignes}<div class="boutons"><button class="b second" onclick="navAction('creer')">➕ ${T('Nouvelle séance vierge','New blank session','Nueva sesión en blanco')}</button></div>
- <div class="titre-champ" style="margin-top:12px">${T('Navigateur utilisé','Browser used','Navegador usado')}</div>${(()=>{if(!R().navigateur&&d.choisi)R().navigateur=d.choisi;return choix('navigateur',opts)})()}</div>`}
+ <div class="titre-champ">${T('Navigateur utilisé','Browser used','Navegador usado')}</div>${choix('navigateur',opts)}
+ <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Fermer','Close','Cerrar')}</button></div>`);FN.ouverte=true}
 async function navAction(quoi,i,extra){const s=((NV.d||{}).seances||[])[i]||{};let r;try{r=await api('navigateur',{quoi,id:s.id||'',...(extra||{})})}catch(e){r=null}
- if(r){NV.d=r;NV.t=Date.now()}dessiner(true);
+ if(r){NV.d=r;NV.t=Date.now()}if(quoi==='ouvrir'||quoi==='creer')fermerFeuille();dessiner(false);
  if(r&&r.erreur==='absent'){const nom=NAVS[r.navigateur]||r.navigateur;
   feuille(`<h3>⬇ ${esc(T(nom+' n\'est pas installé',nom+' is not installed',nom+' no está instalado'))}</h3><div class="doux">${T('Télécharge-le depuis son site officiel et installe-le, puis rouvre la séance. Ou choisis un autre navigateur dans la liste.','Download it from its official site and install it, then open the session again. Or choose another browser in the list.','Descárgalo de su sitio oficial e instálalo, y vuelve a abrir la sesión. O elige otro navegador de la lista.')}</div>
   <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Fermer','Close','Cerrar')}</button><button class="b" onclick="api('navigateur',{quoi:'telecharger',nom:'${esc(r.navigateur)}'});fermerFeuille()">⬇ ${T('Page de téléchargement','Download page','Página de descarga')}</button></div>`)}
  else if(r&&r.ok)toast('↗ '+T('La séance s\'ouvre…','The session is opening…','La sesión se abre…'),2000)}
-function feuilleSeance(i){const s=((NV.d||{}).seances||[])[i];if(!s)return;
- feuille(`<h3>🌐 ${esc(s.nom)}</h3><div class="titre-champ">${T('Nom de la séance','Session name','Nombre de la sesión')}</div><input type="text" id="nv_nom" value="${esc(s.nom)}" maxlength="40" onkeydown="if(event.key==='Enter'){navAction('renommer',${i},{nom:this.value});fermerFeuille()}">
- <div class="actions"><button class="b danger" onclick="feuilleSupprimerSeance(${i})">🗑 ${T('Supprimer','Delete','Eliminar')}</button><button class="b" onclick="navAction('renommer',${i},{nom:$('#nv_nom').value});fermerFeuille()">💾 ${T('Enregistrer','Save','Guardar')}</button></div>`)}
+function feuilleSeance(i){const s=((NV.d||{}).seances||[])[i];if(!s)return;FN.ouverte=false;
+ feuille(`<h3>🌐 ${esc(s.nom)}</h3><div class="titre-champ">${T('Nom de la séance','Session name','Nombre de la sesión')}</div><input type="text" id="nv_nom" value="${esc(s.nom)}" maxlength="40" onkeydown="if(event.key==='Enter'){navAction('renommer',${i},{nom:this.value}).then(feuilleSeances)}">
+ <div class="actions"><button class="b danger" onclick="feuilleSupprimerSeance(${i})">🗑 ${T('Supprimer','Delete','Eliminar')}</button><button class="b" onclick="navAction('renommer',${i},{nom:$('#nv_nom').value}).then(feuilleSeances)">💾 ${T('Enregistrer','Save','Guardar')}</button></div>`)}
 function feuilleSupprimerSeance(i){const s=((NV.d||{}).seances||[])[i];if(!s)return;
  feuille(`<h3>🗑 ${esc(T('Supprimer « '+s.nom+' » ?','Delete “'+s.nom+'”?','¿Eliminar «'+s.nom+'»?'))}</h3><div class="doux">${T('Ses connexions aux sites, son historique et ses cookies sont effacés. Les fichiers téléchargés restent.','Its sign-ins to websites, history and cookies are erased. Downloaded files stay.','Se borran sus inicios de sesión, su historial y sus cookies. Los archivos descargados se quedan.')}</div>
- <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" onclick="navAction('supprimer',${i});fermerFeuille()">🗑 ${T('Supprimer','Delete','Eliminar')}</button></div>`)}
+ <div class="actions"><button class="b second" onclick="feuilleSeances()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" onclick="navAction('supprimer',${i}).then(feuilleSeances)">🗑 ${T('Supprimer','Delete','Eliminar')}</button></div>`)}
 /* ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; les appareils du compte se voient ---- */
 const CPT={d:null,t:0,en_cours:false};
-async function lireCompte(){CPT.en_cours=true;try{CPT.d=await api('connecteur',{quoi:'compte_appareils'})}catch(e){CPT.d={erreur:'reseau'}}CPT.en_cours=false;CPT.t=Date.now();if(page==='accueil')dessiner(true)}
+async function lireCompte(){CPT.en_cours=true;try{CPT.d=await api('connecteur',{quoi:'compte_appareils'})}catch(e){CPT.d={erreur:'reseau'}}CPT.en_cours=false;CPT.t=Date.now();if(page==='appareils'||page==='reglages')dessiner(false)}
+function suivreCompte(){if((E.compte||'')&&!CPT.en_cours&&Date.now()-CPT.t>30000)lireCompte()}
+function nomAppareil(a){return a.nom||T('Appareil sans nom','Unnamed device','Dispositivo sin nombre')}
+const icAppareil=a=>a.genre==='pc'?'💻':a.genre==='cloud'?'☁️':'📱';
 function erreurCompte(e){return ({adresse:T('Cette adresse e-mail n\'est pas valable.','This email address is not valid.','Esta dirección de correo no es válida.'),
  code:T('Code faux ou expiré.','Wrong or expired code.','Código incorrecto o caducado.'),trop:T('Trop de demandes : réessaie dans une heure.','Too many requests: try again in an hour.','Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.'),
  envoi:T('L\'e-mail n\'a pas pu partir : réessaie plus tard.','The email could not be sent: try again later.','No se ha podido enviar el correo: inténtalo más tarde.')})[e]
  ||T('Pas de réponse du serveur de Pocketgeist : vérifie la connexion à Internet.','No answer from the Pocketgeist server: check your Internet connection.','Sin respuesta del servidor de Pocketgeist: comprueba la conexión a Internet.')}
+/* Réglages → Compte : le seul endroit où il se gère (adresse, noms, retirer, se déconnecter) ; s'en servir, c'est l'onglet Appareils */
 function carteCompte(){const c=E.compte||'',titre=`<div class="section">${T('Compte Pocketgeist','Pocketgeist account','Cuenta de Pocketgeist')}</div>`;
- if(!c)return titre+`<div class="carte"><div class="doux petit">${T('Relie tes appareils Pocketgeist (téléphones, PC, cloud) : chacun pourra utiliser le navigateur ou le téléphone des autres.','Links your Pocketgeist devices (phones, PCs, cloud): each one can use the browser or phone of the others.','Vincula tus dispositivos Pocketgeist (teléfonos, PC, nube): cada uno podrá usar el navegador o el teléfono de los demás.')}</div>
+ if(!c)return titre+`<div class="carte"><div class="doux petit">${T('Une adresse e-mail relie tes téléphones, tes PC et ton serveur.','One email address links your phones, PCs and server.','Un correo electrónico vincula tus teléfonos, PC y servidor.')}</div>
  <div class="boutons"><button class="b" onclick="feuilleCompte()">✉️ ${T('Se connecter','Sign in','Iniciar sesión')}</button></div></div>`;
- if(!CPT.en_cours&&Date.now()-CPT.t>30000)lireCompte();
- const d=CPT.d||{},l=d.appareils||[];
+ suivreCompte();const d=CPT.d||{},l=d.appareils||[];
  const liste=d.erreur?`<div class="doux petit">${esc(erreurCompte(d.erreur))}</div>`:!CPT.d?`<div class="doux petit">${T('Recherche des appareils du compte…','Looking for the account\'s devices…','Buscando los dispositivos de la cuenta…')}</div>`:
-  l.map((a,i)=>`<div class="ligne-appareil"><span class="ic">${a.genre==='pc'?'💻':a.genre==='cloud'?'☁️':'📱'}</span><div class="t"><b>${esc(a.nom||T('Appareil sans nom','Unnamed device','Dispositivo sin nombre'))}${a.moi?' · '+T('cet appareil','this device','este dispositivo'):''}</b>
-  <span class="${a.en_ligne?'en-ligne':''}">${a.en_ligne?T('En ligne','Online','En línea'):T('Hors ligne','Offline','Desconectado')}</span></div>${!a.moi&&(a.genre==='cloud'?a.en_ligne:a.partage)?`<button class="b mini" onclick="ouvrirCloudCompte(${i})">${a.genre==='cloud'?'☁️ '+T('Ouvrir','Open','Abrir'):'👁 '+T('Voir','See','Ver')}</button>`:''}${a.moi?'':`<button class="b second mini" onclick="feuilleRetirerAppareil(${i})">✕ ${T('Retirer','Remove','Quitar')}</button>`}</div>`).join('');
+  l.map((a,i)=>({...a,i})).sort((a,b)=>!!b.moi-!!a.moi).map(a=>`<div class="ligne-appareil"><span class="ic">${icAppareil(a)}</span><div class="t"><b>${esc(nomAppareil(a))}</b>${a.moi?`<span>${T('Ce PC','This PC','Este PC')}</span>`:''}</div><button class="b second mini" onclick="feuilleRenommer(${a.i})">✏️ ${T('Renommer','Rename','Renombrar')}</button>${a.moi?'':`<button class="b second mini" onclick="feuilleRetirerAppareil(${a.i})">✕ ${T('Retirer','Remove','Quitar')}</button>`}</div>`).join('');
  return titre+`<div class="carte"><div class="compte-connecte"><span class="pastille ok"></span>${T('Connecté','Signed in','Sesión iniciada')} : <b>${esc(c)}</b></div>${liste}
- ${inter('partage_actif','🖥 '+T('Mes autres appareils peuvent voir et piloter ce PC','My other devices can see and control this PC','Mis otros dispositivos pueden ver y controlar este PC'),T('Depuis un autre appareil connecté à ce compte. Une demande s\'affiche ici à chaque fois. Écran principal seulement.','From another device signed in to this account. A request appears here each time. Main screen only.','Desde otro dispositivo conectado a esta cuenta. Cada vez aparece aquí una solicitud. Solo la pantalla principal.'))}
- ${R().partage_actif?inter('partage_sans_demander','🔓 '+T('Sans demander','Without asking','Sin preguntar'),T('Pour piloter ce PC quand personne n\'est devant.','To control this PC when nobody is in front of it.','Para controlar este PC cuando no hay nadie delante.')):''}
  <div class="boutons"><button class="b second" onclick="feuilleDeconnexion()">🚪 ${T('Se déconnecter','Sign out','Cerrar sesión')}</button></div></div>`}
-async function ouvrirCloudCompte(i){const a=((CPT.d||{}).appareils||[])[i];if(!a)return;let r;try{r=await api('connecteur',{quoi:'compte_ouvrir',appareil:a.id})}catch(e){r={erreur:'reseau'}}
- if(r&&r.ok)toast('↗ '+T('L\'appareil s\'ouvre dans ton navigateur…','The device is opening in your browser…','El dispositivo se abre en tu navegador…'),2500);
+/* ---- Appareils (27/12/2026) : tout ce que la personne peut utiliser d'ici, une carte par appareil ---- */
+function teteAppareil(ic,nom,sous,ok){return `<div class="tete-appareil"><div class="ic">${ic}</div><div class="t"><h2>${esc(nom)}</h2>${sous?`<span class="${ok?'en-ligne':''}">${sous}</span>`:''}</div></div>`}
+function ligneOuvrir(ic,nom,detail,clic,options){return `<div class="ligne-appareil"><span class="ic">${ic}</span><div class="t"><b>${nom}</b>${detail?`<span>${detail}</span>`:''}</div><button class="b mini" onclick="${clic}">${T('Ouvrir','Open','Abrir')}</button>${options||''}</div>`}
+function pageAppareils(){const c=E.compte||'',m=E.moncloud||{},v=E.ecran||{};suivreCompte();if(!NV.d&&!NV.en_cours)lireNav();
+ const d=c?(CPT.d||{}):{},l=(d.appareils||[]).map((a,i)=>({...a,i})),moi=l.find(a=>a.moi),nuages=l.filter(a=>a.genre==='cloud'),autres=l.filter(a=>!a.moi&&a.genre!=='cloud');
+ const nav=T('Navigateur','Browser','Navegador'),tel=T('Téléphone virtuel','Virtual phone','Teléfono virtual'),etat=a=>a.en_ligne?T('En ligne','Online','En línea'):T('Hors ligne','Offline','Desconectado');
+ const pareil=(a,n)=>String(a||'').toLowerCase()===String(n||'').toLowerCase();
+ /* le navigateur de l'IA, quand il n'est pas celui d'un cloud déjà dans la liste */
+ const nomIA=!m.relie&&v.adresse?(v.nom||nomCloud()):'';
+ const ligneIA=ligneOuvrir('🤖',T('Navigateur de l\'IA','AI\'s browser','Navegador de la IA'),v.occupe?T('L\'IA s\'en sert en ce moment','The AI is using it right now','La IA lo está usando ahora'):T('Là où l\'IA fait ses tâches sur le web','Where the AI does its web tasks','Donde la IA hace sus tareas en la web'),"aller('ecran')");
+ const carte=(tete,corps)=>`<div class="carte">${tete}${corps}</div>`,cartes=[];
+ cartes.push(carte(teteAppareil('💻',moi?nomAppareil(moi):E.nom_pc||T('Ce PC','This PC','Este PC'),T('Ce PC','This PC','Este PC')),
+  ligneOuvrir('🌐',nav,T('Séparé de ton navigateur habituel','Separate from your usual browser','Separado de tu navegador habitual'),'ouvrirNavigateur()',`<button class="b second mini" title="${T('Séances du navigateur','Browser sessions','Sesiones del navegador')}" onclick="feuilleSeances()">⋯</button>`)+
+  (c?inter('partage_actif','🖱️ '+T('Mes autres appareils peuvent piloter ce PC','My other devices can control this PC','Mis otros dispositivos pueden controlar este PC'),T('Une demande s\'affiche ici à chaque fois. Écran principal seulement.','A request appears here each time. Main screen only.','Cada vez aparece aquí una solicitud. Solo la pantalla principal.'))+
+   (R().partage_actif?inter('partage_sans_demander','🔓 '+T('Sans demander','Without asking','Sin preguntar'),T('Pour piloter ce PC quand personne n\'est devant.','To control this PC when nobody is in front of it.','Para controlar este PC cuando no hay nadie delante.')):''):'')));
+ const directVu=m.relie&&!nuages.some(a=>pareil(a.nom,m.nom));
+ for(const a of nuages){const direct=m.relie&&pareil(a.nom,m.nom)&&!a.en_ligne,clic=q=>direct?`ouvrirMC('${q}')`:`ouvrirCloudCompte(${a.i},'${q}')`;
+  cartes.push(carte(teteAppareil('☁️',nomAppareil(a),etat(a),a.en_ligne),ligneOuvrir('🌐',nav,'',clic('navigateur'))+ligneOuvrir('📱',tel,'',clic('telephone'))+(nomIA&&pareil(a.nom,nomIA)?ligneIA:'')))}
+ if(directVu)cartes.push(carte(teteAppareil('☁️',nomCloud(),''),ligneOuvrir('🌐',nav,'',"ouvrirMC('navigateur')")+ligneOuvrir('📱',tel,'',"ouvrirMC('telephone')")));
+ if(nomIA&&!nuages.some(a=>pareil(a.nom,nomIA)))cartes.push(carte(teteAppareil('☁️',nomIA,''),ligneIA));
+ for(const a of autres)cartes.push(carte(teteAppareil(icAppareil(a),nomAppareil(a),etat(a),a.en_ligne),a.partage?`<div class="boutons"><button class="b" onclick="ouvrirCloudCompte(${a.i})">🖱️ ${T('Piloter l\'écran','Control the screen','Controlar la pantalla')}</button></div>`
+  :a.en_ligne?`<div class="doux petit">${a.genre==='pc'?T('Pour le piloter d\'ici, active « Mes autres appareils peuvent piloter ce PC » dans son onglet Appareils.','To control it from here, turn on “My other devices can control this PC” in its Devices tab.','Para controlarlo desde aquí, activa «Mis otros dispositivos pueden controlar este PC» en su pestaña Dispositivos.')
+   :T('Pour le piloter d\'ici, active « Mes autres appareils peuvent piloter ce téléphone » dans son onglet Appareils.','To control it from here, turn on “My other devices can control this phone” in its Devices tab.','Para controlarlo desde aquí, activa «Mis otros dispositivos pueden controlar este teléfono» en su pestaña Dispositivos.')}</div>`:''));
+ if(!c)cartes.push(`<div class="carte"><div class="tete-appareil"><div class="ic">✉️</div><div class="t"><h2>${T('Connecter tes appareils','Connect your devices','Conectar tus dispositivos')}</h2></div></div><div class="doux petit">${T('Tes téléphones, tes PC et ton serveur s\'affichent ici, et tu t\'en sers depuis ce PC. Une adresse e-mail suffit.','Your phones, PCs and server show up here, and you can use them from this PC. An email address is enough.','Tus teléfonos, PC y servidor aparecen aquí y los usas desde este PC. Basta con un correo electrónico.')}</div><div class="boutons"><button class="b" onclick="feuilleCompte()">✉️ ${T('Se connecter','Sign in','Iniciar sesión')}</button></div></div>`);
+ if(!nuages.length&&!m.relie&&!m.distant&&(!c||(CPT.d&&!CPT.d.erreur)))cartes.push(`<div class="carte"><div class="tete-appareil"><div class="ic">☁️</div><div class="t"><h2>${T('Mon cloud','My cloud','Mi nube')}</h2></div></div><div class="doux petit">${T('Un navigateur et un téléphone virtuel, sur ton propre serveur. L\'IA s\'en sert sans toucher à ce PC.','A browser and a virtual phone, on your own server. The AI uses them without touching this PC.','Un navegador y un teléfono virtual, en tu propio servidor. La IA los usa sin tocar este PC.')}</div><div class="boutons"><button class="b second" onclick="feuilleRelier()">🔗 ${T('Relier mon cloud','Link my cloud','Vincular mi nube')}</button></div></div>`);
+ return entete(T('Appareils','Devices','Dispositivos'),T('Tout ce que tu peux utiliser d\'ici','Everything you can use from here','Todo lo que puedes usar desde aquí'),'')+
+  (d.erreur?`<div class="carte doux petit">⚠ ${esc(erreurCompte(d.erreur))}</div>`:'')+`<div class="grille">${cartes.join('')}</div>`}
+/* Réglages → Avancé : le cloud relié par code (celui dont l'IA se sert depuis ce PC) */
+function carteCloud(){const m=E.moncloud||{},a=m.adresse||m.distant||'';
+ return `<div class="section">${T('Mon cloud','My cloud','Mi nube')}</div><div class="carte"><div class="doux petit">${a?`${T('Relié','Linked','Vinculada')} : ${esc(nomCloud())} · <span class="adresse">${esc(a)}</span>`:T('Aucun cloud relié par code.','No cloud linked with a code.','Ninguna nube vinculada con código.')}</div>
+ <div class="boutons"><button class="b second" onclick="${a?'feuilleCloud()':'feuilleRelier()'}">${a?'⚙ '+T('Changer','Change','Cambiar'):'🔗 '+T('Relier mon cloud','Link my cloud','Vincular mi nube')}</button></div></div>`}
+function feuilleRenommer(i){const a=((CPT.d||{}).appareils||[])[i];if(!a)return;window.cpRenommer=a.id;
+ feuille(`<h3>✏️ ${T('Renommer','Rename','Renombrar')}</h3><div class="doux">${T('Ce nom s\'affiche sur tous tes appareils.','This name appears on all your devices.','Este nombre aparece en todos tus dispositivos.')}</div>
+ <div class="titre-champ">${T('Nom de l\'appareil','Device name','Nombre del dispositivo')}</div><input type="text" id="cp_nom" value="${esc(a.nom||'')}" maxlength="40" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter')renommerAppareil()">
+ <div class="erreur" id="cp_err"></div><div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b" id="cp_ok" onclick="renommerAppareil()">💾 ${T('Enregistrer','Save','Guardar')}</button></div>`);
+ setTimeout(()=>{const n=$('#cp_nom');n&&n.select()},260)}
+async function renommerAppareil(){const nom=($('#cp_nom').value||'').trim(),b=$('#cp_ok');if(!nom)return;b.disabled=true;
+ let r;try{r=await api('connecteur',{quoi:'compte_renommer',appareil:window.cpRenommer,nom})}catch(e){r={erreur:'reseau'}}
+ b.disabled=false;if(!r||!r.ok){$('#cp_err').textContent=erreurCompte(r&&r.erreur);return}fermerFeuille();await lireCompte()}
+async function ouvrirCloudCompte(i,vue){const a=((CPT.d||{}).appareils||[])[i];if(!a)return;let r;try{r=await api('connecteur',{quoi:'compte_ouvrir',appareil:a.id,vue:vue||''})}catch(e){r={erreur:'reseau'}}
+ if(r&&r.ok)toast('↗ '+T('Ouverture…','Opening…','Abriendo…'),2500);
  else toast(r&&r.erreur==='hors_ligne'?T('Cet appareil n\'est pas en ligne.','This device is not online.','Este dispositivo no está en línea.'):erreurCompte(r&&r.erreur))}
 /* le partage de ce PC (16/12/2026) : la demande d'un autre appareil, et le bandeau « … voit ce PC » avec « Arrêter » */
 let demandePartage=null;
@@ -621,16 +670,14 @@ function feuilleRetirerAppareil(i){const a=((CPT.d||{}).appareils||[])[i];if(!a)
  <div class="erreur" id="cp_err"></div><div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="cp_ok" onclick="retirerCompte(window.cpRetirer)">✕ ${T('Retirer','Remove','Quitar')}</button></div>`)}
 async function retirerCompte(appareil){const b=$('#cp_ok');if(b)b.disabled=true;let r;try{r=await api('connecteur',{quoi:'compte_retirer',appareil:appareil||''})}catch(e){r={erreur:'reseau'}}
  if(b)b.disabled=false;if(!r||!r.ok){$('#cp_err').textContent=erreurCompte(r&&r.erreur);return}CPT.d=null;CPT.t=0;fermerFeuille();await rafraichir(true)}
-const MC={d:null,t:0,en_cours:false};
 function nomCloud(){const m=(E&&E.moncloud)||{};return m.nom||T('Mon cloud','My cloud','Mi nube')}
-async function lireMC(){MC.en_cours=true;MC.t=Date.now();try{MC.d=await api('moncloud',{quoi:'etat'})}catch(e){MC.d={erreur:'injoignable'}}MC.en_cours=false;MC.t=Date.now();if(page==='moncloud')dessiner(true)}
-async function ouvrirMC(){const r=await api('moncloud',{quoi:'ouvrir'});if(r&&r.erreur)toast(T('Mon cloud ne s\'ouvre pas : ','Mon cloud does not open: ','Mon cloud no se abre: ')+r.erreur);else toast('↗ '+T('Mon cloud s\'ouvre…','Mon cloud is opening…','Mon cloud se abre…'),2500)}
+async function ouvrirMC(vue){const r=await api('moncloud',{quoi:'ouvrir',vue:vue||''});if(r&&r.erreur)toast(T('Mon cloud ne s\'ouvre pas : ','Mon cloud does not open: ','Mon cloud no se abre: ')+r.erreur);else toast('↗ '+T('Ouverture…','Opening…','Abriendo…'),2500)}
 function ouvrirVue(){(E.moncloud||{}).relie?ouvrirMC():aller('ecran')}
 /* la feuille du bas : monte avec une courte animation, se ferme par ✕ ou en touchant le fond */
 function feuille(html){const vieille=$('#feuille');if(vieille){vieille.querySelector('.feuille').innerHTML='<div class="poignee"></div>'+html;return vieille}
  const f=document.createElement('div');f.className='fond-feuille';f.id='feuille';f.innerHTML=`<div class="feuille"><div class="poignee"></div>${html}</div>`;
  f.addEventListener('mousedown',e=>{if(e.target===f)fermerFeuille()});document.body.append(f);f.offsetHeight;f.classList.add('ouverte');return f}
-function fermerFeuille(){const f=$('#feuille');if(!f)return;f.id='';f.classList.remove('ouverte');setTimeout(()=>f.remove(),260)}
+function fermerFeuille(){FN.ouverte=false;const f=$('#feuille');if(!f)return;f.id='';f.classList.remove('ouverte');setTimeout(()=>f.remove(),260)}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#feuille'))fermerFeuille()});
 function feuilleRelier(autre){const m=E.moncloud||{};
  feuille(`<h3>🔗 ${T('Relier mon cloud','Link my cloud','Vincular mi nube')}</h3>
@@ -647,7 +694,7 @@ function feuilleRelier(autre){const m=E.moncloud||{};
 async function envoyerMC(d){const b=$('#mc_ok'),e=$('#mc_err');if(b)b.disabled=true;if(e)e.textContent='';
  let r;try{r=await api('moncloud',d)}catch(x){r={erreur:T('Pocketgeist ne répond pas.','Pocketgeist is not answering.','Pocketgeist no responde.')}}
  if(b)b.disabled=false;if(!r||r.erreur){if(e)e.textContent=(r&&r.erreur)||'?';return}
- MC.d=null;MC.t=0;await rafraichir(true);
+ await rafraichir(true);
  feuille(`<div style="text-align:center;padding:10px 0 4px"><div class="grand-icone" style="color:var(--ok);font:700 32px 'Segoe UI',sans-serif">✓</div><h3 style="margin-top:12px">${T('Cloud relié','Cloud linked','Nube vinculada')}</h3>${r.avertissement?`<div class="doux" style="margin-top:6px">⚠ ${esc(r.avertissement)}</div>`:''}</div><div class="actions" style="justify-content:center"><button class="b" onclick="fermerFeuille()">✓ OK</button></div>`);
  if(!r.avertissement)setTimeout(fermerFeuille,1400)}
 function relierCloud(){const a=($('#mc_adresse').value||'').trim(),c=($('#mc_code').value||'').replace(/\s/g,'');
@@ -662,7 +709,7 @@ function feuilleCloud(){const m=E.moncloud||{};
  <div class="actions"><button class="b second" onclick="fermerFeuille()">✕ ${T('Fermer','Close','Cerrar')}</button></div>`)}
 function feuilleRetirer(){feuille(`<h3>🗑 ${T('Retirer ce cloud ?','Remove this cloud?','¿Quitar esta nube?')}</h3><div class="doux">${T('L\'IA ne pourra plus s\'en servir depuis ce PC. Rien n\'est effacé sur ton serveur : tu pourras le relier de nouveau avec un code.','The AI will no longer be able to use it from this PC. Nothing is erased on your server: you can link it again with a code.','La IA ya no podrá usarla desde este PC. No se borra nada en tu servidor: podrás vincularla de nuevo con un código.')}</div>
  <div class="erreur" id="mc_err"></div><div class="actions"><button class="b second" onclick="feuilleCloud()">✕ ${T('Annuler','Cancel','Cancelar')}</button><button class="b danger" id="mc_ok" onclick="retirerCloud()">🗑 ${T('Retirer','Remove','Quitar')}</button></div>`)}
-async function retirerCloud(){const r=await api('moncloud',{quoi:'oublier'});if(r&&r.erreur){$('#mc_err').textContent=r.erreur;return}MC.d=null;fermerFeuille();await rafraichir(true)}
+async function retirerCloud(){const r=await api('moncloud',{quoi:'oublier'});if(r&&r.erreur){$('#mc_err').textContent=r.erreur;return}fermerFeuille();await rafraichir(true)}
 // ---- dessin et nouvelles ----
 let derniere='',verrouV=false,travV=null;
 function travaille(){const v=E.ecran||{};return !!(v.occupe&&!(E.seance&&E.seance.pause))}
@@ -709,7 +756,7 @@ async function rafraichir(force){let n;try{n=await api('etat')}catch(e){connexio
   if(a.startsWith('approuver|')){const [,d,n]=a.split('|');page='accueil';force=true;setTimeout(()=>demanderApprobation(d,n),50)}
   else if(a.startsWith('partage|')){const de=a.slice(8);setTimeout(()=>demanderPartage(de),50)}
   else if(a==='code'){page='reglages';force=true;setTimeout(montrerCode,50)}
-  else{page=a;force=true}}
+  else{page=a==='moncloud'?'appareils':a;force=true}}
  majPartage();
  if(page==='applis'&&force&&!PROGS.length)chargerProgs();
  dessiner(force)}

@@ -182,6 +182,65 @@ class Ecran(private val activite: Activity) {
         }
     }
 
+    /** Le haut de la carte d'un appareil : son icône, son nom, et son état ou « Ce téléphone ». */
+    fun titreAppareil(dans: LinearLayout, icone: String, nom: String, sous: String?, etat: Int) {
+        val ligne = LinearLayout(activite).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(6)) }
+        ligne.addView(TextView(activite).apply { text = icone; textSize = 24f }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(12) })
+        val textes = LinearLayout(activite).apply { orientation = LinearLayout.VERTICAL }
+        textes.addView(TextView(activite).apply {
+            text = nom; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(couleur(R.color.pg_texte))
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        if (sous != null) textes.addView(TextView(activite).apply {
+            text = sous; textSize = 13f; setTextColor(couleur(if (etat == ETAT_OK) R.color.pg_ok else R.color.pg_texte_doux))
+        })
+        ligne.addView(textes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        dans.addView(ligne)
+    }
+
+    /**
+     * Une ligne à action : icône, nom (et détail sur une ligne), le bouton [bouton] qui lance [action], et « ⋯ » quand il y
+     * a des [options] (sa description pour l'accessibilité, ce qu'il ouvre). Toute la ligne se touche comme le bouton.
+     */
+    fun ligneAction(dans: LinearLayout, icone: String, nom: String, detail: String?, bouton: String?,
+                    options: Pair<String, () -> Unit>? = null, action: () -> Unit = options?.second ?: {}) {
+        val ligne = LinearLayout(activite).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56); setPadding(0, dp(4), 0, dp(4))
+            isClickable = true; isFocusable = true
+            val fond = android.util.TypedValue(); activite.theme.resolveAttribute(android.R.attr.selectableItemBackground, fond, true)
+            setBackgroundResource(fond.resourceId); setOnClickListener { action() }
+        }
+        ligne.addView(TextView(activite).apply { text = icone; textSize = 20f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(12) })
+        val textes = LinearLayout(activite).apply { orientation = LinearLayout.VERTICAL }
+        textes.addView(TextView(activite).apply {
+            text = nom; textSize = 15.5f; setTextColor(couleur(R.color.pg_texte)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        if (!detail.isNullOrBlank()) textes.addView(TextView(activite).apply {
+            text = detail; textSize = 12.5f; setTextColor(couleur(R.color.pg_texte_doux)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        ligne.addView(textes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+        if (bouton != null) ligne.addView(MaterialButton(activite).apply {
+            text = bouton; isAllCaps = false; textSize = 14f; cornerRadius = dp(12); letterSpacing = 0f; maxLines = 1; contentDescription = "$bouton : $nom"
+            backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_sur_bouton))
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
+        if (options != null) ligne.addView(TextView(activite).apply {
+            text = "⋯"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(couleur(R.color.pg_accent)); contentDescription = options.first
+            val cadre = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(couleur(R.color.pg_carte2)) }
+            background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(couleur(R.color.pg_bord)), cadre, null)
+            setOnClickListener { options.second() }
+        }, LinearLayout.LayoutParams(dp(44), dp(40)).apply { leftMargin = dp(8) })
+        dans.addView(ligne)
+    }
+
+    /** Une phrase dans une carte, alignée sur le bord. */
+    fun explication(dans: LinearLayout, texte: String) = TextView(activite).apply {
+        text = texte; textSize = 13.5f; setTextColor(couleur(R.color.pg_texte_doux)); setLineSpacing(0f, 1.1f); setPadding(0, dp(4), 0, dp(4))
+        dans.addView(this)
+    }
+
     fun note(dans: LinearLayout, texte: String) = TextView(activite).apply {
         text = texte; textSize = 12.5f; setTextColor(couleur(R.color.pg_texte_doux)); setPadding(dp(19), 0, 0, dp(4))
         dans.addView(this)

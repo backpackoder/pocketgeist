@@ -105,6 +105,7 @@ DEFAUTS = {
     "partage_actif": False,       # les autres appareils du compte peuvent voir et piloter ce PC (partage.py, 16/12/2026)
     "partage_sans_demander": False,  # … sans accord à chaque fois (PC sans personne devant)
     "compte": "",                 # compte Pocketgeist : l'adresse masquée (« t•••@gmail.com »), vide sans compte (16/12/2026)
+    "compte_nom": "",             # le nom de ce PC dans le compte (27/12/2026)
     "connecteur_adresse": "",     # vide : le connecteur commun ; sinon celui que la personne héberge (https://…)
     "connecteur_actif": False,    # connexion au connecteur de l'appli Claude (Réglages → Connecteur)
     "actions_directes": True,     # cliquer par l'accessibilité de Windows (sans bouger la souris) quand c'est possible  # Sonnet : bon et peu coûteux pour piloter le PC (Opus au choix)

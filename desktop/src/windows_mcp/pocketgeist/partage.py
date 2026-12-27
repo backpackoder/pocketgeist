@@ -420,7 +420,7 @@ async def _boucle() -> None:
                     boucle.call_soon_threadsafe(file.put_nowait, b)
 
                 _partage = Partage(envoyer, capturer_ecran, agir_windows, demander_accord, _signaler,
-                                   nom_pc=lambda: connecteur.nom_du_pc())
+                                   nom_pc=lambda: connecteur.nom_affiche())
                 etat["tunnel"], attente = "relie", 2
 
                 async def ecrire():

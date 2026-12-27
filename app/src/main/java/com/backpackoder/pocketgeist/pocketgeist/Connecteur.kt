@@ -90,16 +90,19 @@ object Connecteur {
     @Synchronized
     private fun inscrire(c: Context) {
         if (prefs(c).getString("id", "").isNullOrBlank()) {
-            val r = appel(c, "/appareil/inscription", false, JSONObject().put("genre", "telephone").put("nom", nomAppareil()))
+            val r = appel(c, "/appareil/inscription", false, JSONObject().put("genre", "telephone").put("nom", nomAppareil(c)))
             prefs(c).edit().putString("id", r.getString("appareil_id")).putString("secret", r.getString("secret")).putBoolean("nomme", true).apply()
         }
         // le nom de l'appareil, pour que l'IA le reconnaisse parmi plusieurs (inscriptions d'avant la 1.23)
         if (!prefs(c).getBoolean("nomme", false)) try {
-            appel(c, "/appareil/nom", true, JSONObject().put("nom", nomAppareil())); prefs(c).edit().putBoolean("nomme", true).apply()
+            appel(c, "/appareil/nom", true, JSONObject().put("nom", nomAppareil(c))); prefs(c).edit().putBoolean("nomme", true).apply()
         } catch (_: Exception) {}
     }
 
-    private fun nomAppareil(): String {
+    /** Le nom que la personne a donné à son téléphone (Paramètres → À propos), sinon la marque et le modèle. */
+    private fun nomAppareil(c: Context): String {
+        val choisi = try { android.provider.Settings.Global.getString(c.contentResolver, android.provider.Settings.Global.DEVICE_NAME) } catch (_: Exception) { null }
+        if (!choisi.isNullOrBlank()) return choisi.trim().take(40)
         val marque = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
         val modele = android.os.Build.MODEL.orEmpty()
         return (if (modele.startsWith(marque, ignoreCase = true)) modele else "$marque $modele").trim().take(40)
@@ -248,7 +251,12 @@ object Connecteur {
         return if (id.isBlank() || secret.isBlank()) null else id to secret
     }
 
-    internal fun nomDeCetAppareil() = nomAppareil()
+    /** Le nom de cet appareil dans le compte (la personne peut l'avoir changé), sinon son nom de téléphone. */
+    internal fun nomDeCetAppareil(c: Context): String {
+        val l = derniersAppareils(c)
+        if (l != null) for (i in 0 until l.length()) l.getJSONObject(i).let { if (it.optBoolean("moi") && it.optString("nom").isNotBlank()) return it.optString("nom") }
+        return nomAppareil(c)
+    }
 
     /** Comme [appel], mais l'erreur du connecteur revient dans la réponse (« erreur » : adresse, code, trop, envoi…). */
     private fun appelCompte(c: Context, chemin: String, corps: JSONObject): JSONObject {
@@ -279,9 +287,18 @@ object Connecteur {
     /** Les appareils du compte : id, nom, genre (telephone, pc…), moi, en_ligne. */
     fun compteAppareils(c: Context): JSONObject {
         val r = appelCompte(c, "/compte/appareils", JSONObject())
-        if (!r.has("erreur")) prefs(c).edit().putString("compte", r.optString("compte")).apply() // retiré ailleurs : plus de compte ici
+        if (!r.has("erreur")) prefs(c).edit().putString("compte", r.optString("compte")) // retiré ailleurs : plus de compte ici
+            .putString("appareils", r.optJSONArray("appareils")?.toString()).apply()
         return r
     }
+
+    /** La dernière liste reçue, pour l'afficher sans attendre ; null si elle n'est pas encore connue. */
+    fun derniersAppareils(c: Context): org.json.JSONArray? =
+        try { prefs(c).getString("appareils", null)?.let { org.json.JSONArray(it) } } catch (_: Exception) { null }
+
+    /** Le nom d'un appareil du compte (celui-ci ou un autre) ; il remplace l'ancien sur tous les appareils. */
+    fun compteRenommer(c: Context, appareil: String, nom: String): JSONObject =
+        appelCompte(c, "/compte/renommer", JSONObject().put("appareil", appareil).put("nom", nom))
 
     /** L'adresse de la page d'un cloud du compte, par le tunnel du connecteur (billet valable 60 s, une fois). */
     fun compteOuvrir(c: Context, appareil: String): JSONObject = appelCompte(c, "/compte/ouvrir", JSONObject().put("appareil", appareil))
@@ -289,7 +306,7 @@ object Connecteur {
     /** Quitte le compte (appareil = null) ou en retire un autre appareil. */
     fun compteRetirer(c: Context, appareil: String?): JSONObject {
         val r = appelCompte(c, "/compte/retirer", JSONObject().apply { if (appareil != null) put("appareil", appareil) })
-        if (appareil == null && r.optBoolean("ok")) prefs(c).edit().remove("compte").apply()
+        if (appareil == null && r.optBoolean("ok")) prefs(c).edit().remove("compte").remove("appareils").apply()
         return r
     }
 

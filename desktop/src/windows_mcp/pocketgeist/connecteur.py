@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -71,9 +72,37 @@ def inscrire() -> None:
 
 
 def nom_du_pc() -> str:
+    """Le nom de ce PC : celui que la personne a choisi dans Windows ; un nom automatique (DESKTOP-7F3K2A1) ne dit rien,
+    le modèle de l'ordinateur le remplace (27/12/2026)."""
     import os
 
-    return ("PC " + os.environ.get("COMPUTERNAME", "")).strip()[:40]
+    nom = os.environ.get("COMPUTERNAME", "").strip()
+    if nom and not re.fullmatch(r"(DESKTOP|LAPTOP|WIN)-[A-Z0-9]+", nom, re.I):
+        return nom[:40]
+    return (_modele() or nom or "PC")[:40]
+
+
+def _modele() -> str:
+    """Le modèle écrit par le fabricant (« ThinkBook 14 »), ou "" : les PC assemblés ont des textes de remplissage."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS") as k:
+            for cle in ("SystemFamily", "SystemProductName"):
+                try:
+                    v = str(winreg.QueryValueEx(k, cle)[0]).strip()
+                except OSError:
+                    continue
+                if len(v) > 4 and not re.search(r"o\.e\.m|default string|system product|not applicable|undefined", v, re.I):
+                    return v
+    except (ImportError, OSError):
+        pass
+    return ""
+
+
+def nom_affiche() -> str:
+    """Le nom de ce PC dans le compte (la personne peut l'avoir changé), sinon son nom de Windows."""
+    return str(_pg.R.get("compte_nom") or "") or nom_du_pc()
 
 
 def _inscrire() -> None:
@@ -81,8 +110,6 @@ def _inscrire() -> None:
 
     if _identite().get("id"):
         return
-    import os
-
     r = _appel("/appareil/inscription", False, {"genre": "pc", "nom": nom_du_pc()})
     _pg.DOSSIER.mkdir(exist_ok=True)
     FICHIER.write_bytes(_dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"]}).encode(), True))
@@ -141,14 +168,28 @@ def compte_appareils() -> dict:
     r = _appel_compte("/compte/appareils", {})
     if "erreur" not in r and r.get("compte", "") != _pg.R.get("compte", ""):
         _pg.regler(compte=str(r.get("compte", ""))[:120])  # retiré du compte depuis un autre appareil
+    moi = next((a for a in r.get("appareils") or [] if a.get("moi")), None)
+    if moi:
+        if str(moi.get("nom") or "") in ("", "PC") and nom_du_pc() != "PC":  # inscrit sans vrai nom : il le prend
+            if compte_renommer(str(moi["id"]), nom_du_pc()).get("ok"):
+                moi["nom"] = nom_du_pc()
+        if str(moi.get("nom") or "") != _pg.R.get("compte_nom", ""):
+            _pg.regler(compte_nom=str(moi.get("nom") or "")[:40])
     return r
 
 
-def compte_ouvrir(appareil: str) -> dict:
+def compte_renommer(appareil: str, nom: str) -> dict:
+    """Le nom d'un appareil du compte (ce PC ou un autre) ; il remplace l'ancien sur tous les appareils."""
+    return _appel_compte("/compte/renommer", {"appareil": str(appareil)[:64], "nom": str(nom).strip()[:40]})
+
+
+def compte_ouvrir(appareil: str, vue: str = "") -> dict:
     """Ouvre un appareil du compte (la page d'un cloud, l'écran d'un téléphone ou d'un PC), par le tunnel du connecteur
     (de n'importe où), dans une fenêtre d'appli comme Mon cloud : pas un onglet du navigateur de la personne (26/12/2026)."""
     r = _appel_compte("/compte/ouvrir", {"appareil": str(appareil)[:64]})
     if r.get("url", "").startswith(adresse() + "/c/"):
+        if vue in ("navigateur", "telephone"):  # l'écran d'un cloud à montrer d'abord
+            r["url"] += f"&vue={vue}&theme=" + str(_pg.R.get("theme") or "systeme")
         import subprocess
 
         from windows_mcp.pocketgeist import fenetre as _f
@@ -170,7 +211,7 @@ def compte_ouvrir(appareil: str) -> dict:
 def compte_retirer(appareil: str | None = None) -> dict:
     r = _appel_compte("/compte/retirer", {"appareil": appareil} if appareil else {})
     if not appareil and r.get("ok"):
-        _pg.regler(compte="")
+        _pg.regler(compte="", compte_nom="")
     return r
 
 

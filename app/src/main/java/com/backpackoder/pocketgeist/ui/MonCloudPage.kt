@@ -104,6 +104,14 @@ class MonCloudPage(private val a: Activity) {
         return e.racine
     }
 
+    private var ecranVoulu = "navigateur"
+
+    /** L'écran à montrer (« navigateur » ou « telephone ») : la page déjà ouverte est rechargée s'il change. */
+    fun demander(quoi: String?) {
+        val q = quoi ?: return
+        if (q != ecranVoulu && page != null) { ecranVoulu = q; if (MonCloud.relie(a)) charger() } else ecranVoulu = q
+    }
+
     /** L'onglet devient visible. */
     fun montrer() { visible = true; actualiser(); page?.onResume() }
 
@@ -190,7 +198,7 @@ class MonCloudPage(private val a: Activity) {
             val r = MonCloud.ouvrirSession(a, adresse)
             a.runOnUiThread {
                 if (n != essai || a.isDestroyed) return@runOnUiThread
-                if (r == MonCloud.Resultat.OK) page?.loadUrl("$adresse/?theme=" + com.backpackoder.pocketgeist.pocketgeist.Apparence.choix(a)) else montrerErreur(r)
+                if (r == MonCloud.Resultat.OK) page?.loadUrl("$adresse/?vue=$ecranVoulu&theme=" + com.backpackoder.pocketgeist.pocketgeist.Apparence.choix(a)) else montrerErreur(r)
             }
         }.start()
     }

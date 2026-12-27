@@ -227,7 +227,7 @@ def ouvrir(page_voulue: str = "accueil") -> None:
     threading.Thread(target=devant_quand_prete, daemon=True).start()
 
 
-LARGEUR, HAUTEUR = 500, 660  # comme une appli : pas toute la hauteur de l'écran
+LARGEUR, HAUTEUR = 1080, 720  # une fenêtre d'ordinateur (menu à gauche, page.py), pas toute la hauteur de l'écran
 
 
 def _oublier_taille() -> None:
@@ -343,7 +343,7 @@ def etat() -> dict:
                      "ia_attend": s.attentes > 0, "outil_en_cours": bool(s.outil_en_cours)},
         "extension": {"reliee": _ext_etat().get("reliee", False), "version": _ext_etat().get("version", ""),
                       "navigateur": _ext_etat().get("navigateur", "")},
-        "compte": str(_pg.R.get("compte") or ""),
+        "compte": str(_pg.R.get("compte") or ""), "nom_pc": connecteur.nom_affiche(),
         "partage": {"noms": partage.etat["noms"], "tunnel": partage.etat["tunnel"], "demande": partage._attente["de"] or ""},
         "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(),
                        "erreur": connecteur.etat["erreur"], "adresse": connecteur.adresse(),
@@ -402,7 +402,9 @@ def commande_connecteur(d: dict) -> dict:
     elif quoi == "compte_appareils":
         return connecteur.compte_appareils()
     elif quoi == "compte_ouvrir":
-        return connecteur.compte_ouvrir(str(d.get("appareil", "")))
+        return connecteur.compte_ouvrir(str(d.get("appareil", "")), str(d.get("vue") or ""))
+    elif quoi == "compte_renommer":
+        return connecteur.compte_renommer(str(d.get("appareil") or ""), str(d.get("nom") or ""))
     elif quoi == "compte_retirer":
         r = connecteur.compte_retirer(str(d.get("appareil") or "") or None)
         if not d.get("appareil") and r.get("ok"):
@@ -662,7 +664,7 @@ def routes(mcp) -> None:
         if not traitement:
             return JSONResponse({"erreur": "inconnu"}, status_code=404)
         try:
-            if nom == "moncloud":  # appels au serveur (jusqu'à 10 s) : hors de la boucle du serveur, qui ne doit pas attendre
+            if nom in ("moncloud", "connecteur"):  # appels au réseau (jusqu'à 30 s) : hors de la boucle du serveur, qui ne doit pas attendre
                 import asyncio
 
                 return JSONResponse(await asyncio.to_thread(traitement))

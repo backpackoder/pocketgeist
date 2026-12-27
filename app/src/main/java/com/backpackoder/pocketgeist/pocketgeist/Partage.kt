@@ -207,7 +207,7 @@ object Partage {
         lancerCapture(c)
     }
 
-    private fun info(c: Context) = JSONObject().put("type", "info").put("nom", Connecteur.nomDeCetAppareil())
+    private fun info(c: Context) = JSONObject().put("type", "info").put("nom", Connecteur.nomDeCetAppareil(c))
         .put("mode", if (projection != null) "fluide" else "lent")
         .put("pilotage", PocketgeistAccessibilityService.getInstance() != null)
 

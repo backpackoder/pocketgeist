@@ -331,8 +331,9 @@ def _mettre_devant(h: int, agrandir: bool) -> None:
     u.SetForegroundWindow(h)
 
 
-def ouvrir_fenetre() -> dict:
-    """Ouvre Mon cloud dans sa fenêtre (toute la zone de l'écran), ou la met devant si elle est déjà ouverte."""
+def ouvrir_fenetre(vue: str = "") -> dict:
+    """Ouvre Mon cloud dans sa fenêtre (toute la zone de l'écran), sur [vue] (« navigateur » ou « telephone ») ; déjà
+    ouverte : elle passe devant, telle quelle (la page a ses propres boutons pour changer d'écran)."""
     global _lance_a
     import os
     import subprocess
@@ -351,7 +352,7 @@ def ouvrir_fenetre() -> dict:
     if time.monotonic() - _lance_a < 8:  # elle s'ouvre encore
         return {"ok": True}
     _lance_a = time.monotonic()
-    url = lien_connexion()
+    url = lien_connexion(f"/?vue={vue}&theme=" + str(_pg.R.get("theme") or "systeme") if vue in ("navigateur", "telephone") else "")
     edge = _f._edge()
     if not edge:
         os.startfile(url)
@@ -389,5 +390,5 @@ def commande(d: dict) -> dict:
     if quoi == "etat":
         return etat_serveur()
     if quoi == "ouvrir":
-        return ouvrir_fenetre()
+        return ouvrir_fenetre(str(d.get("vue") or ""))
     return {"erreur": "inconnu"}

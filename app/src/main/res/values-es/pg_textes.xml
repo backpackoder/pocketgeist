@@ -37,7 +37,6 @@
     <string name="pg_serveur_canal">Servidor de Pocketgeist</string>
     <string name="pg_serveur_titre">Pocketgeist está listo</string>
     <string name="pg_serveur_texte">Tu IA puede llegar a este teléfono cuando lo permites</string>
-    <string name="pg_appareils">Dispositivos autorizados</string>
     <string name="pg_manque_appareil">Conecta tu IA: conector de la app Claude, clave de API o tu servidor.</string>
     <string name="pg_section_appareils">Dispositivos autorizados</string>
     <string name="pg_appareils_detail">Los ordenadores o servidores que pueden controlar este teléfono por la red (por ejemplo tu servidor por Tailscale). Cada uno se reconoce por su dirección IP; su nombre aparece cuando Tailscale lo conoce.</string>
@@ -152,9 +151,7 @@
     <string name="pg_choix_ici">Este teléfono</string>
     <string name="pg_choix_appli">En la nube</string>
     <string name="pg_navigateur_titre">Navegador de la IA</string>
-    <string name="pg_navigateur_libre">Libre: puedes ir cuando quieras</string>
     <string name="pg_navigateur_occupe">La IA lo está usando ahora</string>
-    <string name="pg_navigateur_ouvrir">Abrir el navegador</string>
     <string name="pg_vue_verrou">Bloqueado: tus toques solo amplían y mueven la vista</string>
     <string name="pg_vue_libre">Desbloqueado: tus toques actúan en el navegador de la IA</string>
     <string name="pg_vue_tout">Ver toda la pantalla</string>
@@ -212,12 +209,6 @@
     <string name="pg_conn_etat_off">Desactivado</string>
     <string name="pg_conn_etat_ok">● Conectado</string>
     <string name="pg_conn_etat_attente">Conectando…</string>
-    <plurals name="pg_nb_appareils">
-        <item quantity="zero">ninguno</item>
-        <item quantity="one">%1$d dispositivo</item>
-        <item quantity="many">%1$d dispositivos</item>
-        <item quantity="other">%1$d dispositivos</item>
-    </plurals>
     <string name="pg_conn_accueil_titre">Conectar la app Claude</string>
     <string name="pg_conn_accueil_detail">Cuando la app Claude abra la página de conexión de Pocketgeist, escribe este código (válido 2 minutos).</string>
     <string name="pg_fiche_detail">Pasos detallados</string>
@@ -469,7 +460,6 @@
     <string name="pg_connecteur_demande_expiree">Solicitud caducada: vuelve a abrir la página de conexión</string>
     <!-- Onglets, Mon cloud, Apparence (01/12/2026) -->
     <string name="pg_onglet_accueil">Inicio</string>
-    <string name="pg_onglet_moncloud">Mi nube</string>
     <string name="pg_mc_chargement">Abriendo Mi nube…</string>
     <string name="pg_mc_vide_titre">Vincula tu nube</string>
     <string name="pg_mc_vide_texte">Tu navegador y tu teléfono virtual, en tu propio servidor. Necesitas su dirección y el código de 6 cifras que aparece al final de la instalación del kit.</string>
@@ -535,7 +525,7 @@
     <string name="pg_espace_sans_seance">Dejar que la IA lea el espacio libre sin sesión</string>
     <string name="pg_espace_sans_seance_detail">Desactivado: cada lectura del almacenamiento pide tu permiso en la burbuja. Activado: tu IA puede leer el espacio libre y total en cualquier momento, sin burbuja ni halo, por ejemplo para una comprobación automática. La lista de apps y su tamaño siguen necesitando una sesión.</string>
     <string name="pg_compte_titre">Cuenta de Pocketgeist</string>
-    <string name="pg_compte_detail">Vincula tus dispositivos Pocketgeist (teléfonos, PC, nube): cada uno podrá usar el navegador o el teléfono de los demás.</string>
+    <string name="pg_compte_detail">Un correo electrónico vincula tus teléfonos, PC y servidor.</string>
     <string name="pg_compte_connexion">Iniciar sesión</string>
     <string name="pg_compte_adresse">Correo electrónico</string>
     <string name="pg_compte_adresse_detail">Recibirás un código por correo. Sin contraseña.</string>
@@ -550,7 +540,6 @@
     <string name="pg_compte_deconnexion_detail">Este teléfono sale de la cuenta: ya no verá tus otros dispositivos, ni ellos a él. Podrás volver a entrar con un código nuevo.</string>
     <string name="pg_compte_retirer_titre">Quitar de la cuenta</string>
     <string name="pg_compte_retirer_detail">«%1$s» sale de la cuenta: ya no verá tus otros dispositivos. Podrá volver con un código nuevo.</string>
-    <string name="pg_compte_cet_appareil">este dispositivo</string>
     <string name="pg_compte_sans_nom">Dispositivo sin nombre</string>
     <string name="pg_compte_en_ligne">En línea</string>
     <string name="pg_compte_hors_ligne">Desconectado</string>
@@ -560,12 +549,10 @@
     <string name="pg_compte_err_envoi">No se ha podido enviar el correo: inténtalo más tarde.</string>
     <string name="pg_compte_err_reseau">Sin respuesta del servidor de Pocketgeist: comprueba la conexión a Internet.</string>
     <string name="pg_onglet_appareils">Dispositivos</string>
-    <string name="pg_app_sous_titre">Navegadores y teléfonos que tu IA puede usar</string>
-    <string name="pg_app_nav_titre">Navegador de este teléfono</string>
+    <string name="pg_app_sous_titre">Todo lo que puedes usar desde aquí</string>
     <string name="pg_app_nav_detail">Cada sesión tiene sus propios inicios de sesión en los sitios, separados de las otras sesiones y de tu navegador habitual.</string>
     <string name="pg_app_nav_detail_commun">En este teléfono, las sesiones comparten los mismos inicios de sesión (Android System WebView es demasiado antiguo para separarlos).</string>
     <string name="pg_app_nav_nouvelle">Nueva sesión en blanco</string>
-    <string name="pg_app_nav_aucune">Todavía no hay ninguna sesión.</string>
     <string name="pg_app_nav_options">Opciones de %1$s</string>
     <string name="pg_app_nav_ouvrir">Abrir</string>
     <string name="pg_app_nav_renommer">Renombrar</string>
@@ -576,14 +563,12 @@
     <string name="pg_app_nav_supprimer_detail">Se borran sus inicios de sesión, su historial y sus cookies. Los archivos descargados se quedan.</string>
     <string name="pg_app_cloud_titre">Mi nube</string>
     <string name="pg_app_cloud_detail">El navegador y el teléfono alojados en tu servidor (NAS, VPS o PC Linux).</string>
-    <string name="pg_app_cloud_ouvrir">Abrir %1$s</string>
     <string name="pg_nav_seance">Sesión</string>
     <string name="pg_nav_retour">Página anterior</string>
     <string name="pg_nav_adresse">Dirección o búsqueda</string>
     <string name="pg_nav_recharger">Recargar</string>
     <string name="pg_nav_telechargement">Descargando %1$s</string>
     <string name="pg_compte_ouvrir">Abrir</string>
-    <string name="pg_compte_hors_ligne_detail">Esta nube no está en línea: enciéndela (o comprueba su conexión a Internet) y vuelve a intentarlo.</string>
     <!-- partage d'écran avec les autres appareils du compte -->
     <string name="pg_partage_autre_appareil">Otro dispositivo</string>
     <string name="pg_partage_canal_demande">Solicitudes para compartir pantalla</string>
@@ -597,14 +582,29 @@
     <string name="pg_partage_en_cours_titre">«%1$s» ve esta pantalla</string>
     <string name="pg_partage_en_cours_fluide">Imagen fluida. Puedes detenerlo en cualquier momento.</string>
     <string name="pg_partage_en_cours_lent">Una imagen por segundo aproximadamente. Puedes detenerlo en cualquier momento.</string>
-    <string name="pg_partage_reglage">Mis otros dispositivos pueden ver y controlar este</string>
+    <string name="pg_partage_reglage">Mis otros dispositivos pueden controlar este teléfono</string>
     <string name="pg_partage_reglage_detail">Desde otro dispositivo conectado a esta cuenta. Cada vez aparece aquí una solicitud.</string>
     <string name="pg_partage_sans_demander">Sin preguntar</string>
     <string name="pg_partage_sans_demander_detail">Para controlar este dispositivo cuando no hay nadie delante. La imagen es entonces más lenta (una por segundo aproximadamente): Android solo permite la captura fluida tras tocar este dispositivo.</string>
-    <string name="pg_compte_voir">Ver</string>
     <string name="pg_partage_en_cours_titre_plusieurs">%1$s ven esta pantalla</string>
     <string name="pg_partage_separateur">" y "</string>
     <string name="pg_partage_demande_feuille_en_cours">Este dispositivo pertenece a tu cuenta Pocketgeist. La pantalla ya se está compartiendo: la verá enseguida. Puedes detenerlo en cualquier momento desde la notificación.</string>
     <string name="pg_partage_nom_cite">«%1$s»</string>
     <string name="pg_echanges_sa_reponse">Respuesta de %1$s</string>
+    <string name="pg_app_ce_telephone">Este teléfono</string>
+    <string name="pg_app_navigateur">Navegador</string>
+    <string name="pg_app_navigateur_detail">Separado de tu navegador habitual</string>
+    <string name="pg_app_telephone_virtuel">Teléfono virtual</string>
+    <string name="pg_app_nav_ia_detail">Donde la IA hace sus tareas en la web</string>
+    <string name="pg_app_seances">Sesiones del navegador</string>
+    <string name="pg_app_piloter">Controlar la pantalla</string>
+    <string name="pg_app_pas_partage_tel">Para controlarlo desde aquí, activa «Mis otros dispositivos pueden controlar este teléfono» en su pestaña Dispositivos.</string>
+    <string name="pg_app_pas_partage_pc">Para controlarlo desde aquí, activa «Mis otros dispositivos pueden controlar este PC» en su pestaña Dispositivos.</string>
+    <string name="pg_app_connecter_titre">Conectar tus dispositivos</string>
+    <string name="pg_app_connecter_detail">Tus teléfonos, PC y servidor aparecen aquí y los usas desde este teléfono. Basta con un correo electrónico.</string>
+    <string name="pg_compte_options">Opciones de %1$s</string>
+    <string name="pg_compte_renommer">Renombrar</string>
+    <string name="pg_compte_renommer_nom">Nombre del dispositivo</string>
+    <string name="pg_compte_renommer_detail">Este nombre aparece en todos tus dispositivos.</string>
+    <string name="pg_compte_appareil_hors_ligne">Este dispositivo no está en línea: enciéndelo (o comprueba su conexión a Internet) y vuelve a intentarlo.</string>
 </resources>
