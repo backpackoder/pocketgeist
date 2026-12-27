@@ -373,7 +373,9 @@
     <string name="pg_maj_err_http">Descarga imposible (HTTP %1$d)</string>
     <string name="pg_connecteur_demande_expiree">Solicitud caducada: vuelve a abrir la página de conexión</string>
     <!-- Onglets, Mon cloud, Apparence (01/12/2026) -->
-    <string name="pg_onglet_accueil">Inicio</string>
+    <string name="pg_onglet_accueil">Chat</string>
+    <string name="pg_app_monter">Subir</string>
+    <string name="pg_app_descendre">Bajar</string>
     <string name="pg_mc_relier">Vincular mi nube</string>
     <string name="pg_mc_relier_bouton">Vincular</string>
     <string name="pg_mc_liaison">Vinculando…</string>

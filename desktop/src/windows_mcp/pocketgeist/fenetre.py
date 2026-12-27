@@ -249,7 +249,7 @@ def _oublier_taille() -> None:
 REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "notif_demandes", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
                    "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme", "navigateur",
-                   "partage_actif", "partage_sans_demander"}
+                   "partage_actif", "partage_sans_demander", "ordre_appareils"}
 # (moncloud_adresse et moncloud_nom ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
 
 
@@ -527,6 +527,9 @@ def regler(d: dict) -> dict:
     for cle in ("applis_liste", "applis_calmes"):
         if cle in valeurs:
             valeurs[cle] = sorted({str(x).strip().lower() for x in valeurs[cle] if str(x).strip()})
+    if "ordre_appareils" in valeurs:
+        o = valeurs["ordre_appareils"]
+        valeurs["ordre_appareils"] = [str(x)[:64] for x in o if str(x).strip()][:100] if isinstance(o, list) else []
     _pg.regler(**valeurs)
     if "partage_actif" in valeurs:
         from windows_mcp.pocketgeist import partage

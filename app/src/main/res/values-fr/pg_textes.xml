@@ -373,7 +373,9 @@
     <string name="pg_maj_err_http">Téléchargement impossible (HTTP %1$d)</string>
     <string name="pg_connecteur_demande_expiree">Demande expirée : rouvre la page de connexion</string>
     <!-- Onglets, Mon cloud, Apparence (01/12/2026) -->
-    <string name="pg_onglet_accueil">Accueil</string>
+    <string name="pg_onglet_accueil">Discussion</string>
+    <string name="pg_app_monter">Monter</string>
+    <string name="pg_app_descendre">Descendre</string>
     <string name="pg_mc_relier">Relier mon cloud</string>
     <string name="pg_mc_relier_bouton">Relier</string>
     <string name="pg_mc_liaison">Liaison…</string>

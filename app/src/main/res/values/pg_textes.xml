@@ -369,7 +369,9 @@
     <string name="pg_maj_err_http">Download failed (HTTP %1$d)</string>
     <string name="pg_connecteur_demande_expiree">Request expired: reopen the connection page</string>
     <!-- Onglets, Mon cloud, Apparence (01/12/2026) -->
-    <string name="pg_onglet_accueil">Home</string>
+    <string name="pg_onglet_accueil">Chat</string>
+    <string name="pg_app_monter">Move up</string>
+    <string name="pg_app_descendre">Move down</string>
     <string name="pg_mc_relier">Link my cloud</string>
     <string name="pg_mc_relier_bouton">Link</string>
     <string name="pg_mc_liaison">Linking…</string>
