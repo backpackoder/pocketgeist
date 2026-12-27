@@ -473,6 +473,9 @@ class TestLiensDeConnexion(unittest.TestCase):
         for s in ("https://evil.example", "//evil.example", "/ecran/../../x", "/\\\\evil", None, "/autre"):
             self.assertIn(L.suite_permise(s), L.SUITES_PERMISES, s)
         self.assertEqual(L.suite_permise("/ecran/"), "/ecran/")
+        for s in ("/?vue=navigateur&seul=1&theme=systeme", "/?vue=telephone&seul=1", "/?vue=navigateur-2&seul=1&theme=clair"):
+            self.assertEqual(L.suite_permise(s), s)
+        self.assertEqual(L.suite_permise("/?vue=navigateur&seul=1&x=//evil"), "/")
 
     def test_pas_plus_de_cinq_liens(self):
         liens = {}

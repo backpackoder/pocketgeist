@@ -28,7 +28,10 @@ from urllib.parse import urlparse
 
 from windows_mcp import pocketgeist as _pg
 
-TITRES = ("Mon cloud", "My cloud", "Mi nube")  # le titre de la page de Mon cloud (FR, EN, ES) : celui de sa fenêtre
+# le titre des fenêtres du cloud (FR, EN, ES), tel que l'écrit sa page : un écran seul, ou Mon cloud entier
+_ECRANS = {"navigateur": ("Navigateur", "Browser", "Navegador"), "telephone": ("Téléphone", "Phone", "Teléfono"),
+           "": ("Mon cloud", "My cloud", "Mi nube")}
+TITRES = {vue: tuple(t + " · Pocketgeist" for t in noms) for vue, noms in _ECRANS.items()}
 AGENT = "Pocketgeist-Desktop/1.0"
 _lance_a = 0.0  # dernier lancement de la fenêtre : un deuxième clic pendant qu'elle s'ouvre n'en ouvre pas une autre
 
@@ -272,8 +275,9 @@ def lien_connexion(suite: str = "") -> str:
 
 
 # ---- la fenêtre ------------------------------------------------------------------------------------------------
-def fenetre() -> int:
-    """La fenêtre de Mon cloud ouverte (titre de la page, dans les trois langues), sinon 0."""
+def fenetre(vue: str | None = None) -> int:
+    """La fenêtre du cloud ouverte (titre de la page, dans les trois langues), sinon 0 ; [vue] : celle de cet écran-là."""
+    titres = TITRES.get(vue) if vue is not None else tuple(t for x in TITRES.values() for t in x)
     try:
         import ctypes
         from ctypes import wintypes
@@ -288,7 +292,7 @@ def fenetre() -> int:
                 if 0 < n < 40:
                     b = ctypes.create_unicode_buffer(n + 1)
                     u.GetWindowTextW(h, b, n + 1)
-                    if b.value in TITRES:
+                    if b.value in (titres or ()):
                         trouvee.append(h)
                         return False
             return True
@@ -342,7 +346,8 @@ def ouvrir_fenetre(vue: str = "") -> dict:
 
     if not relie():
         return {"erreur": "non_relie"}
-    h = fenetre()
+    vue = vue if vue in ("navigateur", "telephone") else ""
+    h = fenetre(vue)
     if h:
         try:
             _mettre_devant(h, False)
@@ -352,7 +357,7 @@ def ouvrir_fenetre(vue: str = "") -> dict:
     if time.monotonic() - _lance_a < 8:  # elle s'ouvre encore
         return {"ok": True}
     _lance_a = time.monotonic()
-    url = lien_connexion(f"/?vue={vue}&theme=" + str(_pg.R.get("theme") or "systeme") if vue in ("navigateur", "telephone") else "")
+    url = lien_connexion(f"/?vue={vue}&seul=1&theme=" + str(_pg.R.get("theme") or "systeme") if vue else "")
     edge = _f._edge()
     if not edge:
         os.startfile(url)
@@ -366,7 +371,7 @@ def ouvrir_fenetre(vue: str = "") -> dict:
     def agrandir_quand_prete():
         for _ in range(60):
             time.sleep(0.25)
-            h = fenetre()
+            h = fenetre(vue)
             if h:
                 try:
                     _mettre_devant(h, True)

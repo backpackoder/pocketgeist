@@ -17,7 +17,7 @@ object Icones {
         "🌐" to R.drawable.ic_t_globe, "✉" to R.drawable.ic_t_compte, "📋" to R.drawable.ic_t_copier, "📊" to R.drawable.ic_t_courbe,
         "⬇" to R.drawable.ic_t_telecharger, "↩" to R.drawable.ic_t_annuler, "⏹" to R.drawable.ic_t_stop, "⌨" to R.drawable.ic_t_cle,
         "🔑" to R.drawable.ic_t_cle, "🔢" to R.drawable.ic_t_cle, "🧪" to R.drawable.ic_t_valider, "♿" to R.drawable.ic_t_main, "👉" to R.drawable.ic_t_chevron,
-        "☀" to R.drawable.ic_t_soleil, "🌙" to R.drawable.ic_t_lune, "✦" to R.drawable.ic_t_ia, "➤" to R.drawable.ic_t_envoyer,
+        "☀" to R.drawable.ic_t_soleil, "🌙" to R.drawable.ic_t_lune, "✦" to R.drawable.ic_t_ia, "?" to R.drawable.ic_t_aide, "➤" to R.drawable.ic_t_envoyer,
     )
 
     /** Le dessin d'un emoji (sans sa variante de couleur), ou null s'il n'en a pas : l'emoji reste alors tel quel. */

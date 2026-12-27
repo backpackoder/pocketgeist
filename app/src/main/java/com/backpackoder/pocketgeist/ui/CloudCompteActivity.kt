@@ -38,6 +38,12 @@ class CloudCompteActivity : AppCompatActivity() {
             }
         }
         CookieManager.getInstance().setAcceptCookie(true)
+        // un écran seul (navigateur ou téléphone du cloud) : fond noir jusqu'aux barres d'Android
+        if (intent.getStringExtra(EXTRA_ADRESSE).orEmpty().contains("seul=1")) {
+            page.setBackgroundColor(android.graphics.Color.BLACK)
+            window.statusBarColor = android.graphics.Color.BLACK; window.navigationBarColor = android.graphics.Color.BLACK
+            androidx.core.view.WindowCompat.getInsetsController(window, page).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+        }
         setContentView(page)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (page.canGoBack()) page.goBack() else finish() }

@@ -345,7 +345,7 @@ def etat() -> dict:
                       "navigateur": _ext_etat().get("navigateur", "")},
         "compte": str(_pg.R.get("compte") or ""), "nom_pc": connecteur.nom_affiche(),
         "partage": {"noms": partage.etat["noms"], "tunnel": partage.etat["tunnel"], "demande": partage._attente["de"] or ""},
-        "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(),
+        "connecteur": {"actif": connecteur.actif(), "connecte": connecteur.etat["connecte"], "comptes": connecteur.comptes(), "ias": connecteur.ias(),
                        "erreur": connecteur.etat["erreur"], "adresse": connecteur.adresse(),
                        "adresse_reglee": str(_pg.R.get("connecteur_adresse") or "")},
     }
@@ -550,6 +550,15 @@ def commande_partage(d: dict) -> dict:
     return {"ok": True}
 
 
+# le site de chaque appli d'IA qui peut se relier, et la page qui dit où y ajouter un connecteur (leurs menus changent)
+SITES_IA = {
+    "Claude": ("https://claude.ai", "https://support.claude.com/en/articles/11175166"),
+    "ChatGPT": ("https://chatgpt.com", "https://developers.openai.com/apps-sdk/deploy/connect-chatgpt"),
+    "Gemini": ("https://gemini.google.com/app", "https://support.google.com/gemini/answer/17209137"),
+    "Le Chat": ("https://chat.mistral.ai", "https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors"),
+}
+
+
 def action(d: dict) -> dict:
     from windows_mcp.pocketgeist import tutoriel
 
@@ -591,8 +600,8 @@ def action(d: dict) -> dict:
         os.startfile(str(extension.dossier()))
     elif quoi == "extension_chrome":
         _ouvrir_extensions_chrome()
-    elif quoi == "lien" and str(d.get("url", "")).startswith("https://claude.ai/"):
-        os.startfile(str(d["url"]))
+    elif quoi in ("ia_site", "ia_aide") and str(d.get("ia")) in SITES_IA:  # adresses fixes, jamais venues de la page
+        os.startfile(SITES_IA[str(d["ia"])][0 if quoi == "ia_site" else 1])
     return {"ok": True}
 
 

@@ -20,16 +20,14 @@ import org.json.JSONObject
 
 /**
  * L'onglet « Appareils » (redessiné le 27/12/2026) : « Cet appareil », puis « Autres appareils » ;
- * une carte de couleur par appareil, avec un bouton par chose qui s'ouvre (navigateur, téléphone d'un cloud, écran d'un
- * téléphone ou d'un PC). Aucune phrase dans les cartes : ce qui manque se dit au toucher, les réglages sont sous « ⋯ ».
+ * une carte de couleur par appareil, avec un bouton par chose qui s'ouvre, et rien d'autre autour (navigateur ou téléphone
+ * d'un cloud, écran d'un téléphone ou d'un PC). Aucune phrase dans les cartes : ce qui manque se dit au toucher, les réglages sont sous « ⋯ ».
  * Le compte (adresse, noms, retirer, se déconnecter) se gère dans les Réglages.
  */
 class AppareilsPage(private val a: Activity) {
     val vue = FrameLayout(a)
     private val e = Ecran(a)
-    private val nuage = MonCloudPage(a)
     private val compte = CompteFeuilles(a)
-    private var dansLeNuage = false
     private var visible = false
     private var dessine = "" // ce qui est à l'écran : redessiné seulement quand quelque chose a changé
     private fun couleur(id: Int) = ContextCompat.getColor(a, id)
@@ -39,7 +37,6 @@ class AppareilsPage(private val a: Activity) {
         e.entete(a.getString(R.string.pg_onglet_appareils))
         val plein = { FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT) }
         vue.addView(e.racine, plein())
-        vue.addView(nuage.vue.apply { visibility = View.GONE }, plein())
     }
 
     // ---- la liste ----
@@ -60,8 +57,8 @@ class AppareilsPage(private val a: Activity) {
 
         e.section(a.getString(R.string.pg_app_cet_appareil))
         val monNom = moi?.optString("nom").orEmpty().ifBlank { Connecteur.nomDeCetAppareil(a) }
-        carte("telephone", monNom, null, true, listOf(Ecran.BoutonAppareil(R.drawable.ic_t_globe, a.getString(R.string.pg_app_navigateur)) { ouvrirSeance(null) })) {
-            optionsIci(monNom, moi) }
+        // la personne a déjà son téléphone en main : rien à ouvrir ici, seulement ses options (27/12/2026)
+        carte("telephone", monNom, null, true, emptyList()) { optionsIci(monNom, moi) }
 
         e.section(a.getString(R.string.pg_app_autres_appareils))
         val avant = e.colonne.childCount
@@ -104,7 +101,7 @@ class AppareilsPage(private val a: Activity) {
         if (duCompte != null || direct) for ((icone, texte, quoi) in listOf(
                 Triple(R.drawable.ic_t_globe, R.string.pg_app_navigateur, "navigateur"), Triple(R.drawable.ic_t_tel, R.string.pg_app_telephone, "telephone")))
             boutons += Ecran.BoutonAppareil(icone, a.getString(texte)) {
-                if (direct && (duCompte == null || !enLigne)) versLeNuage(true, quoi) else ouvrirAppareil(duCompte!!, quoi)
+                if (direct && (duCompte == null || !enLigne)) ouvrirDirect(quoi) else ouvrirAppareil(duCompte!!, quoi)
             }
         if (navigateurIA) boutons += Ecran.BoutonAppareil(R.drawable.ic_t_ia, a.getString(R.string.pg_navigateur_titre)) {
             a.startActivity(Intent(a, VoirActivity::class.java).putExtra(VoirActivity.ADRESSE, Distant.voir(a)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
@@ -135,8 +132,27 @@ class AppareilsPage(private val a: Activity) {
         compte.enFond({ Connecteur.compteOuvrir(a, x.optString("id")) }) { r ->
             ouvertureEnCours = false
             if (r.has("url")) a.startActivity(Intent(a, CloudCompteActivity::class.java).putExtra(CloudCompteActivity.EXTRA_ADRESSE,
-                r.optString("url") + if (quoi != null) "&vue=$quoi&theme=" + Apparence.choix(a) else ""))
+                r.optString("url") + if (quoi != null) "&" + ecranSeul(quoi) else ""))
             else { Feuille.expliquer(a, null, if (r.optString("erreur") == "hors_ligne") a.getString(R.string.pg_compte_appareil_hors_ligne) else compte.erreur(r)); rafraichir() }
+        }
+    }
+
+    /** Un seul écran du cloud, sans rien autour : le navigateur, ou le téléphone. */
+    private fun ecranSeul(quoi: String) = "vue=$quoi&seul=1&theme=" + Apparence.choix(a)
+
+    /** Un cloud relié par code, sans le compte (ou quand son tunnel est coupé) : par son adresse. */
+    private fun ouvrirDirect(quoi: String) {
+        if (ouvertureEnCours) return
+        ouvertureEnCours = true
+        val adresse = MonCloud.adresse(a)
+        compte.enFond({ JSONObject().put("r", MonCloud.ouvrirSession(a, adresse).name) }) { r ->
+            ouvertureEnCours = false
+            when (r.optString("r")) {
+                MonCloud.Resultat.OK.name -> a.startActivity(Intent(a, CloudCompteActivity::class.java).putExtra(CloudCompteActivity.EXTRA_ADRESSE, "$adresse/?" + ecranSeul(quoi)))
+                MonCloud.Resultat.JETON_REFUSE.name -> Feuille.expliquer(a, a.getString(R.string.pg_mc_jeton_titre), a.getString(R.string.pg_mc_jeton_refuse),
+                    listOf(Feuille.Action("🔗", a.getString(R.string.pg_mc_relier_encore)) { RelierCloud.ouvrir(a) { rafraichir() } }))
+                else -> Feuille.expliquer(a, a.getString(R.string.pg_mc_erreur_titre), a.getString(R.string.pg_mc_erreur_texte))
+            }
         }
     }
 
@@ -216,25 +232,12 @@ class AppareilsPage(private val a: Activity) {
             Feuille.Action("🗑", a.getString(R.string.pg_app_nav_supprimer), Feuille.Genre.DANGER) { NavigateurSeances.supprimer(a, s.id); feuilleSeances() }))
     }
 
-    // ---- la page d'un cloud relié directement, dans l'onglet ----
-
-    private fun versLeNuage(oui: Boolean, quoi: String? = null) {
-        dansLeNuage = oui
-        val entre = if (oui) nuage.vue else e.racine
-        val sort = if (oui) e.racine else nuage.vue
-        if (oui) { nuage.demander(quoi); nuage.montrer() } else nuage.cacher()
-        entre.animate().cancel(); sort.animate().cancel()
-        entre.alpha = 0f; entre.visibility = View.VISIBLE
-        entre.animate().alpha(1f).setDuration(180).start()
-        sort.animate().alpha(0f).setDuration(140).withEndAction { sort.visibility = View.GONE; sort.alpha = 1f }.start()
-    }
-
     // ---- la vie de l'onglet ----
 
     /** Relit la liste du compte (en fond), puis redessine ; tant que l'onglet est visible, toutes les 30 s. */
     private val relire = object : Runnable {
         override fun run() {
-            if (!visible || dansLeNuage) return
+            if (!visible) return
             vue.removeCallbacks(this)
             if (Connecteur.compte(a).isNotBlank()) compte.enFond({ Connecteur.compteAppareils(a) }) { dessiner() }
             vue.postDelayed(this, 30_000L)
@@ -245,21 +248,13 @@ class AppareilsPage(private val a: Activity) {
 
     fun montrer() {
         visible = true
-        if (dansLeNuage) { nuage.montrer(); return }
         rafraichir()
     }
 
-    fun cacher() { visible = false; vue.removeCallbacks(relire); nuage.cacher() }
+    fun cacher() { visible = false; vue.removeCallbacks(relire) }
 
-    /** Retour d'Android : dans la page du cloud d'abord, puis du cloud à la liste. */
-    fun retour(): Boolean {
-        if (!dansLeNuage) return false
-        if (!nuage.retour()) { versLeNuage(false); montrer() }
-        return true
-    }
+    /** L'onglet touché de nouveau : en haut de la liste. */
+    fun enHaut() = e.racine.smoothScrollTo(0, 0)
 
-    /** L'onglet touché de nouveau : retour à la liste, en haut. */
-    fun enHaut() { if (dansLeNuage) { versLeNuage(false); montrer() } else e.racine.smoothScrollTo(0, 0) }
-
-    fun detruire() { compte.fermer(); nuage.detruire() }
+    fun detruire() = compte.fermer()
 }

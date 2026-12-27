@@ -18,24 +18,22 @@ object FournisseurIA {
      *  (Claude Code, Codex…) l'exécute avec ton abonnement ; aucune clé d'API dans le téléphone. */
     enum class Type { SERVEUR, CLAUDE, OPENAI, COMPATIBLE }
 
-    /** Famille de modèle déduite du choix de l'utilisateur ; AUTO = équilibré, puis le plus intelligent s'il échoue
-     *  (seulement si « Relancer avec le plus intelligent » est activé). */
-    enum class Mode { AUTO, RAPIDE, EQUILIBRE, INTELLIGENT }
+    /** Famille de modèle déduite du choix de l'utilisateur (le relais en fait un modèle quand aucun n'est choisi). */
+    enum class Mode { RAPIDE, EQUILIBRE, INTELLIGENT }
 
-    /** modele : "" ou "auto" = Automatique ; sinon un nom court (haiku, sonnet, opus, fable) ou l'identifiant exact. */
+    /** modele : "" ou "auto" (anciens réglages) = celui par défaut, Sonnet pour Claude (27/12/2026) ; sinon un nom court (haiku, sonnet, opus, fable) ou l'identifiant exact. */
     data class Reglages(val type: Type, val adresse: String, val modele: String, val cle: String) {
-        val automatique: Boolean get() = modele.isBlank() || modele.equals("auto", true)
+        val parDefaut: Boolean get() = modele.isBlank() || modele.equals("auto", true)
         val mode: Mode get() = when {
-            automatique -> Mode.AUTO
             modele.contains("haiku", true) -> Mode.RAPIDE
             modele.contains("opus", true) || modele.contains("fable", true) -> Mode.INTELLIGENT
             else -> Mode.EQUILIBRE
         }
         val configure: Boolean get() = when (type) {
             Type.SERVEUR -> adresse.isNotBlank()
-            Type.COMPATIBLE -> adresse.isNotBlank() && !automatique
+            Type.COMPATIBLE -> adresse.isNotBlank() && !parDefaut
             Type.CLAUDE -> cle.isNotBlank()
-            Type.OPENAI -> !automatique && cle.isNotBlank()
+            Type.OPENAI -> !parDefaut && cle.isNotBlank()
         }
     }
 
@@ -43,15 +41,11 @@ object FournisseurIA {
     val MODELES_CLAUDE = listOf("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1")
     val NOMS_COURTS = mapOf("haiku" to "claude-haiku-5-5", "sonnet" to "claude-sonnet-5-5", "opus" to "claude-opus-5-5", "fable" to "claude-fable-5-1")
 
-    /** Modèle Claude réellement utilisé. Automatique : Sonnet, ou Opus pour la relance après un échec. */
-    fun modeleClaude(r: Reglages, escalade: Boolean = false): String = when {
-        r.automatique -> if (escalade) "claude-opus-5-5" else "claude-sonnet-5-5"
-        else -> NOMS_COURTS[r.modele.lowercase()] ?: r.modele
-    }
+    /** Le modèle de Claude par défaut : assez fiable pour piloter, assez rapide pour ne pas attendre. */
+    const val MODELE_DEFAUT = "sonnet"
 
-    /** Relancer avec le modèle le plus intelligent quand le mode Automatique bloque (réglable ; plus cher). */
-    fun escaladeActive(c: Context) = c.getSharedPreferences(FICHIER, Context.MODE_PRIVATE).getBoolean("escalade", true)
-    fun setEscaladeActive(c: Context, v: Boolean) = c.getSharedPreferences(FICHIER, Context.MODE_PRIVATE).edit().putBoolean("escalade", v).apply()
+    /** L'identifiant exact du modèle choisi (ou de celui par défaut) : jamais un autre que celui affiché. */
+    fun modeleClaude(r: Reglages): String = (if (r.parDefaut) MODELE_DEFAUT else r.modele).let { NOMS_COURTS[it.lowercase()] ?: it }
 
     /** Liste des modèles lue chez le fournisseur (OpenAI, compatible) au dernier test réussi. */
     fun modelesConnus(c: Context): List<String> =
@@ -146,10 +140,10 @@ object FournisseurIA {
     class ErreurIA(message: String) : Exception(message)
 
     /** Envoie une consigne système et un message, renvoie la réponse et sa consommation. Appel bloquant (hors fil principal). */
-    fun demander(r: Reglages, systeme: String, message: String, escalade: Boolean = false): ReponseIA {
+    fun demander(r: Reglages, systeme: String, message: String): ReponseIA {
         if (!r.configure) throw ErreurIA("IA non configurée")
         return when (r.type) {
-            Type.CLAUDE -> demanderClaude(r.copy(modele = modeleClaude(r, escalade)), systeme, message)
+            Type.CLAUDE -> demanderClaude(r.copy(modele = modeleClaude(r)), systeme, message)
             Type.OPENAI -> demanderCompatible(r.copy(adresse = r.adresse.ifBlank { ADRESSE_OPENAI }), systeme, message)
             Type.COMPATIBLE -> demanderCompatible(r, systeme, message)
             Type.SERVEUR -> confierAuServeur(r, message, 10).let { ReponseIA(it.texte, it.modele, it.entree, it.sortie, it.cache) }
@@ -210,7 +204,7 @@ object FournisseurIA {
      * contexte : résumé des sessions précédentes (seulement au début d'une session).
      */
     fun confierAuServeur(r: Reglages, but: String, limiteMinutes: Int, session: String = "", contexte: String = "",
-                         escalade: Boolean = true, budgetUsd: Double = 0.0): ReponseServeur {
+                         budgetUsd: Double = 0.0): ReponseServeur {
         val adresse = r.adresse.trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
         val connexion = URL("$adresse/tache").openConnection() as HttpURLConnection
         try {
@@ -221,8 +215,8 @@ object FournisseurIA {
             connexion.doOutput = true
             connexion.setRequestProperty("Content-Type", "application/json")
             if (r.cle.isNotBlank()) connexion.setRequestProperty("Authorization", "Bearer ${r.cle}")
-            val demande = JSONObject().put("but", but).put("mode", r.mode.name.lowercase()).put("escalade", escalade)
-            if (!r.automatique) demande.put("modele", r.modele.trim())
+            val demande = JSONObject().put("but", but).put("mode", r.mode.name.lowercase()).put("escalade", false)
+            if (!r.parDefaut) demande.put("modele", r.modele.trim())
             if (budgetUsd > 0) demande.put("budget_usd", budgetUsd)
             if (limiteMinutes > 0) demande.put("limite_minutes", limiteMinutes)
             if (session.isNotBlank()) demande.put("session", session)

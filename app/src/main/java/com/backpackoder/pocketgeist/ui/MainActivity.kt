@@ -55,7 +55,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    onglet == Onglets.APPAREILS -> if (!appareils.retour()) choisir(Onglets.ACCUEIL)
+                    onglet == Onglets.APPAREILS -> choisir(Onglets.ACCUEIL)
                     accueil.retour() -> Unit
                     else -> moveTaskToBack(true)
                 }

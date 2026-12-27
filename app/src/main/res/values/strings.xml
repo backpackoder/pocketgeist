@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Pocketgeist</string>
-    <string name="accessibility_service_description">Pocketgeist lets the AI you connected (Claude app, API key or your own server) read the screen and act on it (tap, swipe, type), only during a session, with the Pocketgeist bubble on screen.</string>
+    <string name="accessibility_service_description">Pocketgeist lets the AI you connected (its own app, an API key or your server) read the screen and act on it (tap, swipe, type), only during a session, with the Pocketgeist bubble on screen.</string>
     <string name="keyboard_name">Pocketgeist Keyboard</string>
     <string name="keyboard_on">Pocketgeist Keyboard</string>
 

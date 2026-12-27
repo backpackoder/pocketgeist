@@ -126,16 +126,24 @@ _comptes = {"n": None, "a": 0.0}
 
 
 def comptes() -> int | None:
-    """Comptes de l'appli Claude reliés à ce PC (None : inconnu) ; demandé au connecteur au plus toutes les 60 s."""
+    """Connexions d'applis d'IA reliées à ce PC (None : inconnu) ; demandé au connecteur au plus toutes les 60 s."""
     if not _identite().get("id"):
         return 0
     if time.time() - _comptes["a"] > 60:
         _comptes["a"] = time.time()
         try:
-            _comptes["n"] = int(_appel("/appareil/comptes", True).get("comptes", 0))
+            rep = _appel("/appareil/comptes", True)
+            _comptes["n"] = int(rep.get("comptes", 0))
+            _comptes["ias"] = [str(x)[:20] for x in rep.get("ias") or []]
         except Exception:
             pass
     return _comptes["n"]
+
+
+def ias() -> list[str]:
+    """Les applis d'IA reliées à ce PC (Claude, ChatGPT, Gemini…), telles que le connecteur les connaît."""
+    comptes()
+    return list(_comptes.get("ias") or [])
 
 
 # ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; relie les appareils d'une même personne ----
@@ -189,7 +197,7 @@ def compte_ouvrir(appareil: str, vue: str = "") -> dict:
     r = _appel_compte("/compte/ouvrir", {"appareil": str(appareil)[:64]})
     if r.get("url", "").startswith(adresse() + "/c/"):
         if vue in ("navigateur", "telephone"):  # l'écran d'un cloud à montrer d'abord
-            r["url"] += f"&vue={vue}&theme=" + str(_pg.R.get("theme") or "systeme")
+            r["url"] += f"&vue={vue}&seul=1&theme=" + str(_pg.R.get("theme") or "systeme")
         import subprocess
 
         from windows_mcp.pocketgeist import fenetre as _f

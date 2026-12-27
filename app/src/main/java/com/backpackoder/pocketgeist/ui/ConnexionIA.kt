@@ -13,21 +13,37 @@ import com.backpackoder.pocketgeist.pocketgeist.FournisseurIA.Type
 import com.backpackoder.pocketgeist.ui.settings.SettingsActivity
 
 /**
- * Connecter son IA (27/12/2026) : on ne demande jamais laquelle, la connexion le dit.
- *  - Avec mon abonnement : l'IA tourne sur l'ordinateur ou le serveur de la personne (relais Pocketgeist), qui dit son nom.
- *  - Avec une clé d'API : le début de la clé dit de quel service elle vient ; une clé inconnue demande l'adresse du service.
- *  - Dans l'appli de mon IA : le connecteur (Claude aujourd'hui) ; on lui parle là-bas.
+ * Parler à son IA (27/12/2026) : trois façons, dites avec des mots simples. On ne demande jamais laquelle, la connexion le dit.
+ *  - Depuis son appli (Claude, ChatGPT, Gemini, Le Chat) : la personne écrit là-bas, l'IA agit ici, par le connecteur.
+ *  - Ici, avec son abonnement : l'IA en ligne de commande de son ordinateur ou de son serveur (relais Pocketgeist).
+ *  - Ici, avec une clé d'API : le début de la clé dit de quel service elle vient ; une clé inconnue demande l'adresse du service.
  * Les mêmes lignes sur l'Accueil (tant que rien n'est connecté) et dans Réglages → IA.
  */
 class ConnexionIA(private val a: Activity, private val apres: () -> Unit) {
     private fun s(id: Int, vararg x: Any) = a.getString(id, *x)
 
-    fun lignes(e: Ecran, dans: LinearLayout) {
+    /** [ici] : seulement les deux façons d'écrire dans Pocketgeist (l'appli de l'IA est déjà reliée). */
+    fun lignes(e: Ecran, dans: LinearLayout, ici: Boolean = false) {
         val m = e.menu(dans)
+        if (!ici) e.ligneMenu(m, R.drawable.ic_t_bulle, s(R.string.pg_cia_appli), sous = s(R.string.pg_cia_appli_sous)) { SettingsActivity.ouvrir(a, SettingsActivity.APPLIS) }
         e.ligneMenu(m, R.drawable.ic_t_compte, s(R.string.pg_cia_abonnement), sous = s(R.string.pg_cia_abonnement_sous)) { abonnement() }
         e.ligneMenu(m, R.drawable.ic_t_cle, s(R.string.pg_cia_cle), sous = s(R.string.pg_cia_cle_sous)) { cle() }
-        e.ligneMenu(m, R.drawable.ic_t_bulle, s(R.string.pg_cia_appli), sous = s(if (Connecteur.actif(a) && Connecteur.connecte) R.string.pg_cia_appli_reliee else R.string.pg_cia_appli_sous)) {
-            SettingsActivity.ouvrir(a, SettingsActivity.APPLIS) }
+    }
+
+    /** Ouvre l'appli de cette IA sur le téléphone, ou son site si elle n'y est pas. */
+    fun ouvrirAppli(ia: String) {
+        val (paquet, site) = APPLIS_IA[ia] ?: return
+        val i = a.packageManager.getLaunchIntentForPackage(paquet) ?: android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(site))
+        try { a.startActivity(i) } catch (_: Exception) { }
+    }
+
+    companion object {
+        /** L'appli de chaque IA qui peut se relier, et son site. */
+        val APPLIS_IA = linkedMapOf("Claude" to ("com.anthropic.claude" to "https://claude.ai"), "ChatGPT" to ("com.openai.chatgpt" to "https://chatgpt.com"),
+            "Gemini" to ("com.google.android.apps.bard" to "https://gemini.google.com/app"), "Le Chat" to ("ai.mistral.chat" to "https://chat.mistral.ai"))
+        /** Comment y ajouter un connecteur : la page d'aide de chacune (leurs menus changent souvent). */
+        val AIDES_IA = mapOf("Claude" to "https://support.claude.com/en/articles/11175166", "ChatGPT" to "https://developers.openai.com/apps-sdk/deploy/connect-chatgpt",
+            "Gemini" to "https://support.google.com/gemini/answer/17209137", "Le Chat" to "https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors")
     }
 
     private fun occuper(f: Feuille.Ouverte, oui: Boolean) { f.boutons.firstOrNull()?.let { it.isEnabled = !oui; it.alpha = if (oui) 0.6f else 1f } }
@@ -98,20 +114,25 @@ class ConnexionIA(private val a: Activity, private val apres: () -> Unit) {
 
     // ---- le modèle ----
 
-    /** Le nom court d'un modèle, pour l'écran : « Opus », « Automatique », ou son identifiant. */
-    fun nomModele(m: String) = when {
-        m.isBlank() || m.equals("auto", true) -> s(R.string.pg_modele_auto)
-        else -> listOf("haiku", "sonnet", "opus", "fable").firstOrNull { m.contains(it, true) }?.replaceFirstChar { it.uppercase() } ?: m
-    }
+    /** Le nom court d'un modèle, pour l'écran : « Sonnet », ou son identifiant chez les autres services. */
+    fun nomModele(m: String) = (if (m.isBlank() || m.equals("auto", true)) FournisseurIA.MODELE_DEFAUT else m)
+        .let { x -> CLAUDE.keys.firstOrNull { x.contains(it, true) }?.replaceFirstChar { it.uppercase() } ?: x }
+
+    /** Ce que chaque modèle de Claude donne pour piloter, du plus rapide au plus puissant. */
+    private val CLAUDE = linkedMapOf("haiku" to R.string.pg_mod_haiku, "sonnet" to R.string.pg_mod_sonnet, "opus" to R.string.pg_mod_opus, "fable" to R.string.pg_mod_fable)
+
+    /** L'IA connectée a-t-elle des modèles à choisir ? Une autre IA par abonnement garde le sien. */
+    fun aDesModeles(): Boolean { val r = FournisseurIA.lire(a); return r.configure && (r.type != Type.SERVEUR || FournisseurIA.nomIA(a) == "Claude") }
 
     /** Changer de modèle : ceux que l'IA connectée propose. */
     fun modele() {
+        if (!aDesModeles()) return
         val r = FournisseurIA.lire(a)
-        if (!r.configure) return
-        val claude = r.type == Type.CLAUDE || (r.type == Type.SERVEUR && FournisseurIA.nomIA(a) == "Claude")
-        val liste = when { claude -> listOf("", "haiku", "sonnet", "opus", "fable"); r.type == Type.SERVEUR -> listOf(""); else -> FournisseurIA.modelesConnus(a) }
-        choisirModele(liste.ifEmpty { listOf(r.modele) }, r.modele) { FournisseurIA.enregistrer(a, r.copy(modele = it)); apres() }
+        val claude = r.type == Type.CLAUDE || r.type == Type.SERVEUR
+        choisirModele(if (claude) CLAUDE.keys.toList() else FournisseurIA.modelesConnus(a).ifEmpty { listOf(r.modele) }, r.modele) { FournisseurIA.enregistrer(a, r.copy(modele = it)); apres() }
     }
+
+    private fun aide() = Feuille.expliquer(a, s(R.string.pg_mod_aide_titre), s(R.string.pg_mod_aide))
 
     private fun choisirModele(modeles: List<String>, actuel: String? = null, choisi: (String) -> Unit) {
         val e = Ecran(a)
@@ -120,9 +141,10 @@ class ConnexionIA(private val a: Activity, private val apres: () -> Unit) {
         lateinit var f: Feuille.Ouverte
         for (x in modeles) {
             val oui = actuel != null && nomModele(x) == nomModele(actuel)
-            e.ligneMenu(m, if (oui) R.drawable.ic_t_valider else R.drawable.ic_t_ia, nomModele(x), fleche = false) { f.fermer(); choisi(x) }
+            e.ligneMenu(m, if (oui) R.drawable.ic_t_valider else R.drawable.ic_t_ia, nomModele(x), sous = CLAUDE[x]?.let { s(it) }, fleche = false) { f.fermer(); choisi(x) }
         }
         val defile = Feuille.defilant(a, boite, 0.5)
-        f = Feuille.ouvrir(a, s(R.string.pg_ia_modele_titre), null, vue = defile)
+        f = Feuille.ouvrir(a, s(R.string.pg_ia_modele_titre), null, vue = defile,
+            actions = listOf(Feuille.Action("?", s(R.string.pg_mod_aide_titre), Feuille.Genre.SECONDAIRE, fermer = false) { aide() }))
     }
 }

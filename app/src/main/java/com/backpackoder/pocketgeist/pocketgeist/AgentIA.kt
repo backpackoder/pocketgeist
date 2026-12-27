@@ -137,7 +137,6 @@ object AgentIA {
         if (!r.configure) return contexte.getString(R.string.pg_agent_non_configure) to finie
         Conso.limiteAtteinte(contexte)?.let { return contexte.getString(R.string.pg_conso_limite_atteinte, it) to finie }
         val (resteTokens, resteUsd) = Conso.resteTache(contexte)
-        val escaladePermise = FournisseurIA.escaladeActive(contexte)
         val limiteMin = FournisseurIA.limiteMinutes(contexte)
         val conversation = Sessions.conversation(session) // l'IA garde le contexte des ordres de la session
         val precedentes = Sessions.precedentes(contexte, session)
@@ -148,7 +147,7 @@ object AgentIA {
                 if (conversation.isNotBlank()) append("Conversation de cette session :\n").append(conversation).append("\n\n")
                 if (precedentes.isNotBlank()) append("Sessions précédentes (les plus récentes d'abord) :\n").append(precedentes)
             }
-            val rep = FournisseurIA.confierAuServeur(r, but, limiteMin, session.serveurId, contexteTexte, escaladePermise, resteUsd)
+            val rep = FournisseurIA.confierAuServeur(r, but, limiteMin, session.serveurId, contexteTexte, resteUsd)
             if (rep.session.isNotBlank()) Sessions.setServeurId(contexte, session, rep.session)
             tEntree = rep.entree; tSortie = rep.sortie; tCache = rep.cache; tModele = rep.modele
             tCout = rep.coutUsd.takeIf { it > 0 }; tAbonnement = true
@@ -162,7 +161,6 @@ object AgentIA {
         val historique = ArrayList<String>()
         val etapesMax = FournisseurIA.etapesMax(contexte)
         val finAuPlusTard = if (limiteMin > 0) System.currentTimeMillis() + limiteMin * 60_000L else Long.MAX_VALUE
-        var escalade = false            // mode AUTO : passe au modèle le plus intelligent si l'équilibré bloque
         val dernieresActions = ArrayList<String>()
         noter(contexte, contexte.getString(R.string.pg_agent_demarre, but))
         Pilotage.annoncer(contexte.getString(R.string.pg_annonce_demande, but))
@@ -189,7 +187,7 @@ object AgentIA {
                 append("ÉLÉMENTS À L'ÉCRAN (numéro | texte | centre x,y | détails) :\n").append(elements.joinToString("\n") { it.ligne })
                 append("\n\nAPPLIS INSTALLÉES (nom = paquet) :\n").append(applis)
             }
-            val rep = FournisseurIA.demander(r, SYSTEME, message, escalade)
+            val rep = FournisseurIA.demander(r, SYSTEME, message)
             compter(contexte, r, rep)
             val action = extraireJson(rep.texte)
             if (action == null) {
@@ -210,14 +208,7 @@ object AgentIA {
             val empreinte = "$appliActive|${elements.size}|$nom|${action.optInt("element")}|${action.optString("texte")}"
             dernieresActions.add(empreinte)
             if (dernieresActions.size >= 3 && dernieresActions.takeLast(3).toSet().size == 1) {
-                if (r.automatique && r.type == FournisseurIA.Type.CLAUDE && !escalade && escaladePermise) {
-                    escalade = true
-                    dernieresActions.clear()
-                    historique.add("bloqué : je change de stratégie")
-                    noter(contexte, contexte.getString(R.string.pg_agent_escalade))
-                } else {
-                    return contexte.getString(R.string.pg_agent_bloque) to finie
-                }
+                return contexte.getString(R.string.pg_agent_bloque) to finie
             }
             Thread.sleep(if (nom == "wait") (action.optDouble("secondes", 2.0) * 1000).toLong().coerceIn(500, 10_000) else 700)
         }

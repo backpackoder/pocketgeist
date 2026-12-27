@@ -406,8 +406,21 @@ def relier_ecran(appareil):
         relire_marche()
 
 
-def creer_copie(g, mode, nom, base_allumee):
+def creer_copie(g, mode, nom, base_allumee, qui=""):
+    """[g] : navigateur ou telephone. Une copie se fait appareil éteint : allumé et libre, il s'éteint le temps de la
+    copie puis se rallume tout seul (27/12/2026 : la personne n'a pas à y penser) ; quelqu'un d'autre s'en sert : refus."""
+    arrete = False
     try:
+        if mode == "copie" and base_allumee:
+            with VERROU:
+                m = A.info(g).get("main")
+            if m and m["qui"] != qui:
+                raise RuntimeError("base_allumee")
+            ok, msg = eteindre(g, qui or "copie", "eteint_copie")
+            if not ok:
+                raise RuntimeError(msg or "base_allumee")
+            arrete, base_allumee = True, False
+            OCCUPE[g] = "copie"   # « toujours allumé » ne le rallume pas pendant la copie
         app = COPIES.ajouter(g, mode, nom, telephone_multiple(), base_allumee)
         with VERROU:
             connaitre(app)
@@ -416,6 +429,10 @@ def creer_copie(g, mode, nom, base_allumee):
     except Exception as ex:
         journal("copies :", repr(ex))
         CREATION.update({"en_cours": False, "erreur": str(ex)[:120]})
+    finally:
+        if arrete:
+            OCCUPE[g] = None
+            allumer(g, qui or "copie")
     relire_marche()
 
 
@@ -714,7 +731,7 @@ class Requete(BaseHTTPRequestHandler):
                     return self.repondre(409, {"erreur": "telephone_unique", **resume()})
                 CREATION.clear(); CREATION.update({"en_cours": True, "genre": g, "mode": mode, "depuis": int(time.time())})
             base_allumee = MARCHE.get(g) in ("allume", "demarrage")
-            threading.Thread(target=creer_copie, args=(g, mode, d.get("nom", ""), base_allumee), daemon=True).start()
+            threading.Thread(target=creer_copie, args=(g, mode, d.get("nom", ""), base_allumee, qui), daemon=True).start()
             with VERROU:
                 return self.repondre(202, resume())
         app = str(d.get("id") or "")

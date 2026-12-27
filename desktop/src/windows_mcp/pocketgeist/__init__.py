@@ -100,6 +100,9 @@ DEFAUTS = {
     "cacher_des_captures": True,  # bulle, texte et halo absents des captures de l'IA
     "tuto_propose": False,
     "assistant_modele": "claude-sonnet-5-5",
+    "assistant_cle_adresse": "",  # l'API de la clé quand ce n'est pas celle de Claude (assistant.py, SERVICES)
+    "assistant_cle_nom": "",      # le nom de ce service, reconnu au début de la clé
+    "assistant_modeles": [],      # les modèles qu'il a donnés à la connexion
     "assistant_moteur": "cle",    # "cle" (clé d'API) ou "serveur" (le relais Pocketgeist : son abonnement)
     "assistant_serveur": "",      # adresse du relais, ex. http://100.64.0.1:8790
     "assistant_nom": "",          # l'IA que ce relais fait tourner, telle qu'il la nomme (27/12/2026)

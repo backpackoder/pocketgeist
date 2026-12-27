@@ -95,7 +95,7 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         fun oui(b: Boolean) = s(if (b) R.string.pg_active else R.string.pg_inactive)
         e.ligneMenu(m, R.drawable.ic_t_main, s(R.string.pg_accessibilite), oui(Etapes.accessibiliteActive(a))) { f.fermer(); a.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         e.ligneMenu(m, R.drawable.ic_t_ia, s(R.string.pg_reg_ia), if (FournisseurIA.lire(a).configure) FournisseurIA.nomIA(a) else s(R.string.pg_reg_aucune)) { f.fermer(); SettingsActivity.ouvrir(a, SettingsActivity.IA) }
-        e.ligneMenu(m, R.drawable.ic_t_lien, s(R.string.pg_reg_applis), oui(Connecteur.actif(a) && Connecteur.connecte)) { f.fermer(); SettingsActivity.ouvrir(a, SettingsActivity.APPLIS) }
+        e.ligneMenu(m, R.drawable.ic_t_lien, s(R.string.pg_reg_applis), Connecteur.ias(a).joinToString(", ").ifBlank { s(R.string.pg_reg_aucune) }) { f.fermer(); SettingsActivity.ouvrir(a, SettingsActivity.APPLIS) }
         f = Feuille.ouvrir(a, etat.text, null, vue = boite, annuler = s(R.string.pg_feuille_fermer))
     }
 
@@ -169,19 +169,20 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         val etapes = Etapes.manquantes(a, demanderNotifs)
         val accessible = Etapes.accessibiliteActive(a)
         val configure = FournisseurIA.lire(a).configure
-        majEtat(accessible && (configure || (Connecteur.actif(a) && Connecteur.connecte)))
+        val reliees = Connecteur.ias(a)
+        majEtat(accessible && (configure || reliees.isNotEmpty()))
         val parler = accessible && configure
         saisie.visibility = if (parler) View.VISIBLE else View.GONE
         boutonsHaut.visibility = if (parler || Sessions.liste(a).isNotEmpty()) View.VISIBLE else View.INVISIBLE
         val m = FournisseurIA.lire(a)
-        nomIA.text = if (configure) FournisseurIA.nomIA(a) + (if (m.automatique) "" else "  ·  " + ia.nomModele(m.modele)) else ""
+        nomIA.text = if (configure) FournisseurIA.nomIA(a) + (if (ia.aDesModeles()) "  ·  " + ia.nomModele(m.modele) else "") else ""
         majEnvoi()
         val session = Sessions.courante(a)
         champ.hint = s(if (session?.etat == Sessions.ETAT_QUESTION) R.string.pg_assistant_repondre else R.string.pg_assistant_indice)
         milieu.removeAllViews()
         when {
             !accessible -> montrerEtapes(etapes)
-            !configure -> montrerConnexion()
+            !configure -> if (reliees.isEmpty()) montrerConnexion() else montrerReliees(reliees)
             session != null && session.messages.isNotEmpty() -> montrerConversation(session)
             else -> montrerAccueil(etapes)
         }
@@ -212,6 +213,17 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         milieu.addView(titre(s(R.string.pg_cia_titre)), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
         ia.lignes(e, milieu)
         vide(1.3f)
+    }
+
+    /** Son IA est déjà reliée dans son appli : on y écrit. Écrire ici aussi est un choix, pas une étape qui manque. */
+    private fun montrerReliees(ias: List<String>) {
+        vide(1f)
+        milieu.addView(titre(if (ias.size == 1) s(R.string.pg_acc_reliee, ias[0]) else s(R.string.pg_acc_reliees, ias.joinToString(", "))))
+        milieu.addView(TextView(a).apply { text = s(R.string.pg_acc_reliee_detail); textSize = 15.5f; gravity = Gravity.CENTER; setTextColor(c(R.color.pg_texte_doux)); setPadding(dp(12), dp(8), dp(12), dp(10)) })
+        for ((i, x) in ias.withIndex()) if (x in ConnexionIA.APPLIS_IA) e.bouton(milieu, "💬  " + s(R.string.pg_acc_ouvrir, x), plein = i == 0) { ia.ouvrirAppli(x) }
+        vide(1f)
+        milieu.addView(TextView(a).apply { text = s(R.string.pg_acc_aussi_ici); textSize = 13.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(c(R.color.pg_texte_doux)); setPadding(dp(4), dp(8), 0, dp(8)) })
+        ia.lignes(e, milieu, ici = true)
     }
 
     private val jour = java.text.SimpleDateFormat("d MMM", a.resources.configuration.locales[0])
@@ -284,6 +296,8 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         val s = Sessions.courante(a)
         if (s != null && !AgentIA.enCours && s.etat != Sessions.ETAT_QUESTION && System.currentTimeMillis() - (s.messages.lastOrNull()?.date ?: 0) > 3_600_000L) Sessions.nouvelle(a)
         rafraichir()
+        // les applis d'IA reliées ont pu changer (reliée ou retirée là-bas) : relues en fond
+        if (Connecteur.actif(a)) Thread { val avant = Connecteur.ias(a); val l = runCatching { Connecteur.relireIas(a) }.getOrNull(); if (l != null && l != avant) a.runOnUiThread { if (!a.isDestroyed) rafraichir() } }.start()
     }
 
     fun cacher() { AgentIA.surJournal = null; Sessions.surChangement = null }

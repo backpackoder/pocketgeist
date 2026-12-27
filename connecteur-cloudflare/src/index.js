@@ -1,5 +1,5 @@
 /**
- * Connecteur Pocketgeist sur Cloudflare (Workers + Durable Objects) : l'appli Claude pilote les appareils Pocketgeist
+ * Connecteur Pocketgeist sur Cloudflare (Workers + Durable Objects) : l'appli d'une IA (Claude, ChatGPT, Gemini, Le Chat) pilote les appareils Pocketgeist
  * (téléphones Android, et PC avec Pocketgeist Desktop) par UN seul connecteur (…/mcp ; …/pc/mcp reste valable).
  *
  * - Le téléphone (Pocketgeist, réglage « Connecteur ») s'inscrit une fois (POST /appareil/inscription → identifiant +
@@ -8,13 +8,25 @@
  *   connecteur dans l'appli Claude (adresse …/mcp) et tape ce code sur la page de connexion (OAuth + PKCE).
  * - Les outils (lire l'écran, appuyer, écrire…) sont ici ; chaque geste est envoyé au téléphone, qui l'exécute avec
  *   toutes les protections de Pocketgeist (halo, bulle, pause au toucher, réglages protégés) et répond.
- * - Seuls les retours de Claude sont acceptés ; secrets et jetons ne sont gardés qu'en empreinte (SHA-256) ;
+ * - Seules des applis d'IA connues peuvent se relier (RETOURS) ; secrets et jetons ne sont gardés qu'en empreinte (SHA-256) ;
  *   rien de ce qui passe (écran, textes) n'est enregistré.
  */
 
 import { ICONE_PNG, ICONE_SVG } from "./icone.js";
 
-const RETOURS_CLAUDE = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
+/** Les applis d'IA qui peuvent se relier (27/12/2026 : plus seulement Claude), reconnues à l'adresse où elles reçoivent
+ *  l'autorisation. Cette adresse est chez elles : personne ne peut se faire passer pour l'une d'elles, et le nom montré à la
+ *  personne vient d'ici, jamais de ce que le client déclare. Une appli en plus = une ligne ici, avec sa source.
+ *  ChatGPT : developers.openai.com/apps-sdk/build/auth ; Gemini : developers.google.com/connected-apps/mcp/oauth ;
+ *  Le Chat (Mistral) : adresse constatée par plusieurs serveurs MCP publics (non publiée par Mistral). */
+const RETOURS = [
+  ["Claude", /^https:\/\/claude\.(ai|com)\/api\/mcp\/auth_callback$/],
+  ["ChatGPT", /^https:\/\/chatgpt\.com\/(connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]{1,128})$/],
+  ["Gemini", /^https:\/\/oauth-redirect(-sandbox|-test)?\.googleusercontent\.com\/[ra]\/[A-Za-z0-9_-]{1,160}$/],
+  ["Le Chat", /^https:\/\/callback\.mistral\.ai\/v1\/integrations_auth\/oauth2_callback$/],
+];
+/** L'IA à qui appartient cette adresse de retour, ou "" si elle n'est pas permise. */
+export function iaDuRetour(uri) { const u = String(uri || ""); return (RETOURS.find(([, re]) => re.test(u)) || [""])[0]; }
 const DUREE_DEMANDE = 300; // une demande de connexion attend la réponse du téléphone 5 minutes
 const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5;
 const ECHECS_GLOBAL = 30, ECHECS_IP = 10, INSCRIPTIONS_IP = 30;
@@ -87,7 +99,7 @@ export default {
       if (p === "/favicon.ico" || p === "/icon.png" || p === "/apple-touch-icon.png")
         return new Response(Uint8Array.from(atob(ICONE_PNG), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
       if (p === "/icon.svg") return new Response(ICONE_SVG, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
-      if (p === "/" ) return html(`<link rel="icon" href="/icon.png">` + `<p style="font-family:system-ui">👻 Connecteur Pocketgeist. Ajoute <b>${base}/mcp</b> comme connecteur personnalisé dans l'appli Claude.</p>`);
+      if (p === "/" ) return html(`<link rel="icon" href="/icon.png">` + `<p style="font-family:system-ui">👻 Connecteur Pocketgeist. Ajoute <b>${base}/mcp</b> comme connecteur personnalisé dans l'appli de ton IA (Claude, ChatGPT, Gemini, Le Chat).</p>`);
       if (p.startsWith("/.well-known/oauth-protected-resource"))
         return json({ resource: base + (p.endsWith("/pc/mcp") ? "/pc/mcp" : "/mcp"), authorization_servers: [base], bearer_methods_supported: ["header"] });
       if (p.startsWith("/.well-known/oauth-authorization-server"))
@@ -117,7 +129,7 @@ export default {
       if (p === "/appareil/comptes" && req.method === "POST") {
         const [id, secret] = authAppareil(req, url);
         const r = await rpc(registre(env), "/comptes", { id, secret });
-        return r.ok ? json({ comptes: r.comptes }) : json({ erreur: "refusé" }, 401);
+        return r.ok ? json({ comptes: r.comptes, ias: r.ias }) : json({ erreur: "refusé" }, 401);
       }
       if (p === "/appareil/approuver" && req.method === "POST") {
         // le téléphone (Pocketgeist) autorise la demande ouverte dans la page de connexion
@@ -228,9 +240,9 @@ export default {
       // --- OAuth
       if (p === "/register" && req.method === "POST") {
         const d = await req.json().catch(() => ({}));
-        const retours = (d.redirect_uris || []).filter((r) => RETOURS_CLAUDE.includes(r));
-        if (!retours.length) return json({ error: "invalid_redirect_uri", error_description: "Claude seulement" }, 400);
-        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: String(d.client_name || "").slice(0, 80), ip: req.headers.get("cf-connecting-ip") || "" });
+        const retours = (d.redirect_uris || []).filter((r) => iaDuRetour(r)).slice(0, 10);
+        if (!retours.length) return json({ error: "invalid_redirect_uri", error_description: "Applis permises : " + RETOURS.map(([n]) => n).join(", ") }, 400);
+        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: iaDuRetour(retours[0]), ip: req.headers.get("cf-connecting-ip") || "" });
         if (r.trop) return json({ error: "too_many_requests" }, 429);
         return json({ client_id: r.client_id, redirect_uris: retours, token_endpoint_auth_method: "none",
           grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: d.client_name || "" }, 201);
@@ -263,7 +275,7 @@ export default {
         // une session MCP par conversation : l'identifiant est donné à l'initialisation et renvoyé ensuite par le client
         const init = lot.some((m) => m && m.method === "initialize");
         const sessionMcp = init ? aleatoire(12) : (req.headers.get("mcp-session-id") || "");
-        const ctx = { env, groupe: r.groupe, seance: sessionMcp };
+        const ctx = { env, groupe: r.groupe, seance: sessionMcp, ia: r.ia };
         const reps = [];
         for (const m of lot) { const x = await traiterMcp(m, ctx); if (x) reps.push(x); }
         const entetes = init ? { "mcp-session-id": sessionMcp } : {};
@@ -371,13 +383,13 @@ if(r.fin){clearInterval(i);const a=document.getElementById("att");a.className="e
 async function autoriser(req, env, url) {
   const params = req.method === "POST" ? Object.fromEntries(new URLSearchParams(await req.text())) : Object.fromEntries(url.searchParams);
   const { code_tel, email, code_compte, ...p } = params;
-  if (p.response_type !== "code" || !RETOURS_CLAUDE.includes(p.redirect_uri) || p.code_challenge_method !== "S256" || !p.code_challenge)
-    return html("Demande refusée : seule l'appli Claude peut se connecter.", 400);
+  if (p.response_type !== "code" || !iaDuRetour(p.redirect_uri) || p.code_challenge_method !== "S256" || !p.code_challenge)
+    return html("Demande refusée : cette appli d'IA n'est pas reconnue par Pocketgeist.", 400);
   const cli = await rpc(registre(env), "/client_lire", { client_id: p.client_id });
   if (!cli.ok || !cli.redirect_uris.includes(p.redirect_uri)) return html("Client inconnu.", 400);
   const cache = Object.entries(p).map(([k, v]) => `<input type="hidden" name="${echap(k)}" value="${echap(v)}">`).join("");
   const t = langue(req);
-  const nom = (cli.nom || "").trim().slice(0, 40) || t.ton_ia;
+  const nom = iaDuRetour(p.redirect_uri); // jamais le nom que le client se donne
   if (req.method !== "POST") {
     const dem = await rpc(registre(env), "/demande", { client_id: p.client_id, redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom });
     return html(PAGE(t, cache, "", nom, dem.d, /android|windows/i.test(req.headers.get("user-agent") || "")));
@@ -595,7 +607,10 @@ export class Registre {
         let n = ((await this.s.get("appgroupes:" + d.id)) || []).length;
         const tout = await this.s.list({ prefix: "renouv:" });
         for (const [, v] of tout) if (v.app === d.id && !v.groupe && v.expire > maintenant) n++;
-        return json({ ok: true, comptes: n });
+        // les applis d'IA qui peuvent piloter cet appareil en ce moment, pour que Pocketgeist les nomme
+        const siens = new Set((await this.s.get("appgroupes:" + d.id)) || []), ias = new Set();
+        for (const [, v] of tout) if (v.expire > maintenant && (v.app === d.id || siens.has(v.groupe))) ias.add(v.ia || "Claude");
+        return json({ ok: true, comptes: n, ias: [...ias] });
       }
       case "/client": {
         if (!(await inscriptionPermise(this.s, d.ip, Date.now()))) return json({ trop: true });
@@ -673,18 +688,18 @@ export class Registre {
         return json({ ok: true, code_oauth });
       }
       case "/jeton": {
-        let app, groupe;
+        let app, groupe, ia;
         if (d.grant_type === "authorization_code") {
           const a = await this.s.get("auth:" + (d.code || ""));
           await this.s.delete("auth:" + (d.code || ""));
           if (!a || a.expire < maintenant || a.client_id !== d.client_id || a.redirect_uri !== d.redirect_uri || a.challenge !== d.verif) return json({ erreur: "invalid_grant" });
-          app = a.app; groupe = a.groupe; // par un compte : la connexion du compte (tous ses appareils)
+          app = a.app; groupe = a.groupe; ia = iaDuRetour(a.redirect_uri); // par un compte : la connexion du compte (tous ses appareils)
         } else if (d.grant_type === "refresh_token") {
           const k = "renouv:" + (await empreinte(d.refresh_token || ""));
           const r = await this.s.get(k);
           await this.s.delete(k);
           if (!r || r.expire < maintenant) return json({ erreur: "invalid_grant" });
-          app = r.app; groupe = r.groupe;
+          app = r.app; groupe = r.groupe; ia = r.ia || "Claude"; // avant le 27/12/2026 : Claude seulement
         } else return json({ erreur: "unsupported_grant_type" });
         if (groupe) { if (!(await this.s.get("groupe:" + groupe))) return json({ erreur: "invalid_grant" }); }
         else {
@@ -693,9 +708,9 @@ export class Registre {
           groupe = await this.nouveauGroupe(app, d.grant_type === "refresh_token" ? "ancien-" + app : undefined);
         }
         const acces = aleatoire(32), renouv = aleatoire(32);
-        await this.s.put("jeton:" + (await empreinte(acces)), { groupe, expire: maintenant + DUREE_ACCES });
+        await this.s.put("jeton:" + (await empreinte(acces)), { groupe, ia, expire: maintenant + DUREE_ACCES });
         if (d.client_id) { const cl = await this.s.get("client:" + d.client_id); if (cl && !cl.utilise) { cl.utilise = true; await this.s.put("client:" + d.client_id, cl); } }
-        await this.s.put("renouv:" + (await empreinte(renouv)), { groupe, expire: maintenant + DUREE_RENOUV });
+        await this.s.put("renouv:" + (await empreinte(renouv)), { groupe, ia, expire: maintenant + DUREE_RENOUV });
         return json({ access_token: acces, token_type: "Bearer", expires_in: DUREE_ACCES, refresh_token: renouv });
       }
       case "/acces": {
@@ -706,7 +721,7 @@ export class Registre {
           if (!(await this.s.get("app:" + j.app))) return json({});
           j.groupe = await this.nouveauGroupe(j.app, "ancien-" + j.app); await this.s.put(k, j);
         }
-        return (await this.s.get("groupe:" + j.groupe)) ? json({ groupe: j.groupe }) : json({});
+        return (await this.s.get("groupe:" + j.groupe)) ? json({ groupe: j.groupe, ia: j.ia || "Claude" }) : json({});
       }
       // --- comptes Pocketgeist : codes envoyés par mail, appareils rattachés au compte
       case "/compte_code": {
@@ -894,20 +909,8 @@ export class Appareil {
 // ---------------------------------------------------------------------------------------------------------------
 // Outils MCP (mêmes noms et même comportement que l'outil MCP local `mcp/pocketgeist_mcp.py`)
 class Erreur extends Error {}
-// Le nom de l'IA (affiché dans la bulle) est gardé par connexion et par conversation, jamais partagé entre personnes
-// (01/12/2026 : une variable commune laissait un client choisir le nom montré chez les autres). Seuls des noms connus
-// sont gardés ; sinon « Claude » (l'appli Claude est le seul client permis).
-const NOMS_IA = new Map();
-function nommerIA(brut) {
-  const b = String(brut || "").toLowerCase();
-  if (/claude|anthropic/.test(b)) return "Claude";
-  if (/chatgpt|openai/.test(b)) return "ChatGPT";
-  if (/gemini/.test(b)) return "Gemini";
-  if (/mistral|le chat/.test(b)) return "Le Chat";
-  if (/copilot/.test(b)) return "Copilot";
-  return "Claude";
-}
-const nomIA = (ctx) => NOMS_IA.get(ctx.groupe + "|" + ctx.seance) || "Claude";
+// Le nom de l'IA (affiché dans la bulle) vient du jeton : l'appli à qui la personne a donné l'accès (RETOURS).
+const nomIA = (ctx) => ctx.ia || "Claude";
 let BASE = "";
 
 async function notePersonne(stub) {
@@ -1334,8 +1337,6 @@ async function traiterMcp(m, ctx) {
   if (id === undefined || id === null) return null; // notification
   const rep = (result) => ({ jsonrpc: "2.0", id, result });
   if (method === "initialize") {
-    if (NOMS_IA.size > 5000) NOMS_IA.clear();
-    NOMS_IA.set(ctx.groupe + "|" + ctx.seance, nommerIA((params.clientInfo || {}).name));
     return rep({ protocolVersion: params.protocolVersion || "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: "pocketgeist", title: "Pocketgeist", version: "2.0",
         icons: [{ src: BASE + "/icon.png", mimeType: "image/png", sizes: ["192x192"] }, { src: BASE + "/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }] },

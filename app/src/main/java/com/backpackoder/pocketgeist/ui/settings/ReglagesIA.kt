@@ -21,8 +21,7 @@ import com.backpackoder.pocketgeist.pocketgeist.FournisseurIA.Type
 /**
  * Pocketgeist : réglages de l'IA, en trois cartes.
  * 1. L'IA connectée : son nom, son modèle, déconnecter ; ou les façons de la connecter (ui/ConnexionIA.kt).
- * 2. Limites et dépenses : étapes, durée, tokens et dollars par tâche, jour, semaine, mois ; relance avec le plus
- *    intelligent ; prix de son fournisseur pour estimer le coût.
+ * 2. Limites et dépenses : étapes, durée, tokens et dollars par tâche, jour, semaine, mois ; prix de son fournisseur pour estimer le coût.
  * 3. Consommation : ce qui a été dépensé (aujourd'hui, 7 jours, 30 jours) et le détail des dernières tâches.
  */
 class ReglagesIA(private val a: Activity, private val e: Ecran) {
@@ -102,10 +101,6 @@ class ReglagesIA(private val a: Activity, private val e: Ecran) {
             ligneNombre(carte, s(nomsPeriodes[i]), Conso.limiteUsd(a, p).takeIf { it > 0 }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "", "$", decimal = true)
         }
         texte(carte, s(R.string.pg_limite_usd_note), 12.5f, doux = true, haut = 4)
-
-        val relance = e.interrupteur(carte, s(R.string.pg_relance), s(R.string.pg_relance_detail))
-        relance.isChecked = FournisseurIA.escaladeActive(a)
-        relance.setOnCheckedChangeListener { _, c -> FournisseurIA.setEscaladeActive(a, c) }
 
         texte(carte, s(R.string.pg_prix_titre), 14f, haut = 16)
         texte(carte, s(R.string.pg_prix_detail), 12.5f, doux = true, haut = 0)

@@ -34,6 +34,66 @@ MODELES = {"claude-opus-5-5": "Claude Opus 5.5", "claude-sonnet-5-5": "Claude So
            "claude-haiku-5-5": "Claude Haiku 5.5"}
 MODELE_DEFAUT = "claude-sonnet-5-5"  # bon et peu coûteux pour piloter le PC ; Opus au choix dans les réglages
 ETAPES_MAX = 40
+# Le service d'une clé d'API, d'après son début (27/12/2026 : plus seulement Claude). Claude a sa propre API ; tous les
+# autres parlent comme OpenAI (« chat/completions »). Une clé inconnue demande l'adresse de son service.
+SERVICES = (("sk-ant-", "Claude", ""), ("sk-or-", "OpenRouter", "https://openrouter.ai/api/v1"), ("gsk_", "Groq", "https://api.groq.com/openai/v1"),
+            ("AIza", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"), ("xai-", "Grok", "https://api.x.ai/v1"),
+            ("sk-", "ChatGPT", "https://api.openai.com/v1"))
+
+
+def reconnaitre(cle: str) -> tuple[str, str] | None:
+    """(nom du service, adresse de son API, "" pour Claude) ; None si le début de la clé ne dit rien."""
+    return next(((nom, adr) for debut, nom, adr in SERVICES if cle.startswith(debut)), None)
+
+
+def _adresse_cle() -> str:
+    """L'adresse de l'API de la clé enregistrée ; "" : celle de Claude."""
+    return str(_pg.R.get("assistant_cle_adresse") or "")
+
+
+def modeles() -> dict[str, str]:
+    """Les modèles à proposer : ceux de Claude, ou ceux que le service a donnés à la connexion."""
+    if not _adresse_cle():
+        return MODELES
+    return {m: m for m in _pg.R.get("assistant_modeles") or []}
+
+
+def modele() -> str:
+    m, connus = str(_pg.R.get("assistant_modele") or ""), modeles()
+    return m if m in connus else (MODELE_DEFAUT if not _adresse_cle() else next(iter(connus), ""))
+
+
+def _appel_service(adresse: str, cle: str, chemin: str, corps: dict | None = None, delai: float = 180) -> dict:
+    import urllib.request
+
+    req = urllib.request.Request(adresse.rstrip("/") + chemin, data=json.dumps(corps).encode() if corps is not None else None,
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + cle, "User-Agent": "Pocketgeist-Desktop"})
+    with urllib.request.urlopen(req, timeout=delai) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def connecter_cle(cle: str, adresse: str = "") -> dict:
+    """Enregistre une clé après l'avoir essayée : le service est reconnu à son début, sinon à [adresse]."""
+    connu = reconnaitre(cle)
+    if not cle or (not connu and not adresse.startswith("https://") and not adresse.startswith("http://")):
+        return {"erreur": "cle_inconnue"}
+    nom, adr = connu or ("", adresse.rstrip("/"))
+    liste: list[str] = []
+    try:
+        if adr:
+            liste = sorted(str(m.get("id")) for m in _appel_service(adr, cle, "/models", None, 20).get("data") or [] if m.get("id"))[:300]
+        else:
+            import anthropic
+
+            anthropic.Anthropic(api_key=cle, timeout=20).models.list(limit=1)
+    except Exception:
+        return {"erreur": "cle_refusee"}
+    if adr and not liste:
+        return {"erreur": "cle_refusee"}
+    enregistrer_cle(cle)
+    _pg.regler(assistant_moteur="cle", assistant_cle_adresse=adr, assistant_cle_nom=nom, assistant_modeles=liste,
+               assistant_modele="" if adr else MODELE_DEFAUT)
+    return {"ok": True, "choisir": bool(adr)}
 
 _verrou = threading.Lock()
 _en_cours = False
@@ -94,9 +154,11 @@ def _jeton_serveur() -> str:
 
 
 def nom_ia() -> str:
-    """Le nom de l'IA connectée, donné par la connexion (jamais un choix de la personne) : une clé de Claude, ou ce que
+    """Le nom de l'IA connectée, donné par la connexion (jamais un choix de la personne) : le service de la clé, ou ce que
     dit le relais (GET /etat, « ia » ; un relais plus ancien ne le dit pas)."""
-    return "Claude" if moteur() == "cle" else str(_pg.R.get("assistant_nom") or "")
+    if moteur() == "cle":
+        return str(_pg.R.get("assistant_cle_nom") or "") if _adresse_cle() else "Claude"
+    return str(_pg.R.get("assistant_nom") or "")
 
 
 def _serveur(chemin: str, donnees: dict | None, delai: float, methode: str = "POST") -> dict:
@@ -136,8 +198,8 @@ def etat() -> dict:
     sessions = _sessions()
     cour = _session(sessions, _courante)
     return {
-        "configure": configure(), "nom": nom_ia(), "moteur": moteur(), "serveur": _pg.R.get("assistant_serveur") or "", "modele": _pg.R.get("assistant_modele") or MODELE_DEFAUT,
-        "modeles": MODELES, "en_cours": _en_cours, "statut": _statut,
+        "configure": configure(), "nom": nom_ia(), "moteur": moteur(), "serveur": _pg.R.get("assistant_serveur") or "", "modele": modele(),
+        "modeles": modeles(), "claude": not _adresse_cle(), "en_cours": _en_cours, "statut": _statut,
         "session": cour, "sessions": [{"id": x["id"], "titre": x.get("titre", ""), "cree": x.get("cree", 0),
                                         "n": len(x.get("messages", []))} for x in reversed(sessions)],
     }
@@ -147,11 +209,7 @@ def commande(d: dict) -> dict:
     global _courante
     quoi = d.get("quoi")
     if quoi == "cle":
-        cle = str(d.get("cle", "")).strip()
-        if not cle.startswith("sk-ant-"):  # le début d'une clé dit de quel service elle vient ; ici, seulement Claude
-            return {"erreur": "cle_inconnue"}
-        enregistrer_cle(cle)
-        _pg.regler(assistant_moteur="cle")
+        return connecter_cle(str(d.get("cle", "")).strip(), str(d.get("adresse", "")).strip())
     elif quoi == "oublier_cle":
         FICHIER_CLE.unlink(missing_ok=True)
     elif quoi == "serveur":
@@ -173,7 +231,8 @@ def commande(d: dict) -> dict:
         if not _en_cours:
             FICHIER_CLE.unlink(missing_ok=True)
             FICHIER_JETON_SERVEUR.unlink(missing_ok=True)
-            _pg.regler(assistant_moteur="cle", assistant_serveur="", assistant_nom="")
+            _pg.regler(assistant_moteur="cle", assistant_serveur="", assistant_nom="", assistant_cle_adresse="", assistant_cle_nom="",
+                       assistant_modeles=[], assistant_modele=MODELE_DEFAUT)
     elif quoi == "moteur":
         _pg.regler(assistant_moteur="serveur" if d.get("moteur") == "serveur" else "cle")
     elif quoi == "nouvelle":
@@ -235,7 +294,7 @@ def _repondre(sid: str, texte: str) -> None:
 def _executer(sid: str) -> None:
     global _en_cours, _statut
     try:
-        reponse = _par_serveur(sid) if moteur() == "serveur" else asyncio.run(_boucle(sid))
+        reponse = _par_serveur(sid) if moteur() == "serveur" else asyncio.run(_boucle_compatible(sid) if _adresse_cle() else _boucle(sid))
     except Exception as exc:
         reponse = _pg.texte(f"Je n'ai pas pu finir : {exc}", f"I could not finish: {exc}", f"No pude terminar: {exc}")
     _repondre(sid, reponse)
@@ -314,7 +373,7 @@ async def _boucle(sid: str) -> str:
     from fastmcp.client.transports import StreamableHttpTransport
 
     client = anthropic.Anthropic(api_key=_cle())
-    modele = _pg.R.get("assistant_modele") or MODELE_DEFAUT
+    choisi = modele()
     from windows_mcp.pocketgeist import jetons as _jetons
 
     transport = StreamableHttpTransport("http://127.0.0.1:8000/mcp", headers={"X-Pocketgeist-Assistant": JETON, **_jetons.entete()})
@@ -326,7 +385,7 @@ async def _boucle(sid: str) -> str:
             if _arret.is_set():
                 await _fin(mcp)
                 return _pg.texte("Arrêté.", "Stopped.", "Detenido.")
-            rep = await asyncio.to_thread(client.messages.create, model=modele, max_tokens=4096, system=SYSTEME,
+            rep = await asyncio.to_thread(client.messages.create, model=choisi, max_tokens=4096, system=SYSTEME,
                                           tools=outils, messages=msgs, thinking={"type": "adaptive"})
             msgs.append({"role": "assistant", "content": rep.content})
             appels = [b for b in rep.content if b.type == "tool_use"]
@@ -349,6 +408,52 @@ async def _boucle(sid: str) -> str:
                 resultats += [{"type": "tool_result", "tool_use_id": b.id, "content": "STOPPED", "is_error": True}
                               for b in appels if b.id not in faits]
             msgs.append({"role": "user", "content": resultats})
+        await _fin(mcp)
+        return _pg.texte("Je me suis arrêté : trop d'étapes. Dis-moi si je continue.",
+                         "I stopped: too many steps. Tell me if I should go on.",
+                         "Me detuve: demasiados pasos. Dime si sigo.")
+
+
+async def _boucle_compatible(sid: str) -> str:
+    """La même boucle pour toute IA qui parle comme OpenAI (ChatGPT, Gemini, Groq, Mistral, Ollama…) : Pocketgeist lui donne
+    ses outils, exécute celui qu'elle demande, lui rend le résultat, et recommence. Texte seulement : beaucoup de modèles
+    ne lisent pas les images, et l'écran se lit en texte."""
+    global _statut
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    from windows_mcp.pocketgeist import jetons as _jetons
+
+    adresse, cle, choisi = _adresse_cle(), _cle(), modele()
+    transport = StreamableHttpTransport("http://127.0.0.1:8000/mcp", headers={"X-Pocketgeist-Assistant": JETON, **_jetons.entete()})
+    async with Client(transport) as mcp:
+        outils = [{"type": "function", "function": {"name": o.name, "description": (o.description or "")[:1000], "parameters": o.inputSchema}}
+                  for o in await mcp.list_tools()]
+        msgs: list[dict] = [{"role": "system", "content": SYSTEME}, *_contexte(sid)]
+        for _ in range(ETAPES_MAX):
+            if _arret.is_set():
+                await _fin(mcp)
+                return _pg.texte("Arrêté.", "Stopped.", "Detenido.")
+            rep = await asyncio.to_thread(_appel_service, adresse, cle, "/chat/completions", {"model": choisi, "messages": msgs, "tools": outils})
+            m = ((rep.get("choices") or [{}])[0].get("message")) or {}
+            appels = m.get("tool_calls") or []
+            msgs.append({"role": "assistant", "content": m.get("content") or "", **({"tool_calls": appels} if appels else {})})
+            if not appels:
+                await _fin(mcp)
+                return str(m.get("content") or "").strip() or "✓"
+            for a in appels:
+                f = a.get("function") or {}
+                if _arret.is_set():
+                    texte = "STOPPED"
+                else:
+                    try:
+                        args = json.loads(f.get("arguments") or "{}")
+                        _statut = args.get("annonce") or f.get("name") or ""
+                        contenu, _ = _resultat(await mcp.call_tool(f.get("name") or "", args, raise_on_error=False, timeout=300))
+                        texte = "\n".join(c["text"] for c in contenu if c["type"] == "text")[:20000] or "(image non transmise : lis l'écran en texte)"
+                    except Exception as exc:
+                        texte = "Erreur : " + str(exc)[:2000]
+                msgs.append({"role": "tool", "tool_call_id": a.get("id") or "", "content": texte})
         await _fin(mcp)
         return _pg.texte("Je me suis arrêté : trop d'étapes. Dis-moi si je continue.",
                          "I stopped: too many steps. Tell me if I should go on.",

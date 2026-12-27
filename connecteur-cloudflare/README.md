@@ -1,6 +1,6 @@
 # Connecteur Pocketgeist sur Cloudflare
 
-Le connecteur commun, gratuit, pour piloter ses appareils (téléphones avec Pocketgeist, PC avec Pocketgeist Desktop) depuis l'appli Claude (téléphone, claude.ai, Claude Desktop) **sans serveur à soi et sans clé d'API** : Workers + Durable Objects (stockage SQLite), offre gratuite de Cloudflare.
+Le connecteur commun, gratuit, pour piloter ses appareils (téléphones avec Pocketgeist, PC avec Pocketgeist Desktop) depuis l'appli de son IA (Claude, ChatGPT, Gemini ou Le Chat de Mistral ; liste `RETOURS` de `src/index.js`) **sans serveur à soi et sans clé d'API** : Workers + Durable Objects (stockage SQLite), offre gratuite de Cloudflare.
 
 Adresse de l'instance commune : `https://pocketgeist-connector.backpackoder.workers.dev` (connecteur à ajouter dans l'appli Claude : la même adresse suivie de `/mcp`). **Un seul connecteur pour tous les appareils** (l'offre gratuite de Claude n'en autorise qu'un) ; l'ancienne adresse `/pc/mcp` reste valable et fait la même chose.
 

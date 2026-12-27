@@ -310,8 +310,17 @@ object Connecteur {
         return r
     }
 
-    /** Nombre de comptes Claude reliés à ce téléphone (exception si le connecteur ne sait pas répondre). */
-    fun comptes(c: Context): Int { inscrire(c); return appel(c, "/appareil/comptes", true).getInt("comptes") }
+    /** Relit quelles applis d'IA (Claude, ChatGPT, Gemini…) sont reliées à ce téléphone ; appel au réseau. */
+    fun relireIas(c: Context): List<String> {
+        inscrire(c)
+        val r = appel(c, "/appareil/comptes", true)
+        val l = r.optJSONArray("ias")?.let { t -> (0 until t.length()).map { t.getString(it) } } ?: emptyList()
+        prefs(c).edit().putString("ias", l.joinToString(",")).apply()
+        return l
+    }
+
+    /** Les applis d'IA reliées, telles que lues la dernière fois (pour l'afficher sans attendre) ; vide, connecteur éteint. */
+    fun ias(c: Context): List<String> = if (!actif(c)) emptyList() else prefs(c).getString("ias", "").orEmpty().split(',').filter { it.isNotBlank() }
 
     /** Déconnecte tous les comptes Claude reliés à ce téléphone et efface sa fiche sur le connecteur ; le téléphone
      *  oublie son identifiant (nouvelle inscription, sans aucune connexion, si le connecteur reste allumé). */

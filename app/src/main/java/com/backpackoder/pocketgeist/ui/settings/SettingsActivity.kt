@@ -287,7 +287,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val a = e.menu()
         ligne(a, R.drawable.ic_t_compte, R.string.pg_reg_compte, C.compte(this).ifBlank { null }, COMPTE)
         ligne(a, R.drawable.ic_t_ia, R.string.pg_reg_ia, if (F.lire(this).configure) F.nomIA(this) else getString(R.string.pg_reg_aucune), IA)
-        ligne(a, R.drawable.ic_t_lien, R.string.pg_reg_applis, if (C.actif(this) && C.connecte) "Claude" else getString(R.string.pg_reg_aucune), APPLIS)
+        ligne(a, R.drawable.ic_t_lien, R.string.pg_reg_applis, C.ias(this).joinToString(", ").ifBlank { getString(R.string.pg_reg_aucune) }, APPLIS)
         val b = e.menu()
         ligne(b, R.drawable.ic_t_main, R.string.pg_section_pilotage, null, PILOTAGE)
         ligne(b, R.drawable.ic_t_bouclier, R.string.pg_section_protections, null, PROTECTIONS)
@@ -413,6 +413,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         rafraichir()
         if (page == LISTE) montrerPage(LISTE, anime = false) else if (page == COMPTE) carteCompte?.afficher()
         reglagesIA?.rafraichir()
+        relireIas()
         com.backpackoder.pocketgeist.pocketgeist.MiseAJour.ecouteur = majApropos
         majApropos?.invoke()
         // « Toutes sauf 2 » / « Seulement 3 »
@@ -439,51 +440,66 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
     private var resumeApplis: android.widget.TextView? = null
     private lateinit var etatConnecteur: android.widget.TextView
 
-    /** Connecteur de l'appli Claude : la façon la plus simple (abonnement, sans clé d'API, sans serveur à soi). */
+    /** Les applis d'IA (Claude, ChatGPT, Gemini, Le Chat) : celles déjà reliées, en relier une, puis les réglages du connecteur. */
     private fun carteConnecteur() {
         val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
-        val carte = e.carte(getString(R.string.pg_conn_titre), getString(R.string.pg_conn_detail))
+        val ia = com.backpackoder.pocketgeist.ui.ConnexionIA(this) { }
+        val boite = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        e.colonne.addView(boite)
+        dessinerIas = {
+            boite.removeAllViews()
+            val m = e.menu(boite); val reliees = C.ias(this)
+            for (x in com.backpackoder.pocketgeist.ui.ConnexionIA.APPLIS_IA.keys)
+                e.ligneMenu(m, if (x in reliees) R.drawable.ic_t_valider else R.drawable.ic_t_plus, x, if (x in reliees) getString(R.string.pg_conn_reliee) else getString(R.string.pg_conn_relier)) {
+                    if (x in reliees) ia.ouvrirAppli(x) else relierIA(x) }
+        }
+        dessinerIas?.invoke()
+        val carte = e.carte()
         val sw = e.interrupteur(carte, getString(R.string.pg_conn_activer), getString(R.string.pg_conn_activer_detail))
         sw.isChecked = C.actif(this)
+        interrupteurConnecteur = sw
         etatConnecteur = e.note(carte, "")
-        val etapes = e.note(carte, getString(R.string.pg_conn_etapes, C.adresse(this) + "/mcp"))
-        etapes.setTextIsSelectable(true)
-        e.bouton(carte, getString(R.string.pg_conn_code), plein = true) {
-            // « Afficher un code » allume le connecteur s'il est éteint : c'est ce que la personne veut (05/11/2026)
-            if (!C.actif(this)) { sw.isChecked = true } // son écouteur active le connecteur (une seule fois)
-            startActivity(android.content.Intent(this, com.backpackoder.pocketgeist.ui.CodeActivity::class.java))
-        }
         e.bouton(carte, getString(R.string.pg_conn_revoquer)) {
-            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, texte = getString(R.string.pg_conn_revoquer_confirmer),
-                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🔌", getString(R.string.pg_conn_revoquer_oui), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
+            Feuille.ouvrir(this, getString(R.string.pg_conn_revoquer_titre), getString(R.string.pg_conn_revoquer_confirmer),
+                actions = listOf(Feuille.Action("🔌", getString(R.string.pg_conn_revoquer_oui), Feuille.Genre.DANGER) {
                     Thread {
                         val ok = try { C.revoquer(this); true } catch (_: Exception) { false }
-                        runOnUiThread { android.widget.Toast.makeText(this, if (ok) R.string.pg_conn_revoque else R.string.pg_conn_revoque_echec, android.widget.Toast.LENGTH_SHORT).show() }
+                        runOnUiThread { android.widget.Toast.makeText(this, if (ok) R.string.pg_conn_revoque else R.string.pg_conn_revoque_echec, android.widget.Toast.LENGTH_SHORT).show(); relireIas() }
                     }.start()
                 }))
         }
-        // Avancé : son propre connecteur
-        val lien = android.widget.TextView(this).apply {
-            text = getString(R.string.pg_conn_avance); textSize = 14f; setPadding(0, dp(12), 0, dp(4))
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_accent))
-        }
-        val avance = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        lien.setOnClickListener { avance.visibility = if (avance.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
-        carte.addView(lien); carte.addView(avance)
-        val champ = android.widget.EditText(this).apply {
-            setText(C.adresse(this@SettingsActivity)); textSize = 14f; isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
-        }
-        avance.addView(champ)
-        e.bouton(avance, "💾  " + getString(R.string.pg_enregistrer)) {
-            C.regler(this, sw.isChecked, champ.text.toString())
-            etapes.text = getString(R.string.pg_conn_etapes, C.adresse(this) + "/mcp")
-            android.widget.Toast.makeText(this, R.string.pg_enregistre, android.widget.Toast.LENGTH_SHORT).show()
+        e.bouton(carte, "⚙  " + getString(R.string.pg_conn_avance)) {
+            val champ = Feuille.champ(this, "https://…", C.adresse(this), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
+            Feuille.ouvrir(this, getString(R.string.pg_conn_avance), getString(R.string.pg_conn_avance_detail), vue = champ, actions = listOf(
+                Feuille.Action("💾", getString(R.string.pg_enregistrer)) { C.regler(this, sw.isChecked, champ.text.toString()); majConnecteur() }))
         }
         sw.setOnCheckedChangeListener { _, on -> C.regler(this, on, C.adresse(this)); majConnecteur() }
         C.surEtat = { runOnUiThread { majConnecteur() } }
         majConnecteur()
+    }
+
+    private var dessinerIas: (() -> Unit)? = null
+    private var interrupteurConnecteur: SwitchMaterial? = null
+
+    private fun relireIas() {
+        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
+        if (C.actif(this)) Thread { runCatching { C.relireIas(this) }; runOnUiThread { if (!isDestroyed) dessinerIas?.invoke() } }.start() else dessinerIas?.invoke()
+    }
+
+    /** Relier l'appli de [ia] : copier l'adresse, l'ajouter là-bas (sa page d'aide dit où), puis accepter ici. */
+    private fun relierIA(ia: String) {
+        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
+        if (!C.actif(this)) interrupteurConnecteur?.isChecked = true // relier veut dire allumer le connecteur
+        val note = when (ia) { "ChatGPT" -> "\n\n" + getString(R.string.pg_conn_note_chatgpt); "Gemini" -> "\n\n" + getString(R.string.pg_conn_note_gemini); else -> "" }
+        Feuille.ouvrir(this, getString(R.string.pg_conn_relier_titre, ia), getString(R.string.pg_conn_etapes, ia) + note, annuler = getString(R.string.pg_feuille_fermer), actions = listOf(
+            Feuille.Action("📋", getString(R.string.pg_conn_copier), fermer = false) {
+                getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Pocketgeist", C.adresse(this) + "/mcp"))
+                android.widget.Toast.makeText(this, R.string.pg_conn_copiee, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            Feuille.Action("📖", getString(R.string.pg_conn_ou, ia), Feuille.Genre.SECONDAIRE, fermer = false) {
+                ouvrir(Intent(Intent.ACTION_VIEW, Uri.parse(com.backpackoder.pocketgeist.ui.ConnexionIA.AIDES_IA.getValue(ia)))) },
+            Feuille.Action("🔢", getString(R.string.pg_conn_code), Feuille.Genre.SECONDAIRE) { startActivity(Intent(this, com.backpackoder.pocketgeist.ui.CodeActivity::class.java)) },
+        ))
     }
 
     private fun majConnecteur() {
