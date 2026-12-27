@@ -26,7 +26,7 @@ pw = None
 
 # La séance, suivie par la bulle du téléphone. C'est le téléphone qui vient ici (il est souvent derrière une box ou en 4G).
 cv = threading.Condition()
-S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "reponse": None,
+S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "a_toi_zone": None, "reponse": None,
      "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None,
      "reponse_ia": None}  # la réponse de l'IA à ce que la personne lui a écrit : {"num", "texte"} (18/12/2026)
 
@@ -83,12 +83,71 @@ def garde(annonce, ia):
     annoncer(annonce)
 
 
-def a_toi(texte):
-    changer(pause="a_toi", a_toi=(texte or "").strip()[:300])
+def noms_du_geste(texte, nom=None):
+    """Ce que la personne doit toucher : « element » donné (plusieurs noms séparés par |), sinon ce que la consigne cite
+    entre guillemets (« Appuie sur « Se connecter » »)."""
+    noms = str(nom).split("|") if nom else re.findall(r"[«“\"]\s*([^«»“”\"]{2,80}?)\s*[»”\"]", texte or "")
+    return [" ".join(n.lower().split()) for n in noms if n.strip()][:6]
+
+
+TROUVER = """(noms) => {
+  const vus = [...document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[role=textbox],[onclick],label')].filter(e => {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width && r.height && r.bottom > 0 && r.top < innerHeight && s.visibility !== 'hidden' && e.type !== 'hidden' });
+  const nom = e => ((e.type !== 'password' && e.tagName !== 'SELECT' && (e.innerText || (e.type === 'submit' || e.type === 'button') && e.value))
+    || e.getAttribute('aria-label') || e.placeholder || e.title || '').toLowerCase().split(/\\s+/).join(' ').trim();
+  for (const n of noms) { const e = vus.find(e => nom(e) === n); if (e) return e }
+  for (const n of noms) { const e = vus.find(e => nom(e).includes(n) && nom(e).length <= n.length * 2 + 4); if (e) return e }
+  return null }"""
+
+
+def zone_du_geste(noms):
+    """Où est cet élément sur l'écran du navigateur (gauche, haut, droite, bas) ; None s'il ne se voit pas. Ne change pas
+    d'onglet : la personne est peut-être allée ailleurs."""
+    p = etat.get("page")
+    if not noms or p is None or p.is_closed() or p.evaluate("document.visibilityState") != "visible":
+        return None
+    for cadre in p.frames[:12]:
+        try:
+            e = cadre.evaluate_handle(TROUVER, noms).as_element()
+            r = e.bounding_box() if e else None  # dans la page entière, même pour un cadre intégré
+        except Exception:  # cadre rechargé ou d'un autre site : on passe au suivant
+            continue
+        if r:
+            # la fenêtre d'après le navigateur, jamais d'après la page : Brave donne aux pages de fausses tailles (anti-pistage)
+            c = p.context.new_cdp_session(p)
+            f = c.send("Browser.getWindowForTarget")["bounds"]
+            c.detach()
+            large, haute = p.evaluate("[innerWidth, innerHeight]")
+            x = max(0, f.get("left", 0)) + (f["width"] - large) / 2
+            y = f.get("top", 0) + f["height"] - haute   # la page touche le bas de la fenêtre
+            return [round(x + r["x"]), round(y + r["y"]), round(x + r["x"] + r["width"]), round(y + r["y"] + r["height"])]
+    return None
+
+
+def suivre_zone(noms):
+    """La bulle du téléphone ne reste pas devant l'élément à toucher : elle a besoin de savoir où il est."""
+    sortie = queue.Queue()
+    travaux.put(("vue/element", {"noms": noms}, sortie, time.time() + 3))
+    try:
+        ok, zone = sortie.get(timeout=4)
+    except queue.Empty:
+        return
+    zone = zone if ok else None
+    if S["pause"] == "a_toi" and S["a_toi_zone"] != zone:
+        changer(a_toi_zone=zone)
+
+
+def a_toi(texte, nom=None):
+    changer(pause="a_toi", a_toi=(texte or "").strip()[:300], a_toi_zone=None)
+    noms, fin = noms_du_geste(texte, nom), time.time() + ATTENTE
+    while S["pause"] == "a_toi" and time.time() < fin:
+        if noms:
+            suivre_zone(noms)
+        with cv:
+            if S["pause"] == "a_toi":
+                cv.wait(1.5)
     with cv:
-        fin = time.time() + ATTENTE
-        while S["pause"] == "a_toi" and time.time() < fin:
-            cv.wait(1)
         if S["pause"] == "a_toi":
             return {"reponse": "PAUSE: pas encore de ▶. Rappelle le même outil pour attendre encore."}
         if S["arret"] or S["etat"] != "accepte":   # ■ n'est pas « j'ai fini » (27/12/2026)
@@ -195,7 +254,7 @@ def suivre(depuis):
         while S["version"] == depuis and time.time() < fin:  # après un redémarrage du serveur, la version repart de 0 : on répond tout de suite
             cv.wait(1)
         S["vu"] = time.time()
-        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
+        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
 
 
 # Playwright ne supporte qu'un fil : toutes les actions passent par celui-ci
@@ -253,6 +312,9 @@ def ouvrier():
                 q.mouse.move(float(d.get("x", 200)), float(d.get("y", 300)))
                 q.mouse.wheel(float(d.get("dx", 0)), float(d.get("dy", 0)))
                 sortie.put((True, {"ok": True}))
+                continue
+            if action == "vue/element":
+                sortie.put((True, zone_du_geste(d["noms"])))
                 continue
             sortie.put((True, faire(action, d)))
         except Exception as e:
@@ -628,7 +690,7 @@ AIDE = {
         "fichier": {"nom": "…"}, "effacer_telechargement": {"nom": "…", "sha256": "…"},
         "attendre": {"jusqu_a": "un bout d'adresse ou de texte de la page", "secondes": "230 au plus"},
         "apercu_telephone": {"adresse": "…", "toute_la_page": False, "appareil": "Pixel 7 (ou iPhone 13…)"},
-        "a_toi": {"texte": "le geste à faire par la personne"}, "question": {"question": "…", "choix": ["…"]}, "repondre": {"texte": "ta réponse à ce qu'elle t'a écrit"}, "terminer": {},
+        "a_toi": {"texte": "le geste à faire par la personne", "element": "le texte exact du bouton à toucher (la bulle s'écarte s'il est dessous)"}, "question": {"question": "…", "choix": ["…"]}, "repondre": {"texte": "ta réponse à ce qu'elle t'a écrit"}, "terminer": {},
     },
     "conseils": ["cliquer, ecrire, retour, defiler, touche renvoient déjà la page relue : pas besoin de lire après.",
                  "Comme un humain quand un élément ne se laisse pas faire (calendrier, case dans un cadre, bouton dessiné) : capture, puis cliquer_ici x y et taper ; une liste déroulante : choisir.",
@@ -785,7 +847,7 @@ class Requete(BaseHTTPRequestHandler):
                     S["derniere"] = time.time()
                     time.sleep(2)
             if action == "a_toi":
-                res = a_toi(d.get("texte"))
+                res = a_toi(d.get("texte"), d.get("element"))
                 noter(action, True)
                 return self.repondre(200, res)
             sortie = queue.Queue()

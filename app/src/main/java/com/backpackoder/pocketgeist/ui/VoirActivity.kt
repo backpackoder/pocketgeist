@@ -247,7 +247,7 @@ class VoirActivity : Activity() {
             .apply { topMargin = (40 * d).toInt(); rightMargin = (12 * d).toInt() })
         cadre.addView(toutVoir, FrameLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt(), android.view.Gravity.TOP or android.view.Gravity.END)
             .apply { topMargin = (96 * d).toInt(); rightMargin = (12 * d).toInt() })
-        var mainsVues = mains
+        var mainsVues = mains; var tourVue = 0
         // le cadenas suit la séance : il se ferme quand l'IA se met à travailler, s'ouvre quand c'est à moi (pause, « À toi ») ou
         // quand elle a fini ; entre deux, mon choix reste (17/11/2026 : le cadenas ne se fermait qu'à l'ouverture de la vue)
         var travailleVu = com.backpackoder.pocketgeist.pocketgeist.Distant.occupe && !com.backpackoder.pocketgeist.pocketgeist.Distant.enPause
@@ -267,6 +267,11 @@ class VoirActivity : Activity() {
             // c'est à moi, ou plus à moi : l'écran passe de la lecture seule à la main (et inversement)
             if (mains != mainsVues) { mainsVues = mains; com.backpackoder.pocketgeist.pocketgeist.Journal.note("vue_main", "main" to mains) }
             // (la vue donne sa taille au NAS, qui suit : plus besoin de mesurer l'image)
+            if (visible) {
+                if (tourVue++ % 5 == 0) chercherCode()
+                val z = zoneAToucher()
+                if (z != null) com.backpackoder.pocketgeist.pocketgeist.Pilotage.ecarterDe(z, "vue") else com.backpackoder.pocketgeist.pocketgeist.Pilotage.finEcart("vue")
+            }
             clavier.postDelayed(this, 400)
         } }
         clavier.post(suivi)
@@ -346,14 +351,32 @@ class VoirActivity : Activity() {
 
     // l'œil suit ce qui est affiché (avant, la page se fermait en partant pour que l'œil ne reste pas barré : 15/11/2026)
     private var dejaVue = false
+
+    // ---- ce que la personne doit toucher dans la vue : la bulle ne reste pas devant (27/12/2026) ----
+    private var carteCode: FloatArray? = null // la page du code : sa carte (gauche, haut, droite, bas), en parts de la page
+    private fun chercherCode(suite: (Boolean) -> Unit = {}) = page.evaluateJavascript("(()=>{const c=document.getElementById('connexion');" +
+        "if(!c||getComputedStyle(c).display==='none')return '';const r=(c.querySelector('.carte')||c).getBoundingClientRect();" +
+        "return [r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight].join(' ')})()") { v ->
+        carteCode = v?.trim('"')?.split(' ')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 4 }?.toFloatArray()
+        suite(carteCode != null)
+    }
+    private fun zoneAToucher(): android.graphics.Rect? {
+        if (page.width == 0 || page.height == 0) return null
+        val coin = IntArray(2); page.getLocationOnScreen(coin)
+        fun ecran(x: Float, y: Float) = (coin[0] + x * echelle).toInt() to (coin[1] + y * echelle).toInt()
+        val (a, b) = carteCode?.let { ecran(it[0] * page.width, it[1] * page.height) to ecran(it[2] * page.width, it[3] * page.height) }
+            ?: com.backpackoder.pocketgeist.pocketgeist.Distant.zoneAToi?.let { z ->
+                val sf = minOf(page.width / 1280f, page.height / 800f); val dx = (page.width - 1280f * sf) / 2; val dy = (page.height - 800f * sf) / 2
+                ecran(dx + z.left * sf, dy + z.top * sf) to ecran(dx + z.right * sf, dy + z.bottom * sf)
+            } ?: return null
+        return android.graphics.Rect(a.first, a.second, b.first, b.second)
+    }
     override fun onStart() {
         super.onStart()
         visible = true
         // la vue reste ouverte en arrière-plan : si elle s'était arrêtée sur la page du code, on retente la session
         // (sinon elle montre encore le code alors que l'appli peut maintenant entrer seule : 27/12/2026)
-        if (dejaVue) page.evaluateJavascript("(()=>{const c=document.getElementById('connexion');return !!c&&getComputedStyle(c).display!=='none'})()") { r ->
-            if (r == "true" && !isDestroyed) chargerVoir()
-        }
+        if (dejaVue) chercherCode { if (it && !isDestroyed) chargerVoir() }
         dejaVue = true
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.vueChangee()
     }
@@ -361,6 +384,7 @@ class VoirActivity : Activity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        com.backpackoder.pocketgeist.pocketgeist.Pilotage.finEcart("vue")
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.vueChangee()
     }
 

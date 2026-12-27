@@ -334,6 +334,16 @@ def _image_bulle(rouge: str = "", orange: str = ""):
 _rect_element: tuple[int, int, int, int] | None = None
 
 
+def se_touchent(a, b, marge: int = 0) -> bool:
+    """Deux cadres (gauche, haut, droite, bas) se touchent-ils, à [marge] pixels près ?"""
+    return a[0] - marge < b[2] and a[2] + marge > b[0] and a[1] - marge < b[3] and a[3] + marge > b[1]
+
+
+def place_la_plus_proche(actuelle, places, libre):
+    """La place la plus proche de l'actuelle où rien ne gêne ; None : il n'y en a pas."""
+    return next((p for p in sorted(places, key=lambda p: math.hypot(p[0] - actuelle[0], p[1] - actuelle[1])) if libre(p)), None)
+
+
 def _chercheur() -> None:
     """Tant qu'une consigne AToi désigne un élément, cherche son cadre dans la fenêtre au premier plan."""
     global _rect_element
@@ -375,7 +385,8 @@ def _chercheur() -> None:
                 trouve = next((r for c0 in noms for n, r in elements if n == c0), None) or next(
                     (r for c0 in noms for n, r in elements if c0 in n and len(n) <= len(c0) * 2 + 4
                      and not any(m in n for m in non)), None)
-            except Exception:
+            except Exception as e:
+                ignoree("panneau._chercheur", e)
                 trouve = None
         _rect_element = trouve
         time.sleep(0.5 if nom else 1.0)
@@ -975,7 +986,8 @@ def _boucle_tk() -> None:
             r = s.annonces[-1], True
         else:
             r = (s.annonces[-1] if s.annonces else t(f"{qui} réfléchit", f"{qui} is thinking", f"{qui} está pensando")), False
-        if s.distant and s.active() and not s.demande_en_cours():  # l'IA travaille sur le navigateur du NAS : on le dit toujours
+        # l'IA travaille dans le cloud : on le dit toujours, une seule fois (« À toi, dans le cloud » le dit déjà)
+        if s.distant and s.active() and not s.demande_en_cours() and s.pause != "a_toi":
             from windows_mcp.pocketgeist import distant as _d
 
             n = f" ({_d.nom})" if _d.nom else ""  # le nom vient de l'appareil distant ; sans nom, rien entre parenthèses
@@ -1419,6 +1431,11 @@ def _boucle_tk() -> None:
                 r = _rect_element
         except Exception:
             r = None
+        if cible_tuto is None:
+            if s.pause != "a_toi":
+                fin_ecart()
+            elif r:
+                ecarter_de(tuple(r))
         if not r:
             if su_place["visible"]:
                 cs.cacher()
@@ -1442,6 +1459,76 @@ def _boucle_tk() -> None:
             d.rounded_rectangle((e, e, w * k - e, h * k - e), radius=14 * k, outline=couleur, width=3 * k)
         cs.montrer(im.resize((w, h), Image.LANCZOS), x, y)
         su_place["visible"] = True
+
+    # ---- la bulle devant ce que la personne doit toucher (27/12/2026) : elle glisse à côté, puis revient à sa place ----
+    ecart = {"origine": None, "deplacements": 0, "vers": None, "sans_place": None}
+
+    def glisser_vers(place):
+        ecart["vers"] = ((etat["x"], etat["y"]), place, time.monotonic(), etat["ouvert"])
+        if etat["ouvert"]:
+            etat["ouvert"] = False
+            ce.cacher()
+
+    def ecarter_de(r):
+        if ecart["vers"] or etat["tirer"] or etat["anim"] or not cb.visible:
+            return
+        ici = (etat["x"], etat["y"])
+        if ecart["origine"] is None:
+            ecart.update(origine=ici, deplacements=deplacements)
+        if ecart["deplacements"] != deplacements:  # la personne l'a déplacée depuis : son choix reste
+            return
+        n = len(boutons_voulus())
+
+        def libre(p, tout=True):
+            etat["x"], etat["y"] = p
+            try:
+                if se_touchent(r, (p[0], p[1], p[0] + BULLE, p[1] + BULLE), 8):
+                    return False
+                rt = rect_texte()
+                if rt and se_touchent(r, rt, 8):
+                    return False
+                m = BOUTON / 2
+                return not tout or not any(se_touchent(r, (x - m, y - m, x + m, y + m), 8) for x, y in calculer_places(n))
+            finally:
+                etat["x"], etat["y"] = ici
+
+        if libre(ici) or ecart["sans_place"] == (r, ici, n):
+            return
+        z = ecran()
+        places = [(x, y) for x in {ici[0], z[0] + 24, z[2] - BULLE - 24} for y in range(int(z[1]) + 16, int(z[3]) - BULLE - 16, 24)]
+        # la bulle, son texte et ses boutons à côté ; sinon au moins la bulle et son texte
+        place = place_la_plus_proche(ici, places, libre) or place_la_plus_proche(ici, places, lambda p: libre(p, False))
+        if place is None or place == ici:
+            ecart["sans_place"] = (r, ici, n)
+            return
+        glisser_vers(place)
+
+    def fin_ecart():
+        """Le geste est fait : la bulle revient où elle était, sauf si la personne l'a déplacée entre-temps."""
+        if ecart["origine"] is None or ecart["vers"]:
+            return
+        origine, bouge = ecart["origine"], ecart["deplacements"] != deplacements
+        ecart.update(origine=None, sans_place=None)
+        if not bouge and origine != (etat["x"], etat["y"]):
+            glisser_vers(origine)
+
+    def avancer_glissement():
+        if not ecart["vers"]:
+            return
+        (x0, y0), (x1, y1), debut, rouvrir = ecart["vers"]
+        if etat["tirer"]:  # la personne la prend en main : elle décide
+            ecart["vers"] = None
+            return
+        p = min(1.0, (time.monotonic() - debut) / 0.28)
+        q = 1 - (1 - p) ** 3
+        etat["x"], etat["y"] = int(x0 + (x1 - x0) * q), int(y0 + (y1 - y0) * q)
+        etat["img_bulle"] = None
+        cb.deplacer(etat["x"], etat["y"])
+        placer_texte()
+        if p >= 1:
+            ecart["vers"] = None
+            if rouvrir:
+                ouvrir_boutons()
 
     # ================================================================ zones et cibles
     def noter_zone():
@@ -1540,7 +1627,7 @@ def _boucle_tk() -> None:
                 etat["replie"] = False
         from windows_mcp.pocketgeist import tutoriel
 
-        if (s.demande_droit or (s.demande_en_cours() and tutoriel.en_cours) or (s.pause and actif and not etat.get("replie"))) and not etat["ouvert"] and not etat["tirer"]:
+        if (s.demande_droit or (s.demande_en_cours() and tutoriel.en_cours) or (s.pause and actif and not etat.get("replie"))) and not etat["ouvert"] and not etat["tirer"] and not ecart["vers"]:
             ouvrir_boutons()
         elif etat["ouvert"] and not etat["anim"] and (voulus != etat["boutons"] or touche_texte()):
             ouvrir_boutons()
@@ -1570,6 +1657,7 @@ def _boucle_tk() -> None:
             except Exception as e:
                 ignoree("panneau.maj", e)
         etat["fondu"] = opacite < 1
+        avancer_glissement()
         dessiner_bulle(rouge, "", opacite, decalage)
         txt, est_etat = texte_courant()
         montrer_texte(txt, est_etat)
@@ -1620,7 +1708,7 @@ def _boucle_tk() -> None:
         except Exception:
             noter("maj : " + traceback.format_exc())
         page_fenetre = _fenetre.page if _fenetre.ouverte() else ""
-        vite = etat["anim"] or su_place["visible"] or etat["tirer"] or etat.get("survol_anim") or etat.get("fondu")
+        vite = etat["anim"] or su_place["visible"] or etat["tirer"] or etat.get("survol_anim") or etat.get("fondu") or ecart["vers"]
         racine.after(30 if vite else 100, tour)
 
     racine.after(100, tour)

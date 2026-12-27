@@ -136,4 +136,10 @@ class ReglesTest {
         // la personne vient de toucher la bulle : jamais traversable
         assertNull(Regles.traverserBulle(t + 10_000L, t + 1_500L, t + 9_000L))
     }
+
+    @Test fun `la bulle va a la place libre la plus proche`() {
+        val places = listOf(0 to 0, 0 to 40, 0 to 80, 0 to 200)
+        assertEquals(0 to 80, Regles.placeLaPlusProche(0 to 50, places) { it.second != 40 })
+        assertEquals(null, Regles.placeLaPlusProche(0 to 50, places) { false })
+    }
 }

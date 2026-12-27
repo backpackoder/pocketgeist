@@ -673,6 +673,7 @@ object Pilotage {
             if (etat != etatSurbrillanceNote) { etatSurbrillanceNote = etat
                 Journal.note("surbrillance", "element" to texte, "trouve" to (r != null && !r.isEmpty), "rect" to r?.flattenToString()) }
         }
+        if (fournisseur == null) { if (texte == null) finEcart("element") else if (r != null && !r.isEmpty) ecarterDe(r, "element") }
         val vue = surbrillance
         if (r == null || r.isEmpty) vue?.visibility = View.GONE
         else {
@@ -1172,6 +1173,13 @@ object Pilotage {
         if (distant) contexteService?.let { Distant.repondre(it, "reprendre") }
         repriseA = SystemClock.elapsedRealtime()
         pauseJusqua = 0; raisonPause = null; principal.post { actualiserHalo() }
+    }
+
+    /** « À toi » dans le cloud, terminé depuis un autre appareil : la bulle d'ici ne garde pas la consigne (27/12/2026). */
+    fun aToiFiniAilleurs() {
+        if (!distant || !enPause() || raisonPause != "a_toi") return // déjà repris d'ici
+        contexteService?.let { annoncer(it.getString(com.backpackoder.pocketgeist.R.string.pg_reprise_a_toi)) }
+        pauseJusqua = 0; raisonPause = null; principal.post { actualiserHalo(); majFiche(); bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) } }
     }
 
     /** Pause demandée par l'utilisateur (bulle) : l'IA attend jusqu'à « Reprendre », sans abandonner la tâche. */
@@ -1962,7 +1970,7 @@ object Pilotage {
         f.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    toucheBulle = SystemClock.elapsedRealtime()
+                    toucheBulle = SystemClock.elapsedRealtime(); glissement?.cancel()
                     departX = ev.rawX; departY = ev.rawY; origX = fantomeX; origY = fantomeY; deplacee = false; true
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
@@ -2073,6 +2081,80 @@ object Pilotage {
 
     private var animation: android.animation.ValueAnimator? = null
     private var rouvrirApresGlisser = false
+
+    // ---- La bulle devant ce que la personne doit toucher (27/12/2026) : elle glisse à côté, puis revient à sa place ----
+    private class Ecart(val source: String, val x: Int, val y: Int, val deplacements: Int)
+    private var ecart: Ecart? = null
+    private var glissement: android.animation.ValueAnimator? = null
+    private var sansPlace = "" // zone pour laquelle aucune place n'a été trouvée : on ne recherche pas à chaque passage
+
+    /** [zone] : ce que la personne doit toucher, en pixels d'écran. À appeler sur le fil de l'écran. */
+    fun ecarterDe(zone: android.graphics.Rect, source: String) {
+        val vue = bulle ?: return
+        if (vue.visibility != View.VISIBLE || rangee || glissement != null) return
+        val e = ecart ?: Ecart(source, fantomeX, fantomeY, deplacements).also { ecart = it }
+        if (e.source != source || e.deplacements != deplacements) return // la personne l'a déplacée depuis : son choix reste
+        val m = vue.resources.displayMetrics; val d = m.density
+        val taille = (TAILLE_FANTOME * d).toInt(); val demi = (22 * d).toInt()
+        val coin = IntArray(2); vue.getLocationOnScreen(coin)
+        val z = android.graphics.Rect(zone).apply { offset(fantomeX - coin[0], fantomeY - coin[1]); inset(-(8 * d).toInt(), -(8 * d).toInt()) }
+        val n = boutonsVisibles(vue.context).size
+        fun libre(p: Pair<Int, Int>, tout: Boolean): Boolean {
+            val x0 = fantomeX; val y0 = fantomeY
+            fantomeX = p.first; fantomeY = p.second
+            try {
+                if (android.graphics.Rect.intersects(z, android.graphics.Rect(p.first, p.second, p.first + taille, p.second + taille))) return false
+                rectFiche()?.let { if (android.graphics.Rect.intersects(z, it)) return false }
+                return !tout || calculerPlaces(d, n).none { (x, y) ->
+                    android.graphics.Rect.intersects(z, android.graphics.Rect(x.toInt() - demi, y.toInt() - demi, x.toInt() + demi, y.toInt() + demi)) }
+            } finally { fantomeX = x0; fantomeY = y0 }
+        }
+        val ici = fantomeX to fantomeY
+        if (libre(ici, true)) return
+        val cle = "${z.toShortString()} $ici $n"
+        if (cle == sansPlace) return
+        val bord = (8 * d).toInt()
+        val places = ArrayList<Pair<Int, Int>>()
+        for (x in setOf(fantomeX, bord, m.widthPixels - taille - bord))
+            for (y in (40 * d).toInt()..(m.heightPixels - taille - (48 * d).toInt()) step (20 * d).toInt()) places.add(x to y)
+        // la bulle, son texte et ses boutons à côté ; sinon au moins la bulle et son texte
+        val place = Regles.placeLaPlusProche(ici, places) { libre(it, true) } ?: Regles.placeLaPlusProche(ici, places) { libre(it, false) }
+        if (place == null || place == ici) { sansPlace = cle; return }
+        Journal.note("bulle_ecartee", "source" to source)
+        glisserJusque(place.first, place.second)
+    }
+
+    /** Le geste est fait : la bulle revient où elle était, sauf si la personne l'a déplacée entre-temps. */
+    fun finEcart(source: String) {
+        val e = ecart ?: return
+        if (e.source != source || glissement != null) return
+        ecart = null; sansPlace = ""
+        if (e.deplacements == deplacements && !rangee && (fantomeX != e.x || fantomeY != e.y)) glisserJusque(e.x, e.y)
+    }
+
+    private fun glisserJusque(x: Int, y: Int) {
+        val vue = bulle ?: return; val params = bulleParams ?: return
+        val wm = vue.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val x0 = fantomeX; val y0 = fantomeY; val rouvrir = bulleOuverte
+        if (bulleOuverte) { animation?.cancel(); bulleOuverte = false; menu?.visibility = View.GONE; fantome?.scaleX = 1f; fantome?.scaleY = 1f }
+        glissement = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280; interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { va ->
+                val p = va.animatedValue as Float
+                fantomeX = (x0 + (x - x0) * p).toInt(); fantomeY = (y0 + (y - y0) * p).toInt()
+                params.x = fantomeX; params.y = fantomeY
+                try { wm.updateViewLayout(vue, params) } catch (e: Exception) { Journal.ignoree("Pilotage.glisserJusque", e) }
+                if (ficheCadre?.visibility == View.VISIBLE) placerFiche()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    glissement = null
+                    majFiche(); if (rouvrir) ouvrirBulle(vue.resources.displayMetrics.density)
+                }
+            })
+            start()
+        }
+    }
 
     /**
      * Ouverture : la fenêtre des boutons se place autour du fantôme (le fantôme ne bouge pas : sa fenêtre est à part),
@@ -2649,7 +2731,8 @@ object Pilotage {
             else -> synchronized(annonces) { annonces.lastOrNull() } ?: cx.getString(
                 if (seanceOuverte && !ecranPris() && !distant) com.backpackoder.pocketgeist.R.string.pg_fiche_sans_ecran else com.backpackoder.pocketgeist.R.string.pg_silence_reflechit, qui)
         }
-        val derniere = if (derniere0 != null && distant && Distant.occupe && !demandeAccord)
+        val ditDejaOu = demandeAccord || (enPause() && raisonPause == "a_toi")
+        val derniere = if (derniere0 != null && distant && Distant.occupe && !ditDejaOu)
             (if (Distant.nom.isBlank()) cx.getString(com.backpackoder.pocketgeist.R.string.pg_sur_distant, derniere0) else cx.getString(com.backpackoder.pocketgeist.R.string.pg_sur_nas, Distant.nom, derniere0)) else derniere0
         val voir = b != null && b.visibility == View.VISIBLE && ficheVisible(cadre.context) && derniere != null
         if (!voir) { cadre.visibility = View.GONE; fleche?.visibility = View.GONE; dernierAffiche = ""; cleListe = ""; vie?.cancel(); vie = null; return }
