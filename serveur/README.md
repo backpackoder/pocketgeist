@@ -66,3 +66,10 @@ Sécurité :
 - code à 6 chiffres envoyé sur le téléphone (2 min, 5 essais) : sans le téléphone en main, impossible de connecter un compte ;
 - jetons d'accès d'une heure, renouvelables 90 jours, gardés en empreinte SHA-256 seulement (`~/.config/pocketgeist-connecteur/etat.json`, droits 600) ; `--revoquer` déconnecte tous les comptes ;
 - seulement les outils du téléphone, avec toutes les protections de Pocketgeist ; chaque connexion et chaque outil notés dans `--journal`.
+
+## Où la demande est faite (27/12/2026)
+
+L'appli envoie avec la demande l'endroit choisi (`lieu`) : ce téléphone, un navigateur du cloud, un PC, ou rien (l'IA choisit).
+- Navigateur du cloud : l'IA s'en sert par le téléphone (outil `telephone_cloud`), qui y est déjà relié ; rien à régler ici.
+- PC : ceux du fichier `--ordinateurs` (`{"salon": {"ip": "…", "mcp": "http://…/mcp", "nom": "Nom affiché"}}`), avec `--pc-faire`. Un PC éteint est grisé dans l'appli.
+Essais : `python3 -m unittest serveur/test_relais.py`.
