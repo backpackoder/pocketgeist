@@ -1,9 +1,9 @@
 <!doctype html>
 <!-- Pocketgeist : voir et piloter l'écran d'un autre appareil du compte (16/12/2026).
      Servie par l'appareil partagé lui-même, à travers le tunnel du connecteur (https://…/c/<appareil>/) : la même page
-     pour un téléphone ou un PC partagé, ouverte depuis un téléphone, un PC ou un navigateur. Images JPEG par WebSocket
-     (« flux »), une à la fois : la suivante part quand celle-ci est affichée (accusé « ok ») ; gestes renvoyés en JSON,
-     coordonnées entre 0 et 1 de l'image. -->
+     pour un téléphone ou un PC partagé, ouverte depuis un téléphone, un PC ou un navigateur. Par WebSocket (« flux ») :
+     vidéo H.264 si l'appareil et la page savent faire (premier octet : 1 suite, 2 image clé), sinon photos JPEG ; chaque
+     image est accusée (« ok »). Gestes renvoyés en JSON, coordonnées entre 0 et 1 de l'image. -->
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -137,22 +137,66 @@ function etatFini(oui) {
 function fermer() { if (PONT) PONT.fermer(); else window.close(); setTimeout(() => { $("arreter").hidden = true; }, 400); }
 function boutons(actifs) { document.querySelectorAll("footer button").forEach((b) => { b.disabled = !actifs; }); }
 
+function dessiner(img, largeur, hauteur) {
+  if (image.width !== largeur || image.height !== hauteur) { image.width = largeur; image.height = hauteur; }
+  image.getContext("2d").drawImage(img, 0, 0, largeur, hauteur);
+  image.style.display = "block"; cacherMessage();
+}
+
+// ---- la vidéo : décodée par l'appareil, dessinée au rythme de son écran (une image en retard est sautée)
+let decodeur = null, profil = "", aDessiner = null, horloge = 0;
+async function saitLireVideo() {
+  try { return "VideoDecoder" in window && !!(await VideoDecoder.isConfigSupported({ codec: "avc1.42E028", optimizeForLatency: true })).supported; } catch { return false; }
+}
+function arreterVideo() {
+  if (decodeur && decodeur.state !== "closed") decodeur.close();
+  decodeur = null; profil = "";
+  if (aDessiner) { aDessiner.close(); aDessiner = null; }
+}
+function videoEnPanne() { arreterVideo(); envoyer({ type: "capacites", h264: false }); }   // l'appareil repasse aux photos
+/** Le profil H.264, lu dans l'image clé (SPS : 00 00 01 x7 profil contraintes niveau). */
+function lireProfil(o) {
+  for (let i = 0; i + 6 < o.length && i < 200; i++)
+    if (!o[i] && !o[i + 1] && o[i + 2] === 1 && (o[i + 3] & 31) === 7) return "avc1." + [o[i + 4], o[i + 5], o[i + 6]].map((v) => v.toString(16).padStart(2, "0")).join("");
+  return "";
+}
+function imageVideo(o) {
+  const cle = o[0] === 2;
+  try {
+    if (cle) {
+      const p = lireProfil(o);
+      if (!decodeur || p !== profil) {
+        arreterVideo(); profil = p;
+        const celui_ci = decodeur = new VideoDecoder({
+          output: (f) => {
+            if (celui_ci !== decodeur) { f.close(); return; }
+            if (aDessiner) aDessiner.close();
+            aDessiner = f;
+            if (!horloge) horloge = requestAnimationFrame(() => { horloge = 0; const v = aDessiner; aDessiner = null; if (v) { dessiner(v, v.displayWidth, v.displayHeight); v.close(); } });
+          },
+          error: () => { if (celui_ci === decodeur) videoEnPanne(); },
+        });
+        decodeur.configure({ codec: p, optimizeForLatency: true });
+      }
+    }
+    if (decodeur) decodeur.decode(new EncodedVideoChunk({ type: cle ? "key" : "delta", timestamp: ++recue * 33333, data: o.subarray(1) }));
+  } catch { videoEnPanne(); }
+}
+
 function connecter() {
-  fini = false; etatFini(false);
+  fini = false; direct = false; arreterVideo(); etatFini(false);
   message(T.connexion, "", true, false); boutons(false);
   const u = new URL("flux", location.href); u.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const celle_ci = ws = new WebSocket(u.href); ws.binaryType = "blob";
+  const celle_ci = ws = new WebSocket(u.href); ws.binaryType = "arraybuffer";
+  ws.onopen = async () => { if (await saitLireVideo()) envoyer({ type: "capacites", h264: true }); };
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") {
       // chaque image est décodée à part puis accusée (deux peuvent être en route) ; seule la plus récente est dessinée
+      const o = new Uint8Array(e.data);
+      if (o[0] === 1 || o[0] === 2) { imageVideo(o); envoyer({ type: "ok" }); return; }
       const n = ++recue;
-      createImageBitmap(e.data).then((bm) => {
-        if (n > dessinee) {
-          dessinee = n;
-          if (image.width !== bm.width || image.height !== bm.height) { image.width = bm.width; image.height = bm.height; }
-          image.getContext("2d").drawImage(bm, 0, 0);
-          image.style.display = "block"; cacherMessage();
-        }
+      createImageBitmap(new Blob([o], { type: "image/jpeg" })).then((bm) => {
+        if (n > dessinee) { dessinee = n; dessiner(bm, bm.width, bm.height); }
         bm.close(); envoyer({ type: "ok" });
       }).catch(() => envoyer({ type: "ok" }));
       return;
@@ -160,7 +204,7 @@ function connecter() {
     let m = {}; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === "attente") message(T.attente, T.attente_d, true, false);
     else if (m.type === "info") {
-      pilotage = m.pilotage !== false;
+      pilotage = m.pilotage !== false; direct = m.direct === true;
       genre = m.genre === "pc" ? "pc" : "telephone";
       $("barre-pc").hidden = genre !== "pc"; $("barre-telephone").hidden = genre === "pc";
       $("nom").textContent = m.nom || "Pocketgeist";
@@ -183,13 +227,25 @@ function position(e) {
   return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x, y, px: e.clientX, py: e.clientY };
 }
 let debut = null;
-$("ecran").addEventListener("pointerdown", (e) => { if (!pilotage) return; const p = position(e); if (!p) return; debut = { ...p, t: performance.now(), bouge: false, maintenu: false }; $("ecran").setPointerCapture(e.pointerId); });
+// un téléphone récent suit le doigt pendant qu'il bouge (« direct ») : au plus un message toutes les 25 ms
+let direct = false, suivi = null;
+function dansImage(e) { const r = image.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; }
+function suivre(e) {
+  suivi.point = dansImage(e);
+  if (!suivi.minuteur) suivi.minuteur = setTimeout(() => { if (!suivi) return; suivi.minuteur = 0; envoyer({ type: "doigt", phase: "bouge", ...suivi.point }); }, 25);
+}
+function finSuivi(phase, e) { clearTimeout(suivi.minuteur); envoyer({ type: "doigt", phase, ...(e ? dansImage(e) : suivi.point) }); suivi = null; }
+$("ecran").addEventListener("pointerdown", (e) => { if (!pilotage) return; const p = position(e); if (!p || suivi) return;
+  if (direct) { suivi = { doigt: e.pointerId, point: { x: p.x, y: p.y }, minuteur: 0 }; envoyer({ type: "doigt", phase: "bas", x: p.x, y: p.y }); $("ecran").setPointerCapture(e.pointerId); return; }
+  debut = { ...p, t: performance.now(), bouge: false, maintenu: false }; $("ecran").setPointerCapture(e.pointerId); });
 // maintenir puis glisser (sur un PC : glisser-déposer) ; glisser tout de suite : défiler
 $("ecran").addEventListener("pointermove", (e) => {
+  if (suivi) { if (e.pointerId === suivi.doigt) suivre(e); return; }
   if (!debut || debut.bouge || Math.hypot(e.clientX - debut.px, e.clientY - debut.py) < 12) return;
   debut.bouge = true; debut.maintenu = performance.now() - debut.t > 450;
 });
 $("ecran").addEventListener("pointerup", (e) => {
+  if (suivi) { if (e.pointerId === suivi.doigt) finSuivi("leve", e); return; }
   if (!debut) return;
   const d = debut; debut = null;
   const r = image.getBoundingClientRect();
@@ -198,7 +254,7 @@ $("ecran").addEventListener("pointerup", (e) => {
   if (distance < 12) envoyer(duree > 500 ? { type: "appui_long", x: d.x, y: d.y } : { type: "toucher", x: d.x, y: d.y });
   else envoyer({ type: genre === "pc" && d.maintenu ? "maintenir" : "glisser", x1: d.x, y1: d.y, x2: x, y2: y, ms: Math.round(Math.min(3000, Math.max(120, duree))) });
 });
-$("ecran").addEventListener("pointercancel", () => { debut = null; });
+$("ecran").addEventListener("pointercancel", (e) => { if (suivi && e.pointerId === suivi.doigt) finSuivi("annule"); debut = null; });
 // molette (ordinateur) : un glissement vertical au milieu de l'image
 let molette = 0, moletteMinuteur = null;
 let moletteXY = null;

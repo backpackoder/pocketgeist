@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
  * Quand la personne le permet (Appareils → Compte), ce téléphone garde un tunnel ouvert vers le connecteur, comme un cloud
  * (Pocketgeist pour Linux) : ses autres appareils ouvrent https://…/c/<cet appareil>/ et le connecteur relaie. Ici, pas de
  * serveur local : chaque requête du tunnel reçoit sa réponse directement (la page « visionneuse.html », commune à toutes les
- * versions, et le WebSocket « flux » : images JPEG une à une, gestes en retour).
+ * versions, et le WebSocket « flux » : vidéo H.264 (PartageVideo.kt), ou photos JPEG une à une pour qui ne sait pas la lire ; gestes en retour).
  *
  * Accord : une demande s'affiche ici à chaque ouverture (notification : Accepter, Refuser) ; accepter lance aussi la capture
  * d'écran d'Android (image fluide). Réglage « Sans demander » : pour piloter cet appareil quand personne n'est devant ;
@@ -53,6 +53,7 @@ object Partage {
     const val NOTIF_DEMANDE = 7201
     const val NOTIF_EN_COURS = 7202
     private const val COTE_MAX = 1280          // plus grand côté des images envoyées (pixels)
+    private const val EN_VOL_VIDEO = 15   // vidéo : environ une demi-seconde d'images en route, au plus
     private const val QUALITE = 70             // JPEG
     private const val ATTENTE_ACCORD_S = 90L
     private const val MEMOIRE_ACCORD_MS = 10 * 60_000L   // un appareil accepté il y a moins de 10 min n'est pas redemandé
@@ -147,7 +148,7 @@ object Partage {
             REQ_MORCEAU -> requetes[id]?.second?.write(contenu)
             REQ_FIN -> requetes.remove(id)?.let { (meta, _) -> travail.execute { repondre(id, meta) } }
             WS_OUVRIR -> { val meta = JSONObject(String(contenu)); travail.execute { ouvrirFlux(id, meta) } }
-            WS_TEXTE -> spectateurs[id]?.let { s -> travail.execute { recevoir(s, String(contenu)) } }
+            WS_TEXTE -> spectateurs[id]?.let { s -> try { s.messages.execute { recevoir(s, String(contenu)) } } catch (_: java.util.concurrent.RejectedExecutionException) { } }
             WS_FERMER -> retirer(id, envoyerFin = false)
         }
     }
@@ -172,9 +173,13 @@ object Partage {
 
     private class Spectateur(val id: Int, val de: String) {
         @Volatile var accepte = false
-        @Volatile var enVol = 0          // images envoyées, pas encore affichées (accusé « ok »)
+        val enVol = java.util.concurrent.atomic.AtomicInteger()   // images envoyées, pas encore reçues (accusé « ok »)
         @Volatile var envoyeA = 0L
-        val pret get() = enVol < EN_VOL
+        @Volatile var h264 = false       // sa page sait lire la vidéo
+        @Volatile var attendCle = true   // vidéo : la suite n'a de sens qu'après une image clé
+        val messages: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor()   // ses gestes, dans l'ordre
+        var doigt: DoigtDirect? = null
+        val pret get() = enVol.get() < EN_VOL
     }
     private val spectateurs = ConcurrentHashMap<Int, Spectateur>()
     private val acceptes = ConcurrentHashMap<String, Long>()   // appareil → heure de son dernier accord
@@ -210,9 +215,11 @@ object Partage {
     private fun info(c: Context) = JSONObject().put("type", "info").put("nom", Connecteur.nomDeCetAppareil(c))
         .put("mode", if (projection != null) "fluide" else "lent")
         .put("pilotage", PocketgeistAccessibilityService.getInstance() != null)
+        .put("direct", true)   // les gestes sont suivis pendant que le doigt bouge
 
     private fun retirer(id: Int, envoyerFin: Boolean) {
         val s = spectateurs.remove(id) ?: return
+        s.messages.shutdown(); s.doigt?.lever()
         if (envoyerFin) { envoyerTexte(id, JSONObject().put("type", "fin")); envoyer(WS_FERMER, id) }
         if (s.de.isNotBlank() && attente?.de == s.de && spectateurs.values.none { it.de == s.de }) repondreAccord(false)
         appli?.let { indicateur(it) }
@@ -226,13 +233,23 @@ object Partage {
     }
 
     private fun recevoir(s: Spectateur, texte: String) {
-        if (!s.accepte) return
         val m = try { JSONObject(texte) } catch (_: Exception) { return }
+        if (m.optString("type") == "capacites") { s.h264 = m.optBoolean("h264"); s.attendCle = true; return }
+        if (!s.accepte) return
         val svc = PocketgeistAccessibilityService.getInstance()
         val (l, h) = tailleEcran()
         fun px(v: Double, max: Int) = (v.coerceIn(0.0, 1.0) * (max - 1)).toInt()
         when (m.optString("type")) {
-            "ok" -> s.enVol = maxOf(0, s.enVol - 1)
+            "ok" -> s.enVol.updateAndGet { maxOf(0, it - 1) }
+            "doigt" -> {
+                val x = px(m.optDouble("x"), l).toFloat(); val y = px(m.optDouble("y"), h).toFloat()
+                when (m.optString("phase")) {
+                    "bas" -> if (svc != null) { s.doigt = DoigtDirect(svc); s.doigt?.poser(x, y) }
+                    "bouge" -> s.doigt?.bouger(x, y)
+                    "leve" -> { s.doigt?.bouger(x, y); s.doigt?.lever() }
+                    "annule" -> s.doigt?.lever()
+                }
+            }
             "arreter" -> retirer(s.id, envoyerFin = false)
             "toucher" -> GestureController.tap(px(m.optDouble("x"), l), px(m.optDouble("y"), h))
             "appui_long" -> { val x = px(m.optDouble("x"), l); val y = px(m.optDouble("y"), h); GestureController.swipe(x, y, x, y, 650) }
@@ -371,15 +388,15 @@ object Partage {
         spectateurs.values.filter { it.accepte }.forEach { envoyerTexte(it.id, info(c)) }
     }
 
-    private fun dimensions(): Triple<Int, Int, Int> {
+    private fun dimensions(multiple: Int = 2): Triple<Int, Int, Int> {
         val (l, h) = tailleEcran()
         val f = (COTE_MAX.toDouble() / maxOf(l, h)).coerceAtMost(1.0)
         val dpi = appli?.resources?.displayMetrics?.densityDpi ?: 320
-        return Triple((l * f).toInt() and 1.inv(), (h * f).toInt() and 1.inv(), (dpi * f).toInt().coerceAtLeast(120))
+        return Triple((l * f).toInt() / multiple * multiple, (h * f).toInt() / multiple * multiple, (dpi * f).toInt().coerceAtLeast(120))
     }
 
-    private fun preparerAffichage(c: Context) {
-        val mp = projection ?: return
+    private fun preparerAffichage(c: Context) = synchronized(verrouAffichage) {
+        val mp = projection ?: return@synchronized
         val (l, h, dpi) = dimensions()
         val r = ImageReader.newInstance(l, h, PixelFormat.RGBA_8888, 2)
         val ancien = lecteur
@@ -392,7 +409,7 @@ object Partage {
         ancien?.close()
     }
 
-    private fun libererAffichage() {
+    private fun libererAffichage(): Unit = synchronized(verrouAffichage) {
         try { affichage?.release() } catch (_: Exception) { }
         affichage = null
         try { lecteur?.close() } catch (_: Exception) { }
@@ -419,9 +436,15 @@ object Partage {
     private fun boucleCapture(c: Context) {
         var signature = 0L; var dernierEnvoi = 0L; var orientation = -1
         while (spectateurs.values.any { it.accepte }) {
+            if (projection != null && !videoEnPanne && spectateurs.values.filter { it.accepte }.all { it.h264 }) {
+                try { boucleVideo() } catch (e: Exception) { videoEnPanne = true; Journal.note("partage_video", "erreur" to (e.message ?: e.javaClass.simpleName)) }
+                if (projection != null) preparerAffichage(c)   // l'affichage revient aux photos, ou attend la vidéo suivante
+                signature = 0L
+                continue
+            }
             val maintenant = SystemClock.elapsedRealtime()
             // un spectateur qui n'a pas répondu depuis 5 s : l'image s'est perdue, on lui en renvoie une
-            spectateurs.values.forEach { if (it.enVol > 0 && maintenant - it.envoyeA > 5_000) it.enVol = 0 }
+            spectateurs.values.forEach { if (it.enVol.get() > 0 && maintenant - it.envoyeA > 5_000) it.enVol.set(0) }
             val prets = spectateurs.values.filter { it.accepte && it.pret }
             val fluide = projection != null
             if (prets.isEmpty()) { Thread.sleep(if (fluide) 15 else 100); continue }
@@ -437,12 +460,57 @@ object Partage {
             val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, QUALITE, it) }.toByteArray()
             image.recycle()
             signature = sig; dernierEnvoi = maintenant
-            for (s in prets) { s.enVol++; s.envoyeA = maintenant; envoyer(WS_BINAIRE, s.id, jpeg) }
+            for (s in prets) { s.enVol.incrementAndGet(); s.envoyeA = maintenant; envoyer(WS_BINAIRE, s.id, jpeg) }
             if (!fluide) Thread.sleep(350)   // l'accessibilité limite les captures (environ 3 par seconde)
         }
         finProjection()
         indicateur(c)
     }
+
+    @Volatile private var videoEnPanne = false   // l'encodeur de cet appareil ne marche pas : photos
+
+    /** La vidéo, tant que tous ceux qui regardent savent la lire. Rend la main quand il faut repartir de zéro (écran tourné,
+     *  image clé introuvable sur un écran immobile) ou passer aux photos. */
+    private fun boucleVideo() {
+        val taille = tailleEcran()
+        val (l, h, dpi) = dimensions(8)
+        val debit = Debit()
+        val enc = EncodeurVideo(l, h, debit.valeur)
+        try {
+            synchronized(verrouAffichage) { val va = affichage ?: return; va.resize(l, h, dpi); va.surface = enc.surface }
+            spectateurs.values.forEach { it.attendCle = true }
+            val debut = SystemClock.elapsedRealtime()
+            var premiere = false; var cleDemandee = 0L
+            while (projection != null) {
+                val la = spectateurs.values.filter { it.accepte }
+                if (la.isEmpty() || la.any { !it.h264 } || tailleEcran() != taille) return
+                val image = enc.prochaine(20)
+                val maintenant = SystemClock.elapsedRealtime()
+                la.forEach { if (it.enVol.get() > 0 && maintenant - it.envoyeA > 5_000) { it.enVol.set(0); it.attendCle = true } }
+                if (image != null) {
+                    val cle = image[0] == EncodeurVideo.CLE
+                    if (cle) { premiere = true; cleDemandee = 0L }
+                    for (s in la) {
+                        if (s.attendCle && !(cle && s.enVol.get() <= EN_VOL_VIDEO / 3)) continue
+                        if (s.enVol.get() >= EN_VOL_VIDEO) { s.attendCle = true; enc.regler(debit.encombre(maintenant)); continue }
+                        s.attendCle = false
+                        s.enVol.incrementAndGet(); s.envoyeA = maintenant
+                        envoyer(WS_BINAIRE, s.id, image)
+                    }
+                }
+                if (!premiere) { check(maintenant - debut < 4_000) { "aucune image" }; continue }
+                if (la.none { it.attendCle }) enc.regler(debit.calme(maintenant))
+                else if (la.any { it.attendCle && it.enVol.get() <= EN_VOL_VIDEO / 3 }) {
+                    if (cleDemandee == 0L) { enc.demanderCle(); cleDemandee = maintenant }
+                    else if (maintenant - cleDemandee > 600) return   // écran immobile : l'encodeur ne reçoit plus rien, on le relance
+                }
+            }
+        } finally {
+            synchronized(verrouAffichage) { try { affichage?.surface = null } catch (_: Exception) { } }
+            enc.fermer()
+        }
+    }
+    private val verrouAffichage = Any()
 
     private fun imageProjection(): Bitmap? {
         val r = lecteur ?: return null
