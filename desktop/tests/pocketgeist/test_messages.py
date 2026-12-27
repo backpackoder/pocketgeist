@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -39,9 +41,11 @@ class TestMessagePendantUneAttente(unittest.TestCase):
 
     def ecrire_pendant(self, s, texte="Sélectionnez au moins une autorisation"):
         """time.sleep remplacé : au premier tour d'attente, la personne écrit (et l'outil doit s'arrêter aussitôt)."""
-        tours = []
+        tours, moi, vrai = [], threading.get_ident(), time.sleep
 
-        def dormir(_):
+        def dormir(duree):
+            if threading.get_ident() != moi:  # un fil d'un autre test, encore en vie : time.sleep est le même pour tous
+                return vrai(duree)
             tours.append(1)
             self.h.avancer(0.3)
             if len(tours) == 1:

@@ -123,6 +123,7 @@ function envoyer(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
 // Plus de partage : la barre du téléphone (ou du PC) s'en va et « Arrêter » devient « Fermer ». Une page ne
 // ferme pas l'écran de l'appli Android, sauf par son pont ; sans lui, le bouton s'en va et le retour du téléphone sert (27/12/2026).
 const PONT = window.PocketgeistAppli && window.PocketgeistAppli.fermer ? window.PocketgeistAppli : null;
+if (PONT && PONT.barres) PONT.barres(false); // la barre d'état d'Android, noire comme cette page
 const PEUT_FERMER = !!PONT || !/; wv\)/.test(navigator.userAgent);
 let termine = false;
 function etatFini(oui) {

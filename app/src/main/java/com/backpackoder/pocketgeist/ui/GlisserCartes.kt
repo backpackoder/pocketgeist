@@ -1,5 +1,6 @@
 package com.backpackoder.pocketgeist.ui
 
+import android.graphics.Point
 import android.view.DragEvent
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -27,13 +28,30 @@ class GlisserCartes(private val racine: ScrollView, private val colonne: LinearL
     }
 
     /** L'appui long marche partout sur la carte, ses boutons compris (ils gardent leur toucher simple). */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun tenir(v: View, carte: View) {
-        if (v === carte || v.isClickable) v.setOnLongClickListener { prendre(carte) }
+        if (v === carte || v.isClickable) {
+            // seulement noter où est le doigt : le toucher suit son cours
+            v.setOnTouchListener { _, ev -> doigtX = ev.rawX; doigtY = ev.rawY; false }
+            v.setOnLongClickListener { prendre(carte) }
+        }
         if (v is ViewGroup) for (i in 0 until v.childCount) tenir(v.getChildAt(i), carte)
     }
 
+    private var doigtX = 0f
+    private var doigtY = 0f
+
+    /** L'image de la carte, tenue par l'endroit touché : elle ne saute pas pour se centrer sous le doigt. */
+    private inner class Ombre(private val carte: View) : View.DragShadowBuilder(carte) {
+        override fun onProvideShadowMetrics(taille: Point, prise: Point) {
+            val coin = IntArray(2).also { carte.getLocationOnScreen(it) }
+            taille.set(carte.width, carte.height)
+            prise.set((doigtX - coin[0]).toInt().coerceIn(0, carte.width), (doigtY - coin[1]).toInt().coerceIn(0, carte.height))
+        }
+    }
+
     private fun prendre(carte: View): Boolean {
-        if (tenue != null || !carte.startDragAndDrop(null, View.DragShadowBuilder(carte), carte, 0)) return false
+        if (tenue != null || !carte.startDragAndDrop(null, Ombre(carte), carte, 0)) return false
         tenue = carte
         carte.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         carte.animate().alpha(0.3f).setDuration(120).start()

@@ -155,9 +155,12 @@ class NavigateurActivity : AppCompatActivity() {
         window.navigationBarColor = couleur(R.color.pg_carte)
         racine.addView(bas)
         setContentView(racine)
-        // le clavier ouvert : sa place est prise sur la barre plutôt que sur la page
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bas) { v, i ->
-            v.visibility = if (i.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE; i }
+        // le clavier ouvert : sa place est prise sur la barre plutôt que sur la page (comme la barre d'onglets, MainActivity)
+        racine.viewTreeObserver.addOnGlobalLayoutListener {
+            val clavier = androidx.core.view.ViewCompat.getRootWindowInsets(racine)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+            val v = if (clavier) View.GONE else View.VISIBLE
+            if (bas.visibility != v) bas.visibility = v
+        }
         title = s.nom
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = retour() })
         if (savedInstanceState != null) page.restoreState(savedInstanceState)
