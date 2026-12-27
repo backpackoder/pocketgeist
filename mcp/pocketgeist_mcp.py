@@ -652,6 +652,8 @@ def outil_api(a):
 def outil_autoriser(a):
     """Propose d'activer une méthode désactivée : la personne répond dans la bulle (✓ séance, ✓✓ toujours, ✕ non)."""
     tel = a["telephone"]
+    if str(a["reglage"]).strip() == "appli:com.backpackoder.pocketgeist":
+        return "Pocketgeist lui-même ne s'autorise jamais : l'IA n'ouvre pas ses écrans. Demande à la personne de le faire (telephone_a_toi)."
     r = appel_simple(tel, "POST", "/session/autoriser", {"reglage": str(a["reglage"]), "raison": str(a.get("raison") or "")[:200]})
     if "deja" in str(r):
         return "Déjà autorisé."

@@ -351,7 +351,7 @@ export const TEXTES = {
         compte_envoye: (m) => `Code envoyé à ${m}, valable 10 minutes.`, compte_valider: "Se connecter", compte_vide: "Aucun appareil dans ce compte : connecte d'abord un appareil dans Pocketgeist (Réglages → Compte).",
         compte_trop: "Trop de demandes : réessaie dans une heure.", compte_envoi: "L'e-mail n'a pas pu partir : réessaie plus tard.", adresse: "Adresse e-mail non valable.",
         intro: (n) => `${n} demande à piloter tes appareils avec Pocketgeist.`, ouvrir: "Ouvrir Pocketgeist pour autoriser",
-        attente: "En attente de ta réponse dans Pocketgeist…", pc: "Avec un code : dans Pocketgeist (sur ton téléphone ou ton PC) : Réglages → Connecteur → « Afficher un code », puis tape-le ici (valable 2 minutes).",
+        attente: "En attente de ta réponse dans Pocketgeist…", pc: "Avec un code : dans Pocketgeist (sur ton téléphone ou ton PC) : Réglages → Applis reliées → une IA à relier → « Afficher un code », puis tape-le ici (valable 2 minutes).",
         bouton: "Autoriser avec le code", code_tel: "Voir mon code dans Pocketgeist", ou_code: "Ou avec un code : ouvre Pocketgeist, copie le code, reviens ici et colle-le.", faux: "Code faux ou expiré.", trop: "Trop d'essais : demande un nouveau code dans Pocketgeist.", ton_ia: "Ton IA",
         confirmer: (n) => `Code bon. Pour relier ${n}, confirme maintenant dans Pocketgeist, sur l'appareil qui a affiché le code.`,
         refuse: "Refusé sur l'appareil : rien n'est relié.", expire: "Pas de réponse de l'appareil : recommence depuis l'appli de ton IA." },
@@ -359,7 +359,7 @@ export const TEXTES = {
         compte_envoye: (m) => `Código enviado a ${m}, válido 10 minutos.`, compte_valider: "Iniciar sesión", compte_vide: "No hay ningún dispositivo en esta cuenta: conecta primero un dispositivo en Pocketgeist (Ajustes → Cuenta).",
         compte_trop: "Demasiadas solicitudes: vuelve a intentarlo dentro de una hora.", compte_envoi: "No se ha podido enviar el correo: inténtalo más tarde.", adresse: "Dirección de correo no válida.",
         intro: (n) => `${n} pide controlar tus dispositivos con Pocketgeist.`, ouvrir: "Abrir Pocketgeist para permitir",
-        attente: "Esperando tu respuesta en Pocketgeist…", pc: "Con un código: en Pocketgeist (en tu teléfono o tu PC): Ajustes → Conector → « Mostrar un código », y escríbelo aquí (válido 2 minutos).",
+        attente: "Esperando tu respuesta en Pocketgeist…", pc: "Con un código: en Pocketgeist (en tu teléfono o tu PC): Ajustes → Apps vinculadas → una IA por vincular → « Mostrar un código », y escríbelo aquí (válido 2 minutos).",
         bouton: "Permitir con el código", code_tel: "Ver mi código en Pocketgeist", ou_code: "O con un código: abre Pocketgeist, copia el código, vuelve aquí y pégalo.", faux: "Código incorrecto o caducado.", trop: "Demasiados intentos: pide un código nuevo en Pocketgeist.", ton_ia: "Tu IA",
         confirmer: (n) => `Código correcto. Para vincular ${n}, confírmalo ahora en Pocketgeist, en el dispositivo que mostró el código.`,
         refuse: "Rechazado en el dispositivo: no se ha vinculado nada.", expire: "Sin respuesta del dispositivo: vuelve a empezar desde la app de tu IA." },
@@ -367,7 +367,7 @@ export const TEXTES = {
         compte_envoye: (m) => `Code sent to ${m}, valid for 10 minutes.`, compte_valider: "Sign in", compte_vide: "No device in this account yet: first sign in on a device in Pocketgeist (Settings → Account).",
         compte_trop: "Too many requests: try again in an hour.", compte_envoi: "The email could not be sent: try again later.", adresse: "Invalid email address.",
         intro: (n) => `${n} asks to control your devices with Pocketgeist.`, ouvrir: "Open Pocketgeist to allow",
-        attente: "Waiting for your answer in Pocketgeist…", pc: "With a code: in Pocketgeist (on your phone or PC): Settings → Connector → « Show a code », then type it here (valid 2 minutes).",
+        attente: "Waiting for your answer in Pocketgeist…", pc: "With a code: in Pocketgeist (on your phone or PC): Settings → Linked apps → an AI to link → « Show a code », then type it here (valid 2 minutes).",
         bouton: "Allow with the code", code_tel: "See my code in Pocketgeist", ou_code: "Or with a code: open Pocketgeist, copy the code, come back here and paste it.", faux: "Wrong or expired code.", trop: "Too many attempts: get a new code in Pocketgeist.", ton_ia: "Your AI",
         confirmer: (n) => `Code accepted. To link ${n}, confirm now in Pocketgeist, on the device that showed the code.`,
         refuse: "Declined on the device: nothing is linked.", expire: "No answer from the device: start again from your AI's app." },
@@ -1195,8 +1195,12 @@ const OUTILS = {
     }],
   telephone_autoriser: ["La meilleure façon de faire est désactivée par la personne (réponse PROTEGE, REGLAGES ou APPLI_PROTEGEE) ? Propose de l'activer au lieu de rester bloqué. reglage = mdp_ia, connexion_ia, reglages_ia, install_ia, envoi_ia (envoyer, payer, supprimer, publier : réponse « PROTEGE: ENVOI »), fichiers_lire (PC : lire un fichier), ou appli:<paquet> pour une appli interdite ; raison = une phrase : ce que tu veux faire et pourquoi. La bulle lui demande : ✓ cette séance, ✓✓ toujours, ✕ non. Elle seule peut répondre. N'insiste jamais après un non.",
     { reglage: { type: "string" }, raison: { type: "string" } }, ["reglage"], async (s, a) => {
+      if (String(a.reglage || "").trim() === "appli:com.backpackoder.pocketgeist")
+        return "Pocketgeist lui-même ne s'autorise jamais : l'IA n'ouvre pas ses écrans. Demande à la personne de le faire (a_toi).";
       const r = await geste(s, "session/autoriser", { reglage: String(a.reglage || ""), raison: String(a.raison || "").slice(0, 200) });
       if (String(r).includes("deja")) return "Déjà autorisé.";
+      if (String(r).includes("sans_seance"))
+        return "Pas encore de séance acceptée : la personne doit d'abord t'autoriser (✓ dans la bulle) ; fais ta première action, puis redemande.";
       if (String(r).includes("inconnu")) return "Réglage inconnu : mdp_ia, connexion_ia, reglages_ia, install_ia, envoi_ia ou fichiers_lire.";
       for (let i = 0; i < 40; i++) {
         await attendre(3000);
@@ -1216,7 +1220,7 @@ const OUTILS = {
 const ACTIONS_TEL = Object.keys(OUTILS).map((n) => n.replace(/^telephone_/, ""));
 const ACTIONS_CONNEXION = {
   appareils: "Liste les appareils reliés à ce connecteur (nom, type, en ligne ou non, dernier utilisé).",
-  relier: "Relie un autre appareil à ce connecteur : la personne ouvre Pocketgeist (téléphone) ou Pocketgeist Desktop (PC) sur cet appareil, Réglages → Connecteur → « Afficher un code », et te donne le code à 6 chiffres. Paramètres : code (obligatoire), nom (facultatif, ex. « PC du bureau »).",
+  relier: "Relie un autre appareil à ce connecteur : la personne ouvre Pocketgeist (téléphone) ou Pocketgeist Desktop (PC) sur cet appareil, Réglages → Applis reliées → une IA marquée « Relier » → « Afficher un code », et te donne le code à 6 chiffres. Paramètres : code (obligatoire), nom (facultatif, ex. « PC du bureau »).",
   renommer: "Donne un nom à un appareil relié. Paramètres : appareil (son nom actuel), nom.",
   oublier: "Retire un appareil de ce connecteur (il n'est plus pilotable d'ici ; il reste installé). Paramètre : appareil. Seulement à la demande de la personne.",
 };
@@ -1246,8 +1250,8 @@ async function listeAppareils(ctx) {
   return liste;
 }
 const COMMENT_RELIER = (genre) => genre === "pc"
-  ? "Aucun PC relié à ce connecteur. Pour en relier un : dans Pocketgeist Desktop sur ce PC, Réglages → Connecteur → « Afficher un code », puis action « relier » avec ce code."
-  : "Aucun téléphone relié à ce connecteur. Pour en relier un : dans Pocketgeist sur ce téléphone, Réglages → Connecteur → « Afficher un code », puis action « relier » avec ce code.";
+  ? "Aucun PC relié à ce connecteur. Pour en relier un : dans Pocketgeist Desktop sur ce PC, Réglages → Applis reliées → une IA marquée « Relier » → « Afficher un code », puis action « relier » avec ce code."
+  : "Aucun téléphone relié à ce connecteur. Pour en relier un : dans Pocketgeist sur ce téléphone, Réglages → Applis reliées → une IA marquée « Relier » → « Afficher un code », puis action « relier » avec ce code.";
 
 function choisir(liste, genre, demande) {
   let c = liste.filter((a) => a.genre === genre);
