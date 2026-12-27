@@ -229,7 +229,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         val A = com.backpackoder.pocketgeist.pocketgeist.Apparence
         e.ligneMenu(c, R.drawable.ic_t_lune, getString(R.string.pg_theme), getString(THEMES.getValue(A.choix(this)).second)) { choisirTheme() }
         e.ligneMenu(c, R.drawable.ic_t_loupe, getString(R.string.pg_nav_moteur), com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances.moteur(this).nom) {
-            com.backpackoder.pocketgeist.ui.SessionsNavigateur.choisirMoteur(this) { montrerPage(LISTE, anime = false) } }
+            com.backpackoder.pocketgeist.ui.SessionsActivity.choisirMoteur(this) { montrerPage(LISTE, anime = false) } }
         e.ligneMenu(c, R.drawable.ic_t_aide, getString(R.string.pg_tuto_titre)) {
             Feuille.ouvrir(this, getString(R.string.pg_tuto_titre), getString(R.string.pg_tuto_detail),
                 actions = listOf(Feuille.Action("▶", getString(R.string.pg_tuto_lancer)) { com.backpackoder.pocketgeist.ui.MainActivity.lancerTutoriel(this) })) }
@@ -467,7 +467,11 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
             val m = e.menu(boite); val reliees = C.ias(this)
             for (x in com.backpackoder.pocketgeist.ui.ConnexionIA.APPLIS_IA.keys)
                 e.ligneMenu(m, if (x in reliees) R.drawable.ic_t_valider else R.drawable.ic_t_plus, x, if (x in reliees) getString(R.string.pg_conn_reliee) else getString(R.string.pg_conn_relier)) {
-                    if (x in reliees) ia.ouvrirAppli(x) else relierIA(x) }
+                    if (x in reliees) Feuille.menu(this, x, listOf(
+                        Feuille.Ligne(R.drawable.ic_t_sortie, getString(R.string.pg_acc_ouvrir, x)) { ia.ouvrirAppli(x) },
+                        // son appli redemande parfois un code (autre compte, connecteur ajouté de nouveau) : il reste à portée ici
+                        Feuille.Ligne(R.drawable.ic_t_cle, getString(R.string.pg_conn_code)) { startActivity(Intent(this, com.backpackoder.pocketgeist.ui.CodeActivity::class.java)) }))
+                    else relierIA(x) }
         }
         val carte = e.carte()
         val sw = e.interrupteur(carte, getString(R.string.pg_conn_activer), getString(R.string.pg_conn_activer_detail))

@@ -459,7 +459,7 @@
     <string name="pg_compte_err_reseau">Sin respuesta del servidor de Pocketgeist: comprueba la conexión a Internet.</string>
     <string name="pg_onglet_appareils">Dispositivos</string>
     <string name="pg_app_nav_detail_commun">En este teléfono, todas las sesiones usan las mismas cuentas: su versión de Android es demasiado antigua para separarlas.</string>
-    <string name="pg_app_nav_nouvelle">Nueva sesión en blanco</string>
+    <string name="pg_app_nav_nouvelle">Nueva sesión</string>
     <string name="pg_app_nav_options">Opciones de %1$s</string>
     <string name="pg_app_nav_renommer">Renombrar</string>
     <string name="pg_app_nav_supprimer">Eliminar</string>
@@ -579,6 +579,9 @@
     <string name="pg_prot_telephone">Teléfono</string>
     <string name="pg_avert_envoi">La IA podrá pagar, enviar, publicar y borrar sin preguntarte. Una página puede esconder instrucciones que la engañen.</string>
     <string name="pg_maj_titre">Actualizaciones</string>
+    <string name="pg_nav_options">Opciones</string>
+    <string name="pg_nav_copier">Copiar la dirección</string>
+    <string name="pg_nav_ailleurs">Abrir en otra app</string>
     <string name="pg_nav_sessions">Sesiones</string>
     <string name="pg_nav_moteur">Buscador</string>
     <string name="pg_app_nav_nouvelle_detail">Ninguna cuenta conectada.</string>

@@ -455,7 +455,7 @@
     <string name="pg_compte_err_reseau">No answer from the Pocketgeist server: check your Internet connection.</string>
     <string name="pg_onglet_appareils">Devices</string>
     <string name="pg_app_nav_detail_commun">On this phone, all sessions use the same accounts: its Android version is too old to keep them apart.</string>
-    <string name="pg_app_nav_nouvelle">New blank session</string>
+    <string name="pg_app_nav_nouvelle">New session</string>
     <string name="pg_app_nav_options">Options for %1$s</string>
     <string name="pg_app_nav_renommer">Rename</string>
     <string name="pg_app_nav_supprimer">Delete</string>
@@ -575,6 +575,9 @@
     <string name="pg_prot_telephone">Phone</string>
     <string name="pg_avert_envoi">The AI will be able to pay, send, publish and delete without asking you. A page can hide instructions that mislead it.</string>
     <string name="pg_maj_titre">Updates</string>
+    <string name="pg_nav_options">Options</string>
+    <string name="pg_nav_copier">Copy the address</string>
+    <string name="pg_nav_ailleurs">Open in another app</string>
     <string name="pg_nav_sessions">Sessions</string>
     <string name="pg_nav_moteur">Search engine</string>
     <string name="pg_app_nav_nouvelle_detail">No account signed in.</string>

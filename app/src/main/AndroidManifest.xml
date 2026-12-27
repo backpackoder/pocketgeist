@@ -215,6 +215,14 @@
             android:name=".ui.CloudCompteActivity"
             android:theme="@style/Theme.Pocketgeist"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.SessionsActivity"
+            android:theme="@style/Theme.Pocketgeist"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:launchMode="singleTop"
             android:exported="false" />
 
         <activity

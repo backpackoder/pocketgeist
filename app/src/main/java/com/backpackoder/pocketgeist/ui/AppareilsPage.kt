@@ -59,9 +59,9 @@ class AppareilsPage(private val a: Activity) {
 
         e.section(a.getString(R.string.pg_app_cet_appareil))
         val monNom = moi?.optString("nom").orEmpty().ifBlank { Connecteur.nomDeCetAppareil(a) }
-        // son écran, on l'a en main ; son navigateur s'ouvre comme celui des autres appareils, sur la dernière session
+        // son écran, on l'a en main ; son navigateur s'ouvre comme celui des autres appareils, sur la page de ses sessions
         carte("telephone", monNom, null, true, listOf(Ecran.BoutonAppareil(R.drawable.ic_t_globe, a.getString(R.string.pg_app_navigateur)) {
-            a.startActivity(Intent(a, NavigateurActivity::class.java)) }), moi?.let { m -> { optionsIci(m) } })
+            a.startActivity(Intent(a, SessionsActivity::class.java)) }), moi?.let { m -> { optionsIci(m) } })
 
         e.section(a.getString(R.string.pg_app_autres_appareils))
         val avant = e.colonne.childCount

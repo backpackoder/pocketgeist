@@ -38,17 +38,27 @@ class CloudCompteActivity : AppCompatActivity() {
             }
         }
         CookieManager.getInstance().setAcceptCookie(true)
-        // un écran seul (navigateur ou téléphone du cloud) : fond noir jusqu'aux barres d'Android
-        if (intent.getStringExtra(EXTRA_ADRESSE).orEmpty().contains("seul=1")) {
-            page.setBackgroundColor(android.graphics.Color.BLACK)
-            window.statusBarColor = android.graphics.Color.BLACK; window.navigationBarColor = android.graphics.Color.BLACK
-            androidx.core.view.WindowCompat.getInsetsController(window, page).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
-        }
+        page.addJavascriptInterface(Appli(), "PocketgeistAppli")
+        page.isFocusable = true; page.isFocusableInTouchMode = true // sans ça, le clavier du téléphone ne s'ouvre pas
         setContentView(page)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (page.canGoBack()) page.goBack() else finish() }
         })
         intent.getStringExtra(EXTRA_ADRESSE)?.let { page.loadUrl(it) } ?: finish()
+    }
+
+    /** Ce que la page du cloud peut demander à l'appli, rien d'autre : se fermer, et la couleur des barres d'Android. */
+    private inner class Appli {
+        @android.webkit.JavascriptInterface fun fermer() = runOnUiThread { finish() }
+        /** [liste] : la page des sessions, claire comme le reste ; sinon un écran, sur fond noir jusqu'en haut. */
+        @android.webkit.JavascriptInterface fun barres(liste: Boolean) = runOnUiThread {
+            val fond = ContextCompat.getColor(this@CloudCompteActivity, R.color.pg_fond); val noir = android.graphics.Color.BLACK
+            val clair = androidx.core.graphics.ColorUtils.calculateLuminance(fond) > 0.5
+            page.setBackgroundColor(if (liste) fond else noir)
+            window.statusBarColor = if (liste) fond else noir
+            window.navigationBarColor = if (liste) fond else ContextCompat.getColor(this@CloudCompteActivity, R.color.pg_carte)
+            androidx.core.view.WindowCompat.getInsetsController(window, page).apply { isAppearanceLightStatusBars = liste && clair; isAppearanceLightNavigationBars = clair }
+        }
     }
 
     override fun onResume() { super.onResume(); page.onResume() }

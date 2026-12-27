@@ -32,12 +32,13 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.backpackoder.pocketgeist.R
+import com.backpackoder.pocketgeist.pocketgeist.Feuille
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
 
 /**
  * Le navigateur intégré de Pocketgeist (16/12/2026) : une séance (son profil à elle : cookies, connexions aux sites),
- * une barre en haut (retour, adresse, recharger) et la page. L'IA le pilote comme n'importe quelle appli, avec les
- * mêmes protections ; c'est le seul écran de Pocketgeist qu'elle a le droit de lire (Pilotage.ecranDePocketgeist).
+ * une barre en haut (retour, adresse), la page, et en bas les boutons, avec leur nom (Sessions, Recharger, Options).
+ * L'IA le pilote comme n'importe quelle appli, avec les mêmes protections ; c'est le seul écran de Pocketgeist qu'elle a le droit de lire (Pilotage.ecranDePocketgeist).
  * Les fichiers téléchargés vont dans Téléchargements ; un site qui demande un fichier ouvre le sélecteur d'Android.
  */
 class NavigateurActivity : AppCompatActivity() {
@@ -72,7 +73,7 @@ class NavigateurActivity : AppCompatActivity() {
         val s = NavigateurSeances.une(this, seance) ?: NavigateurSeances.creer(this, getString(R.string.pg_nav_seance)).also { seance = it.id }
 
         val racine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(couleur(R.color.pg_fond)) }
-        // la barre : ← (page d'avant, sinon fermer), l'adresse, recharger, les sessions
+        // la barre : ← (page d'avant, sinon les sessions) et l'adresse
         val barre = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(couleur(R.color.pg_carte)); setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -95,8 +96,6 @@ class NavigateurActivity : AppCompatActivity() {
             }
         }
         barre.addView(adresse, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
-        barre.addView(bouton(R.drawable.ic_t_actualiser, R.string.pg_nav_recharger) { page.reload() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        barre.addView(bouton(R.drawable.ic_t_sessions, R.string.pg_nav_sessions) { sessions() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         racine.addView(barre)
         progression = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progressTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); visibility = View.GONE
@@ -152,7 +151,13 @@ class NavigateurActivity : AppCompatActivity() {
         cadre.addView(page, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         cadre.addView(progression, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))
         racine.addView(cadre, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val bas = barreDuBas()
+        window.navigationBarColor = couleur(R.color.pg_carte)
+        racine.addView(bas)
         setContentView(racine)
+        // le clavier ouvert : sa place est prise sur la barre plutôt que sur la page
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bas) { v, i ->
+            v.visibility = if (i.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE; i }
         title = s.nom
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = retour() })
         if (savedInstanceState != null) page.restoreState(savedInstanceState)
@@ -173,10 +178,47 @@ class NavigateurActivity : AppCompatActivity() {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(adresse.windowToken, 0)
     }
 
-    private fun sessions() = SessionsNavigateur(this, seance, ouvrir = { id ->
-        startActivity(Intent(this, NavigateurActivity::class.java).putExtra(EXTRA_SEANCE, id)); finish()
-        @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-    }, moteurChange = { if (NavigateurSeances.accueilDUnMoteur(page.url.orEmpty())) page.loadUrl(NavigateurSeances.moteur(this).accueil) }).montrer()
+    /** En bas, comme dans la session d'un cloud : « Sessions » à gauche, chaque bouton avec son nom. */
+    private fun barreDuBas() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; setBackgroundColor(couleur(R.color.pg_carte)); setPadding(dp(8), dp(6), dp(8), dp(6))
+        fun bouton(image: Int, nom: Int, fort: Boolean, action: () -> Unit) {
+            val teinte = couleur(if (fort) R.color.pg_accent else R.color.pg_texte_doux)
+            val b = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true; contentDescription = getString(nom)
+                val fond = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(if (fort) androidx.core.graphics.ColorUtils.setAlphaComponent(teinte, 34) else android.graphics.Color.TRANSPARENT) }
+                val masque = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(android.graphics.Color.WHITE) }
+                background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(teinte, 60)), fond, masque)
+                setOnClickListener { action() }
+            }
+            b.addView(android.widget.ImageView(context).apply { setImageResource(image); imageTintList = ColorStateList.valueOf(teinte) }, LinearLayout.LayoutParams(dp(23), dp(23)))
+            b.addView(android.widget.TextView(context).apply {
+                setText(nom); textSize = 12f; gravity = Gravity.CENTER; setTextColor(teinte); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0)
+                if (fort) setTypeface(typeface, android.graphics.Typeface.BOLD); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            addView(b, LinearLayout.LayoutParams(0, dp(56), 1f).apply { if (childCount > 0) leftMargin = dp(4) })
+        }
+        bouton(R.drawable.ic_t_sessions, R.string.pg_nav_sessions, true) { sessions() }
+        bouton(R.drawable.ic_t_actualiser, R.string.pg_nav_recharger, false) { page.reload() }
+        bouton(R.drawable.ic_t_points, R.string.pg_nav_options, false) { options() }
+    }
+
+    /** La page des sessions : celle d'où l'on vient, ou une neuve (le navigateur ouvert par l'IA). */
+    private fun sessions() {
+        startActivity(Intent(this, SessionsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish()
+    }
+
+    private fun options() {
+        val x = NavigateurSeances.une(this, seance) ?: return
+        val url = page.url.orEmpty()
+        SessionsActivity.options(this, x, listOfNotNull(
+            Feuille.Ligne(R.drawable.ic_t_copier, getString(R.string.pg_nav_copier)) {
+                getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("", url)) }.takeIf { URLUtil.isNetworkUrl(url) },
+            Feuille.Ligne(R.drawable.ic_t_sortie, getString(R.string.pg_nav_ailleurs)) {
+                try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), null)) }
+                catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.options", e) } }.takeIf { URLUtil.isNetworkUrl(url) },
+            Feuille.Ligne(R.drawable.ic_t_loupe, getString(R.string.pg_nav_moteur), NavigateurSeances.moteur(this).nom) {
+                SessionsActivity.choisirMoteur(this) { if (NavigateurSeances.accueilDUnMoteur(page.url.orEmpty())) page.loadUrl(NavigateurSeances.moteur(this).accueil) } }),
+            supprimee = { page.stopLoading(); sessions() }) { title = NavigateurSeances.une(this, seance)?.nom }
+    }
 
     private fun retour() { if (page.canGoBack()) page.goBack() else finish() }
 
