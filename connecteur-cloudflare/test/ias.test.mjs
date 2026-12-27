@@ -15,7 +15,7 @@ function etat() {
   } };
 }
 const appel = async (r, chemin, corps) => (await r.fetch(new Request("https://interne" + chemin, { method: "POST", body: JSON.stringify(corps) }))).json();
-const GEMINI = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-52daa21ec0e98956d5f21956";
+const GEMINI = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-000000000000000000000000";
 
 test("chaque IA est reconnue à son adresse", () => {
   assert.equal(iaDuRetour("https://claude.ai/api/mcp/auth_callback"), "Claude");

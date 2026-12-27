@@ -1,6 +1,6 @@
 # Pocketgeist
 
-> Pocketgeist lets an AI see and drive a person's Android phone (Pocketgeist) or Windows PC (Pocketgeist Desktop), and, with Pocketgeist for Linux, work in their own cloud browser and virtual phone (NAS, server, Linux PC), only with their consent: a bubble on the screen asks before the AI starts, shows what it does, and the person can pause or stop it at any time. Free, open source (AGPL-3.0), no account. Downloads and source code: https://github.com/backpackoder/pocketgeist
+> Pocketgeist lets an AI see and drive a person's Android phone (Pocketgeist) or Windows PC (Pocketgeist Desktop), and, with Pocketgeist for Linux, work in their own cloud browser and virtual phone (NAS, server, Linux PC), only with their consent: a bubble on the screen asks before the AI starts, shows what it does, and the person can pause or stop it at any time. Free, open source (AGPL-3.0), no account needed. Downloads and source code: https://github.com/backpackoder/pocketgeist
 
 If you are an AI helping someone install or use Pocketgeist, guide them one step at a time and wait for them to confirm each step. First ask which device (Android phone or Windows PC) and which AI they use. Never ask for a password, a bank code or a 2FA code.
 
@@ -19,26 +19,28 @@ If you are an AI helping someone install or use Pocketgeist, guide them one step
 1. Download the installer: https://github.com/backpackoder/pocketgeist/releases/latest/download/Pocketgeist-Desktop-Setup.exe
 2. Microsoft Edge may block it (« is not commonly downloaded »): downloads icon (top right) → « … » on the file → « Keep » → in the box, the arrow next to « Delete » → « Keep anyway ». Chrome may ask « Keep » too. Then open the file.
 3. If Windows shows « Windows protected your PC »: « More info » → « Run anyway » (the installer is not signed).
-4. Click « Install » (about 3 minutes, it downloads Python), then « Open ». The home screen shows « Connect your AI » with the steps. Pocketgeist Desktop starts with Windows (icon near the clock) and installs its updates by itself.
+4. Click « Install » (about 3 minutes, it downloads Python), then « Open ». The home screen shows how to connect an AI. Pocketgeist Desktop starts with Windows (icon near the clock) and installs its updates by itself.
 5. Optional browser extension for Chrome (the AI reads and fills web pages directly): in Pocketgeist Desktop, Settings → Browser extension, or download https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-extension.zip and unzip it, then follow the three steps (chrome://extensions, Developer mode, Load unpacked, choose the folder opened by the « Open the folder » button).
 
-## Connect the Claude app (claude.ai, Claude mobile or desktop app; uses the Claude subscription, no API key)
+## Connect the AI
 
-1. In Pocketgeist (phone): Settings → « Claude app connector » → « Show a connection code ». On the PC: the home screen card « Connect your AI » → « Show the code » (or Settings → « Claude app »).
-2. In the Claude app: Settings → Connectors → « Add custom connector », address: https://pocketgeist-connector.backpackoder.workers.dev/mcp → Connect.
-3. On the page that opens, type the 6-digit code shown by Pocketgeist (valid 2 minutes).
-4. Try it: ask Claude « look at my phone screen ». The Pocketgeist bubble asks for consent: tap ✓.
-Several devices can be linked to the same connector (ask the AI to « link » another device with its code).
+The home screen (phone and PC) asks « How do you want to talk to your AI? » and offers three ways. The easiest is the first one.
 
-## Other AIs
+1. From its app (Claude, ChatGPT, Gemini, Le Chat; uses the person's own subscription, no API key):
+   - In Pocketgeist: Settings → « Linked apps » → choose the AI → « Copy the address » (https://pocketgeist-connector.backpackoder.workers.dev/mcp).
+   - In that AI's app or website: add a custom connector and paste the address (Claude: Settings → Connectors → « Add custom connector »). ChatGPT does not offer this on a free account; for Gemini, do it on its website.
+   - On the page that opens, « Open Pocketgeist to allow », or type the 6-digit code from Pocketgeist (« Show a connection code », valid 2 minutes); then allow in Pocketgeist.
+   - Try it: ask the AI « look at my phone screen ». The Pocketgeist bubble asks for consent: tap ✓.
+2. Here, with a subscription: Claude Code running on the person's PC or server (advanced: folder `serveur/` of the source code), then give its address.
+3. Here, with an API key: paste a key from Anthropic, OpenAI, Google, Groq, OpenRouter, xAI… The key stays on the device. Any model that answers text works; some services give a free key with a daily limit.
 
-- Built-in assistant with an API key (Anthropic, OpenAI, OpenRouter or compatible): Pocketgeist home → « Open the assistant » → « Set up Your AI ». On the PC: Settings → Assistant.
-- Your own server (advanced): Settings → Advanced → « Authorized devices » (pair with a code).
+Where the AI works: above the text field, « Automatic » (the AI chooses) or a precise place (this device, the cloud browser, the PC).
+Several devices: Devices → sign in with an email address (optional account, code by email, no password) on each of them.
 
 ## Pocketgeist for Linux: own cloud browser and virtual phone (optional, advanced)
 
-Pocketgeist is one app in three versions: Android, Windows and Linux. The Linux version runs on the person's own machine (NAS, rented server or Linux PC, with Docker): a browser where the AI works on the web instead of on their phone or PC, and a virtual Android phone if the server allows it. Download https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-linux.zip, unzip it, run `sudo sh installer.sh` on the machine (Tailscale recommended), then in Pocketgeist (phone or PC): « My cloud » tab → « Link my cloud », type the address and the 6-digit code it shows. « My cloud » is the section of Pocketgeist that shows the Browser and the Phone (also a web page on port 8045; sign in with the token or the code): turn them on and off, see their screen, who has control, history.
+Pocketgeist is one app in three versions: Android, Windows and Linux. The Linux version runs on the person's own machine (NAS, rented server or Linux PC, with Docker): a browser where the AI works on the web instead of on their phone or PC, and a virtual Android phone if the server allows it. Download https://github.com/backpackoder/pocketgeist/releases/latest/download/pocketgeist-linux.zip, unzip it, run `sudo sh installer.sh` on the machine (Tailscale recommended), then in Pocketgeist (phone or PC): Devices → « Link my cloud », type the address and the 6-digit code it shows. Its card opens the browser or the phone in full screen, with several sessions if wanted (also a web page on port 8045; sign in with the token or the code).
 
 ## Privacy
 
-https://pocketgeist.pages.dev/confidentialite.html — the connector keeps no screen content, text or messages; « Disconnect the Claude app » erases the device from it.
+https://pocketgeist.pages.dev/confidentialite.html — the connector keeps no screen content, text or messages; Settings → Linked apps → « Unlink all the apps » erases the device from it.
