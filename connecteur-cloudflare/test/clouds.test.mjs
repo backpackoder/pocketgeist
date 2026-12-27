@@ -32,6 +32,17 @@ test("les pages des clouds sont à une autre adresse que la page de connexion", 
   assert.equal(sw.status, 403);
 });
 
+test("le téléphone reçoit l'adresse des clouds, le PC celle du connecteur", async () => {
+  const s = stockage(), r = new Registre({ storage: s });
+  const nuage = await demander(r, "/inscrire", { genre: "cloud" }), tel = await demander(r, "/inscrire", { genre: "telephone" }), pc = await demander(r, "/inscrire", { genre: "pc" });
+  for (const x of [nuage, tel, pc]) { const f = await s.get("app:" + x.appareil_id); f.compte = "h"; await s.put("app:" + x.appareil_id, f); }
+  const env = { CLOUDS: "https://clouds.example", REGISTRE: { idFromName: (n) => n, get: () => ({ fetch: (q, i) => r.fetch(new Request(q, i)) }) },
+    TUNNEL: { idFromName: (n) => n, get: () => ({ fetch: async () => new Response('{"ok":true}') }) } };
+  const ouvrir = async (x) => (await (await connecteur.fetch(new Request("https://co.example/compte/ouvrir", { method: "POST",
+    headers: { authorization: `Bearer ${x.appareil_id}:${x.secret}` }, body: JSON.stringify({ appareil: nuage.appareil_id }) }), env)).json()).url;
+  assert.ok((await ouvrir(tel)).startsWith("https://clouds.example/c/")); assert.ok((await ouvrir(pc)).startsWith("https://co.example/c/"));
+});
+
 test("/comptes nomme les applis d'IA sans relire les jetons de tout le monde à chaque fois", async () => {
   const s = stockage(), r = new Registre({ storage: s });
   const a = await demander(r, "/inscrire", { genre: "pc" }), g = await r.nouveauGroupe(a.appareil_id), futur = Date.now() / 1000 + 9999;

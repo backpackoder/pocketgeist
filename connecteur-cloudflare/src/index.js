@@ -218,7 +218,10 @@ export default {
         const r = await rpc(registre(env), "/compte_ouvrir", { id, secret, cible });
         if (!r.ok) return json({ erreur: r.raison || "refusé" }, 403);
         if (!(await rpc(tunnel(env, cible), "/en_ligne", {})).ok) return json({ erreur: "hors_ligne" }, 409);
-        return json({ url: base + "/c/" + cible + "/?pgt=" + encodeURIComponent(r.ticket) });
+        // l'appli Android garde une page tant que son adresse ne change pas : elle reçoit tout de suite l'adresse des clouds.
+        // Les autres gardent celle du connecteur (le PC jusqu'à la version 155 n'accepte qu'elle) et suivent le renvoi.
+        const ou = env.CLOUDS && r.genre === "telephone" ? env.CLOUDS : base;
+        return json({ url: ou + "/c/" + cible + "/?pgt=" + encodeURIComponent(r.ticket) });
       }
       const mc = p.match(/^\/c\/([A-Za-z0-9_-]{8,64})(\/.*)?$/);
       if (mc) {
@@ -844,7 +847,7 @@ export class Registre {
         const ticket = aleatoire(24);
         // « de » : le nom de l'appareil qui ouvre, montré sur l'appareil ouvert quand il demande l'accord
         await this.s.put("ticket:" + (await empreinte(ticket)), { cible: d.cible, de: String(moi.nom || "").slice(0, 40), expire: maintenant + 60 });
-        return json({ ok: true, ticket });
+        return json({ ok: true, ticket, genre: moi.genre || "telephone" });
       }
       case "/ticket_utiliser": {
         const k = "ticket:" + (await empreinte(String(d.ticket || "")));
