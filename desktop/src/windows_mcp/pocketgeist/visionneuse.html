@@ -79,21 +79,21 @@
 <script>
 "use strict";
 const TEXTES = {
-  fr: { arreter: "Arrêter", retour: "Retour", accueil: "Accueil", recents: "Applis", notifications: "Notifs", ecrire: "Écrire",
+  fr: { arreter: "Arrêter", fermer: "Fermer", retour: "Retour", accueil: "Accueil", recents: "Applis", notifications: "Notifs", ecrire: "Écrire",
     connexion: "Connexion à l'appareil…", attente: "Demande envoyée", attente_d: "Accepte sur l'appareil pour voir son écran.",
     refus: "Refusé", refus_d: "L'appareil a refusé le partage de son écran.", sans_reponse: "Pas de réponse", sans_reponse_d: "Personne n'a accepté sur l'appareil.", fin: "Partage terminé", fin_d: "L'appareil a arrêté le partage de son écran.",
     coupe: "Liaison coupée", coupe_d: "L'appareil ne répond plus. Il est peut-être hors ligne.", reessayer: "Réessayer",
     fluide: "Image fluide", lent: "Image toutes les secondes environ", sans_pilotage: "Image seulement : le pilotage n'est pas activé sur l'appareil",
     f_titre: "Écrire dans le champ sélectionné", annuler: "Annuler", envoyer: "Envoyer",
     echap: "Échap", demarrer: "Démarrer", fenetres: "Fenêtres", bureau: "Bureau" },
-  en: { arreter: "Stop", retour: "Back", accueil: "Home", recents: "Apps", notifications: "Alerts", ecrire: "Type",
+  en: { arreter: "Stop", fermer: "Close", retour: "Back", accueil: "Home", recents: "Apps", notifications: "Alerts", ecrire: "Type",
     connexion: "Connecting to the device…", attente: "Request sent", attente_d: "Accept on the device to see its screen.",
     refus: "Declined", refus_d: "The device declined to share its screen.", sans_reponse: "No answer", sans_reponse_d: "Nobody accepted on the device.", fin: "Sharing ended", fin_d: "The device stopped sharing its screen.",
     coupe: "Connection lost", coupe_d: "The device no longer responds. It may be offline.", reessayer: "Try again",
     fluide: "Smooth picture", lent: "About one picture per second", sans_pilotage: "View only: control is not enabled on the device",
     f_titre: "Type into the selected field", annuler: "Cancel", envoyer: "Send",
     echap: "Esc", demarrer: "Start", fenetres: "Windows", bureau: "Desktop" },
-  es: { arreter: "Detener", retour: "Atrás", accueil: "Inicio", recents: "Apps", notifications: "Avisos", ecrire: "Escribir",
+  es: { arreter: "Detener", fermer: "Cerrar", retour: "Atrás", accueil: "Inicio", recents: "Apps", notifications: "Avisos", ecrire: "Escribir",
     connexion: "Conectando con el dispositivo…", attente: "Solicitud enviada", attente_d: "Acepta en el dispositivo para ver su pantalla.",
     refus: "Rechazado", refus_d: "El dispositivo rechazó compartir su pantalla.", sans_reponse: "Sin respuesta", sans_reponse_d: "Nadie aceptó en el dispositivo.", fin: "Se terminó de compartir", fin_d: "El dispositivo dejó de compartir su pantalla.",
     coupe: "Conexión perdida", coupe_d: "El dispositivo ya no responde. Puede estar sin conexión.", reessayer: "Reintentar",
@@ -120,13 +120,27 @@ function message(titre, detail, attente, bouton) {
 }
 function cacherMessage() { $("message").classList.add("cache"); }
 function envoyer(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+// Plus de partage : la barre du téléphone (ou du PC) s'en va et « Arrêter » devient « Fermer ». Une page ne
+// ferme pas l'écran de l'appli Android, sauf par son pont ; sans lui, le bouton s'en va et le retour du téléphone sert (27/12/2026).
+const PONT = window.PocketgeistAppli && window.PocketgeistAppli.fermer ? window.PocketgeistAppli : null;
+const PEUT_FERMER = !!PONT || !/; wv\)/.test(navigator.userAgent);
+let termine = false;
+function etatFini(oui) {
+  termine = oui;
+  $("barre-pc").hidden = oui || genre !== "pc"; $("barre-telephone").hidden = oui || genre === "pc";
+  $("t-arreter").textContent = oui ? T.fermer : T.arreter;
+  $("arreter").hidden = oui && !PEUT_FERMER;
+  if (oui) { image.style.display = "none"; $("mode").textContent = ""; feuille(false); }
+}
+/** Ferme la fenêtre ; si le navigateur le refuse, la page reste sur son message, sans bouton qui ne ferait rien. */
+function fermer() { if (PONT) PONT.fermer(); else window.close(); setTimeout(() => { $("arreter").hidden = true; }, 400); }
 function boutons(actifs) { document.querySelectorAll("footer button").forEach((b) => { b.disabled = !actifs; }); }
 
 function connecter() {
-  fini = false;
+  fini = false; etatFini(false);
   message(T.connexion, "", true, false); boutons(false);
   const u = new URL("flux", location.href); u.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(u.href); ws.binaryType = "blob";
+  const celle_ci = ws = new WebSocket(u.href); ws.binaryType = "blob";
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") {
       // chaque image est décodée à part puis accusée (deux peuvent être en route) ; seule la plus récente est dessinée
@@ -152,12 +166,12 @@ function connecter() {
       $("mode").textContent = !pilotage ? T.sans_pilotage : m.mode === "fluide" ? T.fluide : T.lent;
       boutons(pilotage);
     } else if (m.type === "refus") {
-      fini = true; image.style.display = "none";
+      fini = true; etatFini(true);
       if (m.raison === "sans_reponse") message(T.sans_reponse, T.sans_reponse_d, false, true); else message(T.refus, T.refus_d, false, true);
     }
-    else if (m.type === "fin") { fini = true; image.style.display = "none"; $("mode").textContent = ""; message(T.fin, T.fin_d, false, true); }
+    else if (m.type === "fin") { fini = true; etatFini(true); message(T.fin, T.fin_d, false, true); }
   };
-  ws.onclose = () => { boutons(false); if (!fini) { image.style.display = "none"; message(T.coupe, T.coupe_d, false, true); } };
+  ws.onclose = () => { if (ws !== celle_ci) return; /* « Réessayer » en a déjà ouvert une autre */ boutons(false); if (!fini) { etatFini(true); message(T.coupe, T.coupe_d, false, true); } };
 }
 
 // les gestes sur l'image : toucher, appui long, glisser (coordonnées de 0 à 1 dans l'image affichée)
@@ -219,8 +233,10 @@ $("voile").addEventListener("click", () => feuille(false));
 $("f-annuler").addEventListener("click", () => feuille(false));
 $("f-envoyer").addEventListener("click", () => { const t = $("texte").value; if (t) envoyer({ type: "texte", texte: t }); $("texte").value = ""; feuille(false); });
 $("arreter").addEventListener("click", () => {
+  if (termine) { fermer(); return; }
   fini = true; envoyer({ type: "arreter" }); if (ws) ws.close();
-  image.style.display = "none"; message(T.fin, "", false, true);
+  etatFini(true); message(T.fin, "", false, true);
+  if (PEUT_FERMER) fermer(); // c'est la personne qui arrête : la fenêtre se ferme
 });
 connecter();
 </script>
