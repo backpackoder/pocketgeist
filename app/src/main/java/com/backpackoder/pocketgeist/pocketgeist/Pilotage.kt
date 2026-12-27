@@ -144,6 +144,7 @@ object Pilotage {
         return session.isBlank() || idExterne(session) == p || !(seanceOuverte || accordDonne || demandeAccord)
     }
 
+    const val ATTENTE_ACCORD = "PAUSE: en attente de l'accord de l'utilisateur"
     /** null = l'IA peut agir ; sinon le message à lui renvoyer (« PAUSE: … » : elle attend et réessaie). */
     /** ■ Arrêter a été touché : la prochaine séance redemande l'accord, même en mode « tout de suite » ou « compte à rebours ». */
     @Volatile private var apresArret = false
@@ -209,7 +210,7 @@ object Pilotage {
             principal.post { actualiserHalo() }
         }
         derniereDemandeAccord = maintenant
-        return "PAUSE: en attente de l'accord de l'utilisateur (il doit toucher la bulle de Pocketgeist et autoriser) ; réessaie dans quelques secondes"
+        return "$ATTENTE_ACCORD (il doit toucher la bulle de Pocketgeist et autoriser) ; réessaie dans quelques secondes"
     }
 
     // ---- Tutoriel : une vraie séance, menée par Pocketgeist lui-même ----
@@ -514,7 +515,7 @@ object Pilotage {
         val i = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return
         i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         derniereActionIA = SystemClock.elapsedRealtime() // ce n'est pas un geste de la personne
-        try { c.startActivity(i) } catch (_: Exception) { }
+        try { c.startActivity(i) } catch (e: Exception) { Journal.ignoree("Pilotage.ouvrirPocketgeist", e) }
     }
 
     fun pocketgeistDevant(): Boolean {
@@ -695,7 +696,7 @@ object Pilotage {
                 if (v.visibility != View.VISIBLE || Math.abs(pa.x - x) > seuil || Math.abs(pa.y - y) > seuil ||
                     Math.abs(pa.width - w) > seuil || Math.abs(pa.height - h) > seuil) {
                     pa.x = x; pa.y = y; pa.width = w; pa.height = h
-                    try { wm.updateViewLayout(v, pa) } catch (_: Exception) { }
+                    try { wm.updateViewLayout(v, pa) } catch (e: Exception) { Journal.ignoree("Pilotage.majSurbrillance", e) }
                 }
                 v.visibility = View.VISIBLE
             }
@@ -773,7 +774,7 @@ object Pilotage {
      *  action globale du système (volet, réglages rapides, marche/arrêt…). */
     fun paquetsVises(s0: AccessibilityService, action: String, p: org.json.JSONObject, points: List<Pair<Int, Int>>): Set<String> {
         val r = LinkedHashSet<String>()
-        try { s0.rootInActiveWindow?.packageName?.toString()?.let { r += it } } catch (_: Exception) { }
+        try { s0.rootInActiveWindow?.packageName?.toString()?.let { r += it } } catch (e: Exception) { Journal.ignoree("Pilotage.paquetsVises", e) }
         for ((x, y) in points) ActionsDirectes.paquetSousPoint(s0, x, y)?.let { r += it }
         val texte = p.optString("text").ifBlank { null }; val id = p.optString("id").ifBlank { null }
         try {
@@ -784,7 +785,7 @@ object Pilotage {
                     ActionsDirectes.champActif(s0)?.packageName?.toString()?.let { r += it }
                 "global" -> if (p.optInt("action", 0) in GLOBALES_SYSTEME) r += "com.android.systemui"
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Journal.ignoree("Pilotage.paquetsVises", e) }
         return r
     }
     @Volatile var reglagesPocketgeistOuverts = false
@@ -1027,7 +1028,7 @@ object Pilotage {
             if (x.isVisibleToUser) libellesPropres(x).forEach { sb.append(it).append('\n') }
             for (i in 0 until x.childCount) parcourir(x.getChild(i), prof + 1)
         }
-        try { parcourir(racine, 0) } catch (_: Exception) { }
+        try { parcourir(racine, 0) } catch (e: Exception) { Journal.ignoree("Pilotage.parcourir", e) }
         return sb.toString()
     }
 
@@ -1298,7 +1299,7 @@ object Pilotage {
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true).setTimeoutAfter(120_000)
             .build()
-        try { nm.notify(4244, n) } catch (_: SecurityException) { }
+        try { nm.notify(4244, n) } catch (e: SecurityException) { Journal.ignoree("Pilotage.notifierCodeConnecteur", e) }
     }
 
     private fun notifierSeance(fini: Boolean) {
@@ -1330,7 +1331,7 @@ object Pilotage {
                 }
             }
             .build()
-        try { nm.notify(NOTIF_SEANCE, n) } catch (_: SecurityException) { }
+        try { nm.notify(NOTIF_SEANCE, n) } catch (e: SecurityException) { Journal.ignoree("Pilotage.notifierSeance", e) }
     }
 
     // ---- Notification « Demandes de l'IA » (01/12/2026) : ce que l'IA attend, en plus de la bulle (DemandesIA, NotifDemandes) ----
@@ -1438,7 +1439,7 @@ object Pilotage {
             // le volet se referme : la personne voit l'écran (la bulle ouverte, ou l'IA qui reprend)
             if (android.os.Build.VERSION.SDK_INT >= 31) try {
                 com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance()?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-            } catch (_: Exception) { }
+            } catch (e: Exception) { Journal.ignoree("Pilotage.repondreParNotification", e) }
             actualiserHalo()
         }
     }
@@ -1520,7 +1521,7 @@ object Pilotage {
             addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON)
             addAction(android.content.Intent.ACTION_USER_PRESENT)
         }
-        try { service.registerReceiver(r, filtre); recepteurEcran = r } catch (_: Exception) { }
+        try { service.registerReceiver(r, filtre); recepteurEcran = r } catch (e: Exception) { Journal.ignoree("Pilotage.onReceive", e) }
         // le volume a changé (touches, panneau du son, casque) : ce n'est pas un geste sur l'écran (18/12/2026)
         val volume = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context?, i: android.content.Intent?) { derniereToucheVolume = SystemClock.elapsedRealtime() }
@@ -1529,7 +1530,7 @@ object Pilotage {
             val f = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
             if (android.os.Build.VERSION.SDK_INT >= 33) service.registerReceiver(volume, f, Context.RECEIVER_NOT_EXPORTED)  // envoyé par Android lui-même
             else service.registerReceiver(volume, f)
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Journal.ignoree("Pilotage.onReceive", e) }
     }
 
     // ---- Capteur de toucher -------------------------------------------------------------------------------------
@@ -1551,7 +1552,7 @@ object Pilotage {
             if (ev.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) toucheEcran(service)
             false
         }
-        try { (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(v, params); capteur = v } catch (_: Exception) { }
+        try { (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(v, params); capteur = v } catch (e: Exception) { Journal.ignoree("Pilotage.creerCapteur", e) }
     }
 
     private fun toucheEcran(service: AccessibilityService) {
@@ -1586,7 +1587,7 @@ object Pilotage {
                 (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(vue, params)
                 vue.visibility = View.GONE
                 halo = vue
-            } catch (_: Exception) { }
+            } catch (e: Exception) { Journal.ignoree("Pilotage.attacher", e) }
             creerBulle(service)
             creerCapteur(service)
             ecouterEcran(service)
@@ -1975,7 +1976,7 @@ object Pilotage {
                         fantomeX = (origX + dx).toInt().coerceIn(-taille / 2, ecran.widthPixels - taille / 2) // on peut la pousser contre le bord
                         fantomeY = (origY + dy).toInt().coerceIn(0, ecran.heightPixels - taille)
                         params.x = fantomeX; params.y = fantomeY
-                        try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+                        try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.couleurMode", e) }
                         if (ficheCadre?.visibility == View.VISIBLE) placerFiche()
                     }
                     true
@@ -1985,7 +1986,7 @@ object Pilotage {
                         ranger(fantomeX > 0) // poussée contre le bord : elle s'y range
                     } else if (deplacee) {
                         fantomeX = fantomeX.coerceIn(0, ecran.widthPixels - taille)
-                        params.x = fantomeX; try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+                        params.x = fantomeX; try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.couleurMode", e) }
                         prefs.edit().putInt("bulle_x", fantomeX).putInt("bulle_y", fantomeY).apply(); majFiche()
                         deplacements++
                         // en pause, ou s'ils étaient ouverts : les boutons reviennent, replacés autour de la bulle et du texte
@@ -2005,7 +2006,7 @@ object Pilotage {
             val depart = params.x
             android.animation.ValueAnimator.ofInt(depart, x).apply {
                 duration = 280; interpolator = android.view.animation.OvershootInterpolator(1.1f)
-                addUpdateListener { params.x = it.animatedValue as Int; try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { } }
+                addUpdateListener { params.x = it.animatedValue as Int; try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.glisserVers", e) } }
                 addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { fin() } })
                 start()
             }
@@ -2049,7 +2050,7 @@ object Pilotage {
                     val dx = ev.rawX - departRX; val dy = ev.rawY - departRY
                     if ((rangeeADroite && dx < -dp(18)) || (!rangeeADroite && dx > dp(18))) { ramener?.invoke(true); return@setOnTouchListener true }
                     fantomeY = (origRY + dy).toInt().coerceIn(0, ecran.heightPixels - taille); params.y = fantomeY
-                    try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+                    try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.onAnimationEnd", e) }
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
@@ -2065,7 +2066,7 @@ object Pilotage {
             wm.addView(cadreMenu, pMenu); menu = cadreMenu; menuParams = pMenu
             wm.addView(cadre, params); bulle = cadre; bulleParams = params; boutonPause = pause; boutonAnnuler = annuler; fantome = f
             boutonInfos = infos; boutonMode = mode; majBoutonInfos()
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Journal.ignoree("Pilotage.onAnimationEnd", e) }
         creerFiche(service, wm)
         Distant.demarrer(service)
     }
@@ -2197,7 +2198,7 @@ object Pilotage {
         }
         pMenu.x = fx; pMenu.y = fy; pMenu.width = maxX - minX; pMenu.height = maxY - minY
         cadreMenu.visibility = View.VISIBLE
-        try { wm.updateViewLayout(cadreMenu, pMenu) } catch (_: Exception) { }
+        try { wm.updateViewLayout(cadreMenu, pMenu) } catch (e: Exception) { Journal.ignoree("Pilotage.ouvrirBulle", e) }
         val cibles = places.map { (x, y) -> Pair(x - cx, y - cy) }
         animation = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260
@@ -2515,7 +2516,7 @@ object Pilotage {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
-        try { wm.addView(cadre, params); ficheCadre = cadre; fiche = ficheTextes[0]; ficheParams = params } catch (_: Exception) { }
+        try { wm.addView(cadre, params); ficheCadre = cadre; fiche = ficheTextes[0]; ficheParams = params } catch (e: Exception) { Journal.ignoree("Pilotage.creerFiche", e) }
         // un appui sur le texte court ouvre la boîte ; le bouton en haut à droite de la boîte la referme
         cadre.setOnClickListener { if (!ficheDetaillee(service)) basculerDetail(service, true) }
         cadre.setOnTouchListener { _, ev -> if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) toucheBulle = SystemClock.elapsedRealtime(); false }
@@ -2594,7 +2595,7 @@ object Pilotage {
             (if (aDroite) android.view.Gravity.END else android.view.Gravity.START)
         ficheTextes.forEach { tv -> tv?.gravity = gravite; (tv?.layoutParams as? android.widget.FrameLayout.LayoutParams)?.gravity = gravite }
         val wm = cadre.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        if (params.x != ancienX || params.y != ancienY || !cadre.isAttachedToWindow) try { wm.updateViewLayout(cadre, params) } catch (_: Exception) { }
+        if (params.x != ancienX || params.y != ancienY || !cadre.isAttachedToWindow) try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.placerFiche", e) }
         val fl = fleche; val fp = flecheParams
         if (fl != null && fp != null) {
             val texteVisible = ficheTextes[ficheCourant]?.let { tv -> tv.width.takeIf { it > 0 }?.let { minOf(it, params.width) } } ?: params.width
@@ -2602,7 +2603,7 @@ object Pilotage {
             val debutTexte = if (aDroite && !ficheDetaillee(cadre.context)) params.x + params.width - texteVisible else params.x
             fp.x = (debutTexte - fp.width - (4 * d).toInt()).let { if (it < 0) params.x + params.width + (4 * d).toInt() else it }
             fp.y = if (enHaut) params.y + (2 * d).toInt() else params.y + hauteur - fp.height - (2 * d).toInt()
-            try { wm.updateViewLayout(fl, fp) } catch (_: Exception) { }
+            try { wm.updateViewLayout(fl, fp) } catch (e: Exception) { Journal.ignoree("Pilotage.placerFiche", e) }
         }
     }
 
@@ -2749,7 +2750,7 @@ object Pilotage {
             if (vue == null || params == null) return@forEach
             params.flags = if (oui) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                            else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            try { wm.updateViewLayout(vue, params) } catch (_: Exception) { }
+            try { wm.updateViewLayout(vue, params) } catch (e: Exception) { Journal.ignoree("Pilotage.masque", e) }
         }
     }
 

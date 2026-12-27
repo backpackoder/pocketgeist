@@ -41,7 +41,7 @@ if not _os.environ.get("SSL_CERT_FILE"):
         import certifi as _certifi
 
         _os.environ["SSL_CERT_FILE"] = _certifi.where()
-    except Exception:
+    except Exception:  # certifi absent : la liste de Windows suffit
         pass
 from pathlib import Path
 
@@ -61,6 +61,7 @@ ATTENTE_OUTIL = 240.0  # un outil n'attend jamais plus de 4 min d'affilée (Clau
                        # il répond « PAUSE: … rappelle le même outil », et l'IA attend encore en le rappelant
 # tirés de la table des outils (politique.py), pour qu'aucun outil ne soit classé nulle part
 from windows_mcp.pocketgeist import politique as _politique  # noqa: E402
+from windows_mcp.pocketgeist.erreurs import ignoree  # noqa: E402
 
 # outils qui n'utilisent pas l'écran : avec eux, la personne garde son PC (pas de pause à ses gestes)
 SANS_ECRAN = _politique.SANS_ECRAN
@@ -147,8 +148,8 @@ def relire_reglages() -> None:
             choix = str(ancien.get("quand_je_touche", "")).strip().lower().replace("à", "a").replace(" ", "_")
             d["quand_je_touche"] = {"reprendre": "pause", "rien": "rien", "a_deux": "a_deux"}.get(choix, "pause")
             d["duree_seance_minutes"] = ancien.get("duree_seance_minutes", 10)
-        except (OSError, tomllib.TOMLDecodeError):
-            pass
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            ignoree("pocketgeist.relire_reglages", e)
     if d.get("quand_je_touche") not in ("pause", "a_deux"):  # « rien » (retiré le 22/11/2026) devient « je reprends la main »
         d["quand_je_touche"] = "pause"
     R = d
@@ -169,8 +170,8 @@ def regler(**valeurs) -> None:
             tmp = FICHIER_REGLAGES.with_suffix(".tmp")
             tmp.write_text(json.dumps(R, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(FICHIER_REGLAGES)
-        except OSError:
-            pass
+        except OSError as e:
+            ignoree("pocketgeist.regler", e)
 
 
 relire_reglages()
@@ -736,8 +737,8 @@ class Seance:
             from windows_mcp.desktop.control import get_controller
 
             get_controller().fin_seance()
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("pocketgeist.mettre_en_pause", e)
 
     @property
     def commande_id(self) -> str:
@@ -845,8 +846,8 @@ class Seance:
         if self.sur_reprise:
             try:
                 self.sur_reprise()
-            except Exception:
-                pass
+            except Exception as e:
+                ignoree("pocketgeist.reprendre", e)
 
     def basculer_pause(self) -> bool:
         """Ctrl+Alt+P, ⏸ / ▶ : vrai si c'est maintenant en pause."""
@@ -984,8 +985,8 @@ class Seance:
                 from windows_mcp.pocketgeist import extension as _ext
 
                 _ext.montrer_page_de_travail()
-            except Exception:
-                pass
+            except Exception as e:
+                ignoree("pocketgeist.a_toi", e)
             if not R.get("texte_visible", True):
                 regler(texte_visible=True)  # la demande doit se lire
             self.a_toi_texte = nouveau

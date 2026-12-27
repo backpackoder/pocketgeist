@@ -32,7 +32,7 @@ class CloudCompteActivity : AppCompatActivity() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     val depart = android.net.Uri.parse(intent.getStringExtra(EXTRA_ADRESSE) ?: "")
                     if (r.url.host == depart.host && r.url.path?.startsWith(depart.path?.substringBeforeLast('/') ?: "/") == true) return false
-                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, r.url)) } catch (_: Exception) { }
+                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, r.url)) } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("CloudCompteActivity.shouldOverrideUrlLoading", e) }
                     return true
                 }
             }

@@ -123,7 +123,7 @@ class SocketServer(
                 }
                 // Bound per-request reads so a stuck client/handler can't own a
                 // worker forever.
-                try { clientSocket.soTimeout = CLIENT_SOCKET_TIMEOUT_MS } catch (_: Exception) {}
+                try { clientSocket.soTimeout = CLIENT_SOCKET_TIMEOUT_MS } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("SocketServer.acceptConnections", e) }
                 try {
                     executorService?.submit { handleClient(clientSocket, appairageSeul) }
                 } catch (e: java.util.concurrent.RejectedExecutionException) {
@@ -135,7 +135,7 @@ class SocketServer(
                             HTTP_STATUS_SERVICE_UNAVAILABLE,
                             "Server busy",
                         )
-                    } catch (_: Exception) {} finally {
+                    } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("SocketServer.acceptConnections", e) } finally {
                         try { clientSocket.close() } catch (_: Exception) {}
                     }
                 }
@@ -224,7 +224,7 @@ class SocketServer(
                 when (method) {
                     "GET" -> {
                         // un corps envoyé avec un GET est lu (sinon le système coupe la connexion), puis ignoré
-                        if (contentLength > 0) try { LectureHttp.corps(entree, contentLength, maxPostBodyBytes) } catch (_: Exception) { }
+                        if (contentLength > 0) try { LectureHttp.corps(entree, contentLength, maxPostBodyBytes) } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("SocketServer.handleClient", e) }
                         handleGetRequest(path, outputStream)
                     }
                     "POST" -> traiterEnvoi(path, entree, outputStream, contentLength, maxPostBodyBytes)

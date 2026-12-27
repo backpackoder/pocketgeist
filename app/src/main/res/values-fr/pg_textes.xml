@@ -588,4 +588,9 @@
     <string name="pg_app_liaison">Liaison directe</string>
     <string name="pg_app_liaison_oui">Relié sans passer par le compte.</string>
     <string name="pg_app_liaison_non">Pour que l\'IA de ce téléphone s\'en serve.</string>
+    <string name="pg_coupure_canal">Coupures</string>
+    <string name="pg_coupure_titre">Pocketgeist est désactivé</string>
+    <string name="pg_coupure_texte">Le téléphone a coupé son accessibilité. Touche pour la réactiver.</string>
+    <string name="pg_coupure_etape">Le téléphone a coupé Pocketgeist. Autorise son démarrage automatique pour l\'éviter.</string>
+    <string name="pg_coupure_remettre">Le téléphone a coupé Pocketgeist. Ouvre l\'accessibilité, choisis Pocketgeist et réactive-le.</string>
 </resources>

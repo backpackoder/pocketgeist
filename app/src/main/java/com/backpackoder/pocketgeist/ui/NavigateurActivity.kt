@@ -107,7 +107,7 @@ class NavigateurActivity : AppCompatActivity() {
         if (profilsSepares()) try {
             ProfileStore.getInstance().getOrCreateProfile(NavigateurSeances.profil(seance))
             WebViewCompat.setProfile(page, NavigateurSeances.profil(seance))
-        } catch (_: Exception) { }
+        } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.bouton", e) }
         page.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
             loadWithOverviewMode = true; useWideViewPort = true; builtInZoomControls = true; displayZoomControls = false
@@ -119,7 +119,7 @@ class NavigateurActivity : AppCompatActivity() {
                 // http(s) reste ici ; les autres liens (mailto:, tel:, intent:, applis) s'ouvrent dans l'appli prévue
                 if (u.scheme == "http" || u.scheme == "https") return false
                 if (u.scheme.equals("pocketgeist", true)) return true // une page ne déclenche jamais Pocketgeist lui-même
-                try { startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+                try { startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.shouldOverrideUrlLoading", e) }
                 return true
             }
             override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { if (!adresse.hasFocus()) adresse.setText(url) }
@@ -147,7 +147,7 @@ class NavigateurActivity : AppCompatActivity() {
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, nom))
                 android.widget.Toast.makeText(this, getString(R.string.pg_nav_telechargement, nom), android.widget.Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) { }
+            } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.onShowFileChooser", e) }
         }
         cadre.addView(page, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         cadre.addView(progression, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))

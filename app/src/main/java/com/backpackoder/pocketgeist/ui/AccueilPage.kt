@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.pocketgeist.AgentIA
 import com.backpackoder.pocketgeist.pocketgeist.Connecteur
+import com.backpackoder.pocketgeist.pocketgeist.Coupures
 import com.backpackoder.pocketgeist.pocketgeist.Ecran
 import com.backpackoder.pocketgeist.pocketgeist.Etapes
 import com.backpackoder.pocketgeist.pocketgeist.Feuille
@@ -250,7 +251,7 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
 
     private fun montrerEtapes(etapes: List<Etapes.Etape>) {
         vide(1f)
-        milieu.addView(titre(s(R.string.pg_guide_titre)), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) })
+        milieu.addView(titre(s(if (Coupures.enCours(a)) R.string.pg_coupure_titre else R.string.pg_guide_titre)), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) })
         etapes.forEachIndexed { i, x -> lignesEtape(x, if (etapes.size > 1) "${i + 1}. " else "", i == 0) }
         vide(1f)
     }

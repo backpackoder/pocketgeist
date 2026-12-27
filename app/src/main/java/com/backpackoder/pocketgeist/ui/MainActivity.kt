@@ -30,7 +30,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accueil = AccueilPage(this, { if (android.os.Build.VERSION.SDK_INT >= 33) demandeNotifs.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
-            { i -> try { dictee.launch(i) } catch (_: Exception) { } })
+            { i -> try { dictee.launch(i) } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("MainActivity.onCreate", e) } })
         appareils = AppareilsPage(this)
         val contenu = FrameLayout(this)
         contenu.addView(accueil.vue)

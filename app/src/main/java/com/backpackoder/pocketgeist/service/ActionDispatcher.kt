@@ -72,11 +72,37 @@ class ActionDispatcher(
         // journal de diagnostic : nom de l'action, durée, réussite ou erreur ; jamais l'écran ni le texte (le lire n'est pas noté)
         if (nom !in setOf("journal", "session/etat", "session/messages", "ping", "version", "session/annonce", "session/question_etat")) {
             val erreur = (r as? ApiResponse.Error)?.message
+            val sessionJournal = com.backpackoder.pocketgeist.pocketgeist.Pilotage.sessionRequete.get() ?: params.optString("_seance")
+            if (!com.backpackoder.pocketgeist.pocketgeist.Journal.memeAttente(nom, sessionJournal, erreur, android.os.SystemClock.elapsedRealtime()))
             com.backpackoder.pocketgeist.pocketgeist.Journal.note("action", "action" to nom.take(60), "origine" to origin.name,
                 "seance" to params.optString("_seance").take(6).ifBlank { null },
                 "ms" to (android.os.SystemClock.elapsedRealtime() - debut), "ok" to (erreur == null), "erreur" to erreur)
         }
         return r
+    }
+
+    private val placesAttente = java.util.concurrent.Semaphore(3) // 8 requêtes à la fois au serveur local : il en reste pour les autres
+
+    /**
+     * L'accord, pour le serveur local : tant que la personne n'a pas répondu, la requête attend ici (20 s au plus) au lieu
+     * d'être refusée et rappelée toutes les 2 s (565 rappels en 22 min sur un téléphone, le 22/12/2026).
+     */
+    private fun attendreAccord(s: PocketgeistAccessibilityService, seance: String): String? {
+        val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
+        var reponse = pilote.accord(s, seance) ?: return null
+        if (!reponse.startsWith(pilote.ATTENTE_ACCORD) || !placesAttente.tryAcquire()) return reponse
+        try {
+            val fin = android.os.SystemClock.elapsedRealtime() + 20_000L
+            while (reponse.startsWith(pilote.ATTENTE_ACCORD) && android.os.SystemClock.elapsedRealtime() < fin) {
+                Thread.sleep(250)
+                reponse = pilote.accord(s, seance) ?: return null
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt() // le serveur s'arrête
+        } finally {
+            placesAttente.release()
+        }
+        return reponse
     }
 
     /**
@@ -117,7 +143,7 @@ class ActionDispatcher(
             } else {
                 (descriptionAuto(nom, params) ?: service?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde))?.let { pilote.raisonParDefaut(it) }
             }
-            service?.let { s -> pilote.accord(s, seance)?.let { return ApiResponse.Error(it) } }
+            service?.let { s -> (if (http) attendreAccord(s, seance) else pilote.accord(s, seance))?.let { return ApiResponse.Error(it) } }
             if (http) pilote.signalerDemande()
         }
         // un droit de Protections propre à l'action (presse-papiers, forcer l'arrêt d'applis)

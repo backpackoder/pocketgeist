@@ -167,7 +167,7 @@ object Distant {
                 "allume" -> return null
                 "eteint" -> {
                     val r = monCloud(c, "/api/allumer", JSONObject().put("appareil", id).put("qui", "IA"), 120_000)
-                    try { monCloud(c, "/api/main/lacher", JSONObject().put("appareil", id).put("qui", "IA")) } catch (_: Exception) { }
+                    try { monCloud(c, "/api/main/lacher", JSONObject().put("appareil", id).put("qui", "IA")) } catch (e: Exception) { Journal.ignoree("Distant.etat", e) }
                     if (r.has("erreur") && r.optString("erreur") != "") return JSONObject().put("erreur", "Mon cloud n'a pas pu allumer $id : " + r.optString("erreur"))
                 }
             }

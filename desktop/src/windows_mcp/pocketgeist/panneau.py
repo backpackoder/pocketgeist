@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 FOND, CARTE, TEXTE, ACCENT, DOUX, LILAS, VERT, AMBRE = (
     "#14111f", "#1e1a2e", "#f2eeff", "#b39dff", "#a79fc9", "#c9b8ff", "#7ee2a8", "#ffc46b")
@@ -73,8 +74,8 @@ def noter(texte: str) -> None:
     try:
         with open(JOURNAL, "a", encoding="utf-8") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + texte + "\n")
-    except OSError:
-        pass
+    except OSError as e:
+        ignoree("panneau.noter", e)
 
 
 def demarrer() -> None:
@@ -126,8 +127,8 @@ def arreter_tout() -> None:
     if sur_arret:
         try:
             sur_arret()
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("panneau.arreter_tout", e)
 
 
 def ouvrir_fenetre(page: str = "accueil") -> None:
@@ -144,8 +145,8 @@ def traversable(oui: bool) -> None:
             nouveau = (style | 0x20 | 0x80000) if oui else (style & ~0x20)  # WS_EX_TRANSPARENT (+ WS_EX_LAYERED)
             if nouveau != style:
                 u.SetWindowLongW(h, -20, nouveau)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("panneau.traversable", e)
 
 
 def _hwnd(fenetre) -> int:
@@ -165,8 +166,8 @@ def _sans_focus(fenetre, traversee: bool = False) -> None:
         u.SetWindowDisplayAffinity(h, 0x11 if _pg.R.get("cacher_des_captures", True) else 0)
         if not traversee and h not in _hwnds:
             _hwnds.append(h)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("panneau._sans_focus", e)
 
 
 def _zone_travail() -> tuple[int, int, int, int] | None:
@@ -176,8 +177,8 @@ def _zone_travail() -> tuple[int, int, int, int] | None:
         r = wintypes.RECT()
         if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):
             return r.left, r.top, r.right, r.bottom
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("panneau._zone_travail", e)
     return None
 
 
@@ -193,8 +194,8 @@ def _ecrire_etat(d: dict) -> None:
         tout = _lire_etat()
         tout.update(d)  # la place de la bulle et celle de la barre des raccourcis, sans s'effacer l'une l'autre
         ETAT_FICHIER.write_text(json.dumps(tout), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as e:
+        ignoree("panneau._ecrire_etat", e)
 
 
 # ---- dessins (Pillow, lissés) ------------------------------------------------------------------------------------
@@ -338,8 +339,8 @@ def _chercheur() -> None:
     global _rect_element
     try:
         ctypes.windll.ole32.CoInitializeEx(None, 0)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("panneau._chercheur", e)
     while True:
         nom = _pg.seance.a_toi_element if _pg.seance.pause == "a_toi" else ""
         trouve = None
@@ -1123,8 +1124,8 @@ def _boucle_tk() -> None:
 
             _jb.note("clic_barre", dx=int(dx), lettre=lettre_vue, outil=bool(s.outil_en_cours),
                      cachee=bool(etat.get("barre_cachee")), zones=len(etat.get("barre_zones") or []))
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("panneau.clic_barre", e)
         if s.outil_en_cours and time.monotonic() - getattr(_pg, "CLIC_PHYSIQUE", 0.0) > 1.0:
             return  # un clic de l'IA qui tombe sur la barre ; un vrai clic de la personne passe toujours (24/11/2026)
         if lettre_vue:
@@ -1225,8 +1226,8 @@ def _boucle_tk() -> None:
                 ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
                 x = max(z[0] + 8, min(pt.x - w // 2, z[2] - w - 8))
                 y = pt.y + 28 if pt.y + 28 + h < z[3] - 8 else pt.y - h - 20
-            except Exception:
-                pass
+            except Exception as e:
+                ignoree("panneau.maj_barre", e)
         texte_change = etat.get("barre_texte") != cle
         etat["barre_texte"] = cle
         if retenue:
@@ -1566,8 +1567,8 @@ def _boucle_tk() -> None:
             opacite, decalage = (1 - p) ** 1.5, -int(18 * p)
             try:
                 fi.attributes("-alpha", 0.93 * (1 - p))
-            except Exception:
-                pass
+            except Exception as e:
+                ignoree("panneau.maj", e)
         etat["fondu"] = opacite < 1
         dessiner_bulle(rouge, "", opacite, decalage)
         txt, est_etat = texte_courant()

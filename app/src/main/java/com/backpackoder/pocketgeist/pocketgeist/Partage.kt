@@ -126,13 +126,13 @@ object Partage {
     }
 
     private fun garderEnVie(cl: WebSocketClient) {
-        minuteur.postDelayed({ if (ws === cl && cl.isOpen) { try { cl.send("ping") } catch (_: Exception) { }; garderEnVie(cl) } }, 30_000L)
+        minuteur.postDelayed({ if (ws === cl && cl.isOpen) { try { cl.send("ping") } catch (e: Exception) { Journal.ignoree("Partage.garderEnVie", e) }; garderEnVie(cl) } }, 30_000L)
     }
 
     private fun envoyer(genre: Int, id: Int, contenu: ByteArray = ByteArray(0)) {
         val b = ByteBuffer.allocate(5 + contenu.size).order(ByteOrder.LITTLE_ENDIAN)
         b.put(genre.toByte()); b.putInt(id); b.put(contenu); b.flip()
-        try { ws?.send(b) } catch (_: Exception) { }
+        try { ws?.send(b) } catch (e: Exception) { Journal.ignoree("Partage.envoyer", e) }
     }
     private fun envoyerTexte(id: Int, o: JSONObject) = envoyer(WS_TEXTE, id, o.toString().toByteArray())
 
@@ -310,10 +310,10 @@ object Partage {
             .addAction(0, "✓ " + c.getString(R.string.pg_partage_accepter), accepter)
             .addAction(0, "✕ " + c.getString(R.string.pg_partage_refuser), refuser)
             .build()
-        try { c.getSystemService(NotificationManager::class.java).notify(NOTIF_DEMANDE, n) } catch (_: SecurityException) { }
+        try { c.getSystemService(NotificationManager::class.java).notify(NOTIF_DEMANDE, n) } catch (e: SecurityException) { Journal.ignoree("Partage.notifierDemande", e) }
         // la feuille d'accord s'ouvre aussi tout de suite (permis à Pocketgeist, qui peut s'afficher par-dessus les autres
         // applis) ; sinon la notification reste le moyen de répondre
-        try { c.startActivity(Intent(c, com.backpackoder.pocketgeist.ui.PartageAccordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+        try { c.startActivity(Intent(c, com.backpackoder.pocketgeist.ui.PartageAccordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Journal.ignoree("Partage.notifierDemande", e) }
     }
 
     /** La notification « … voit cet écran » (avec « Arrêter ») tant que quelqu'un regarde ; le service la porte. */

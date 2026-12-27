@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 ADRESSE = "http://127.0.0.1:8000/pocketgeist/ouvrir"
 TACHES = ("Pocketgeist Desktop", "windows-mcp-server")  # installateur public, ancienne installation
@@ -53,8 +54,8 @@ def fenetre(page: str = "accueil") -> None:
 
     try:  # dans la barre des tâches : Pocketgeist Desktop, pas l'interpréteur
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Pocketgeist.Desktop")
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("lanceur.fenetre", e)
     dossier = Path.home() / ".windows-mcp"
     jeton = (dossier / "fenetre-jeton").read_text(encoding="utf-8").strip()
     icone = dossier / "pocketgeist-pc.ico"
@@ -89,8 +90,8 @@ def main() -> None:
                                creationflags=0x08000000)  # CREATE_NO_WINDOW
             if r.returncode == 0:
                 break
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("lanceur.main", e)
     for _ in range(30):
         time.sleep(1)
         if _ouvrir(lien):
@@ -100,8 +101,8 @@ def main() -> None:
 
         ctypes.windll.user32.MessageBoxW(None, "Pocketgeist Desktop ne démarre pas. Regarde le journal :\n"
                                          "%USERPROFILE%\\.windows-mcp\\server.error.log", "Pocketgeist Desktop", 0x10)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("lanceur.main", e)
 
 
 if __name__ == "__main__":

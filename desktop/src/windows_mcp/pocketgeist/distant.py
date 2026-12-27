@@ -9,6 +9,7 @@ import time
 import urllib.request
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 _fil: threading.Thread | None = None
 _vu = {"version": 0, "annonces": [], "a_toi": "", "en_seance": False}
@@ -35,8 +36,8 @@ def _suivre_cible(base: str) -> None:
             import socket
 
             c.sock.shutdown(socket.SHUT_RDWR)   # l'attente de /suivre coupée : la boucle repart vers le nouveau
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("distant._suivre_cible", e)
 voir = ""
 pre_accord = 0.0  # j'ai choisi « Via l'appli » ici : la demande du navigateur qui suit est acceptée d'office (jusqu'à cette heure)
 nom = ""  # le nom que la personne donne à son appareil distant (« NAS », « VPS »…), donné par l'appareil lui-même
@@ -193,8 +194,8 @@ def _allumer_copie(id_: str) -> dict | None:
         r = _mon_cloud("/api/allumer", {"appareil": id_, "qui": "IA"}, 120)
         try:
             _mon_cloud("/api/main/lacher", {"appareil": id_, "qui": "IA"})
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("distant.etat", e)
         if r.get("erreur"):
             return {"erreur": f"Mon cloud n'a pas pu allumer {id_} : {r['erreur']}"}
     fin = time.time() + 90

@@ -20,6 +20,7 @@ import urllib.request
 
 from windows_mcp import pocketgeist as _pg
 from windows_mcp.pocketgeist import jetons as _jetons
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 ADRESSE_COMMUNE = "https://pocketgeist-connector.backpackoder.workers.dev"  # le connecteur commun (réglage vide)
 
@@ -95,8 +96,8 @@ def _modele() -> str:
                     continue
                 if len(v) > 4 and not re.search(r"o\.e\.m|default string|system product|not applicable|undefined", v, re.I):
                     return v
-    except (ImportError, OSError):
-        pass
+    except (ImportError, OSError) as e:
+        ignoree("connecteur._modele", e)
     return ""
 
 
@@ -135,8 +136,8 @@ def comptes() -> int | None:
             rep = _appel("/appareil/comptes", True)
             _comptes["n"] = int(rep.get("comptes", 0))
             _comptes["ias"] = [str(x)[:20] for x in rep.get("ias") or []]
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("connecteur.comptes", e)
     return _comptes["n"]
 
 
@@ -278,8 +279,8 @@ async def _boucle() -> None:
                     for c in clients.values():
                         try:
                             await c.__aexit__(None, None, None)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            ignoree("connecteur._boucle", e)
         except Exception as exc:
             etat.update(erreur=str(exc)[:200])
             # fiche effacée sur le connecteur (410 à la connexion, 4401 en cours) : nouvelle inscription au tour suivant
@@ -372,16 +373,16 @@ async def _traiter(ws, message: str, clients: dict) -> None:
         resultat = {"content": [{"type": "text", "text": f"Erreur : {exc}"}], "isError": True}
     try:
         await ws.send(json.dumps({"id": mid, "result": resultat}))
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("connecteur._traiter", e)
 
 
 def refuser(demande: str) -> None:
     """La personne a refusé la liaison : la page de connexion l'affiche et rien n'est relié."""
     try:
         _appel("/appareil/refuser", True, {"demande": demande})
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("connecteur.refuser", e)
 
 
 def approuver(demande: str) -> str:

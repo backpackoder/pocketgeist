@@ -15,7 +15,9 @@ object Journal {
     private const val MAX = 2_000_000L
     private val verrou = Any()
 
-    private fun fichier(): File? = Pilotage.contexte()?.filesDir?.let { File(it, FICHIER) }
+    /** Donné au démarrage de l'appli : une coupure du service se note aussi quand il ne tourne pas. */
+    @Volatile var appli: android.content.Context? = null
+    private fun fichier(): File? = (appli ?: Pilotage.contexte())?.filesDir?.let { File(it, FICHIER) }
 
     private val fil = java.util.concurrent.Executors.newSingleThreadExecutor() // jamais d'écriture sur le fil de l'écran
 
@@ -35,6 +37,38 @@ object Journal {
                 }
             } catch (_: Exception) {}
         }
+    }
+
+    // ---- Erreurs sans conséquence immédiate : notées une fois par heure et par endroit, avec leur nombre ----
+    private const val UNE_HEURE = 3_600_000L
+    private class Vue(var le: Long, var nombre: Int)
+    private val vues = HashMap<String, Vue>()
+
+    /** Nombre d'erreurs à noter maintenant (0 : déjà notée il y a moins d'une heure). */
+    internal fun aNoter(cle: String, maintenant: Long): Int = synchronized(vues) {
+        val v = vues.getOrPut(cle) { Vue(-UNE_HEURE, 0) }
+        v.nombre++
+        if (maintenant - v.le < UNE_HEURE) 0 else v.nombre.also { v.le = maintenant; v.nombre = 0 }
+    }
+
+    /** Une erreur que l'appli surmonte : l'endroit et son type, jamais son message (il peut citer l'écran ou un texte). */
+    fun ignoree(ou: String, e: Throwable) {
+        val quoi = e.javaClass.simpleName
+        val n = aNoter("$ou $quoi", android.os.SystemClock.elapsedRealtime())
+        if (n > 0) note("ignoree", "ou" to ou, "quoi" to quoi, "nombre" to n)
+    }
+
+    // ---- Une IA qui attend rappelle la même action toutes les 2 s : une ligne au début, une à la fin avec le nombre ----
+    private var attendue = ""; private var rappels = 0; private var attendueLe = 0L
+
+    /** true : même action, même attente que la précédente, il y a moins d'une minute (elle est comptée, pas notée). */
+    @Synchronized
+    fun memeAttente(action: String, session: String?, erreur: String?, maintenant: Long): Boolean {
+        val cle = if (erreur?.startsWith("PAUSE") == true) "$action|$session|$erreur" else ""
+        if (cle.isNotEmpty() && cle == attendue && maintenant - attendueLe < 60_000L) { rappels++; attendueLe = maintenant; return true }
+        if (rappels > 0) note("attente_repetee", "action" to attendue.substringBefore('|'), "rappels" to rappels)
+        attendue = cle; rappels = 0; attendueLe = maintenant
+        return false
     }
 
     /** Entrées depuis [depuis] (millisecondes), 2000 au plus. */

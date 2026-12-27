@@ -99,7 +99,7 @@ object Conso {
                     it.optLong("sortie"), it.optLong("cache"), if (it.has("cout")) it.optDouble("cout") else null,
                     it.optBoolean("abonnement"), it.optString("demande")))
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Journal.ignoree("Conso.lignes", e) }
         cache = l
         return l
     }

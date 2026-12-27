@@ -24,6 +24,7 @@ import urllib.parse
 from pathlib import Path
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 T = dict(REQ=1, REQ_MORCEAU=2, REQ_FIN=3, REP=11, REP_MORCEAU=12, REP_FIN=13, REP_ERREUR=14,
          WS_OUVRIR=21, WS_OK=22, WS_REFUS=23, WS_TEXTE=24, WS_BINAIRE=25, WS_FERMER=26)
@@ -188,8 +189,8 @@ class Partage:
     def _signaler(self) -> None:
         try:
             self.signaler(self.noms(), "fluide")
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("partage._signaler", e)
 
     # ---- l'image ----
     def _boucle_capture(self) -> None:

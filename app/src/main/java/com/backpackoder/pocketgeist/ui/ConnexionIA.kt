@@ -34,7 +34,7 @@ class ConnexionIA(private val a: Activity, private val apres: () -> Unit) {
     fun ouvrirAppli(ia: String) {
         val (paquet, site) = APPLIS_IA[ia] ?: return
         val i = a.packageManager.getLaunchIntentForPackage(paquet) ?: android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(site))
-        try { a.startActivity(i) } catch (_: Exception) { }
+        try { a.startActivity(i) } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("ConnexionIA.ouvrirAppli", e) }
     }
 
     companion object {

@@ -15,7 +15,9 @@ class PortalApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.backpackoder.pocketgeist.pocketgeist.Journal.appli = this
         com.backpackoder.pocketgeist.pocketgeist.AccesClient.init(this)
+        com.backpackoder.pocketgeist.pocketgeist.Coupures.verifier(this)
         registerActivityLifecycleCallbacks(
             object : ActivityLifecycleCallbacks {
                 // le thème choisi (Réglages → Apparence) est posé avant que l'écran construise ses vues

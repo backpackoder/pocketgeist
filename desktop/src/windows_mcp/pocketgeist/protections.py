@@ -24,6 +24,7 @@ from ctypes import wintypes
 
 from windows_mcp import pocketgeist as _pg
 from windows_mcp.pocketgeist import politique as _politique
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 # tirées de la table des outils (politique.py) : un outil nouveau y est classé, ou il est refusé (INCONNU)
 ACTIONS = _politique.ACTIONS_PROTEGEES  # gestes vérifiés ici (App a ses propres règles plus bas)
@@ -361,8 +362,8 @@ def _noms_sous(x: int, y: int) -> list[str]:
                 break
             noms.append((c.Name or "").strip())
             c = c.GetParentControl()
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("protections._noms_sous", e)
     return noms
 
 

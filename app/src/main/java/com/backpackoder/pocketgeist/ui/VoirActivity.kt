@@ -345,9 +345,16 @@ class VoirActivity : Activity() {
     }
 
     // l'œil suit ce qui est affiché (avant, la page se fermait en partant pour que l'œil ne reste pas barré : 15/11/2026)
+    private var dejaVue = false
     override fun onStart() {
         super.onStart()
         visible = true
+        // la vue reste ouverte en arrière-plan : si elle s'était arrêtée sur la page du code, on retente la session
+        // (sinon elle montre encore le code alors que l'appli peut maintenant entrer seule : 27/12/2026)
+        if (dejaVue) page.evaluateJavascript("(()=>{const c=document.getElementById('connexion');return !!c&&getComputedStyle(c).display!=='none'})()") { r ->
+            if (r == "true" && !isDestroyed) chargerVoir()
+        }
+        dejaVue = true
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.vueChangee()
     }
 

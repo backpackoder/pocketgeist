@@ -19,6 +19,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 # identifiant fixe (clé publique dans manifest.json) ; la version publiée dans une boutique aura le sien, à ajouter ici
 IDENTIFIANTS = {"gggjkhlfkgabieooifmbchckhngckdcc"}
@@ -63,8 +64,8 @@ def deployer_dossier() -> None:
         for f in source.iterdir():
             if f.is_file():
                 shutil.copy2(f, cible / f.name)
-    except OSError:
-        pass
+    except OSError as e:
+        ignoree("extension.deployer_dossier", e)
 
 
 def _version_disque() -> str:
@@ -158,8 +159,8 @@ async def accueillir(websocket) -> None:
             f = _attente.pop(numero, None)
             if f is not None:
                 f.get_loop().call_soon_threadsafe(lambda f=f, d=d: f.done() or f.set_result(d))
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("extension.accueillir", e)
     finally:
         garde.cancel()
         suivi.cancel()
@@ -206,8 +207,8 @@ async def demander(action: str, _delai: float = 60, **params) -> dict | list:
     _attente[numero] = f
     try:
         params.setdefault("etat_seance", etat_seance())  # groupe d'onglets et mode spectateur dès la première action
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("extension.demander", e)
     envoi = json.dumps({"id": numero, "action": action, **params})
     try:
         if boucle is asyncio.get_running_loop():

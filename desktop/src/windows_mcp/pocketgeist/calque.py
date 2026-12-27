@@ -17,6 +17,7 @@ import queue
 import threading
 from ctypes import wintypes
 from typing import Callable
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 # nos propres instances des DLL : régler leurs types ne touche pas ceux du reste du programme (ctypes.windll est partagé)
 user32 = ctypes.WinDLL("user32", use_last_error=True) if hasattr(ctypes, "WinDLL") and hasattr(ctypes, "windll") else None
@@ -32,8 +33,8 @@ def _noter(texte: str) -> None:
         from windows_mcp.pocketgeist.panneau import noter
 
         noter("calque : " + texte)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("calque._noter", e)
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
@@ -230,8 +231,8 @@ class Calque:
         _calques[self.hwnd] = self
         try:
             user32.SetWindowDisplayAffinity(self.hwnd, 0x11 if self.cacher_des_captures else 0)
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("calque._creer", e)
 
     # ---- dessin -----------------------------------------------------------------------------------------------
     def montrer(self, image, x: int, y: int, opacite: float = 1.0) -> None:

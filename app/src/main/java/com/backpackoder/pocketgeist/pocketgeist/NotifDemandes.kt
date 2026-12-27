@@ -121,7 +121,7 @@ object NotifDemandes {
                 }
             }
             .build()
-        try { nm.notify(NOTIF, n); signature = sig; cleAffichee = d.cle + "#" + jeton } catch (_: SecurityException) { }
+        try { nm.notify(NOTIF, n); signature = sig; cleAffichee = d.cle + "#" + jeton } catch (e: SecurityException) { Journal.ignoree("NotifDemandes.afficher", e) }
     }
 
     private const val NOTIF_ATTENTE = 4246
@@ -145,7 +145,7 @@ object NotifDemandes {
             .setOnlyAlertOnce(true)
             .setContentIntent(diffusion(c, MONTRER_BULLE, "", 7093))
             .build()
-        try { nm.notify(NOTIF_ATTENTE, note) } catch (_: SecurityException) { }
+        try { nm.notify(NOTIF_ATTENTE, note) } catch (e: SecurityException) { Journal.ignoree("NotifDemandes.autresEnAttente", e) }
     }
 
     fun effacer(c: Context) {

@@ -21,6 +21,7 @@ import threading
 import time
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 def _jeton() -> str:
     """Le même d'un démarrage à l'autre (une fenêtre restée ouverte se reconnecte) ; tiré au hasard la première fois,
@@ -30,14 +31,14 @@ def _jeton() -> str:
         j = f.read_text(encoding="utf-8").strip()
         if len(j) >= 20:
             return j
-    except OSError:
-        pass
+    except OSError as e:
+        ignoree("fenetre._jeton", e)
     j = secrets.token_urlsafe(24)
     try:
         _pg.DOSSIER.mkdir(exist_ok=True)
         f.write_text(j, encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as e:
+        ignoree("fenetre._jeton", e)
     return j
 
 
@@ -140,8 +141,8 @@ def _origine() -> tuple[int, int]:
         p = wintypes.POINT(0, 0)
         if h and u.ClientToScreen(h, ctypes.byref(p)):
             return p.x, p.y
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("fenetre._origine", e)
     return 0, 0
 
 
@@ -173,8 +174,8 @@ def _devant() -> None:
             u.keybd_event(0x12, 0, 0, 0)  # Windows ne laisse passer devant qu'après une touche : Alt bref
             u.keybd_event(0x12, 0, 2, 0)
             u.SetForegroundWindow(h)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("fenetre._devant", e)
 
 
 def ouvrir(page_voulue: str = "accueil") -> None:
@@ -240,8 +241,8 @@ def _oublier_taille() -> None:
             nav.pop("app_window_placement", None)
             nav.pop("window_placement", None)
             f.write_text(json.dumps(d), encoding="utf-8")
-    except (OSError, ValueError, AttributeError):
-        pass
+    except (OSError, ValueError, AttributeError) as e:
+        ignoree("fenetre._oublier_taille", e)
 
 
 # ---- échanges avec la page -----------------------------------------------------------------------------------
@@ -270,8 +271,8 @@ def _reduire_bientot() -> None:
             h = fenetre_appli()
             if h:
                 ctypes.windll.user32.ShowWindow(h, 6)  # SW_MINIMIZE
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("fenetre.faire", e)
     threading.Thread(target=faire, daemon=True).start()
 
 
@@ -289,8 +290,8 @@ def _taille_fenetre(grande: bool) -> None:
                 u.SetWindowPos(h, 0, z[0], z[1], z[2] - z[0], z[3] - z[1], 0x0004 | 0x0010)  # SWP_NOZORDER | SWP_NOACTIVATE
         else:
             u.ShowWindow(h, 9)  # SW_RESTORE
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("fenetre._taille_fenetre", e)
 
 
 def _ext_etat() -> dict:
@@ -469,8 +470,8 @@ def licences() -> list[dict]:
                 try:
                     texte = Path(dist.locate_file(f)).read_text(encoding="utf-8", errors="replace")[:20000]
                     break
-                except OSError:
-                    pass
+                except OSError as e:
+                    ignoree("fenetre.lire", e)
         sortie.append({"nom": nom, "version": dist.version or "", "licence": lic, "texte": texte})
     return sortie
 
@@ -705,10 +706,10 @@ def _programmes_ouverts() -> set[str]:
         for pid in pids:
             try:
                 noms.add(psutil.Process(pid).name().lower())
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as e:
+                ignoree("fenetre.chaque", e)
+    except Exception as e:
+        ignoree("fenetre.chaque", e)
     noms -= {"explorer.exe", "python.exe", "pythonw.exe", "windows-mcp.exe", "textinputhost.exe", "msedge.exe",
              "applicationframehost.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe"}
     return noms

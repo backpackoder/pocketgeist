@@ -503,7 +503,7 @@ Ne tape jamais de mot de passe ni de code.
             // sans bulle (réglage « Notifications seulement »), ⏸ est ici
             .apply { if (!terminee && !question && Pilotage.notificationsSeulement(contexte)) addAction(NotifDemandes.actionPause(contexte)) }
             .build()
-        try { nm.notify(NOTIF, n) } catch (_: SecurityException) { }
+        try { nm.notify(NOTIF, n) } catch (e: SecurityException) { Journal.ignoree("AgentIA.notifier", e) }
     }
 }
 

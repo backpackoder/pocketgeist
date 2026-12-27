@@ -584,4 +584,9 @@
     <string name="pg_app_liaison">Direct link</string>
     <string name="pg_app_liaison_oui">Linked without going through the account.</string>
     <string name="pg_app_liaison_non">So that the AI on this phone can use it.</string>
+    <string name="pg_coupure_canal">Interruptions</string>
+    <string name="pg_coupure_titre">Pocketgeist is turned off</string>
+    <string name="pg_coupure_texte">The phone turned off its accessibility access. Tap to turn it back on.</string>
+    <string name="pg_coupure_etape">The phone shut Pocketgeist down. Allow it to start automatically to prevent this.</string>
+    <string name="pg_coupure_remettre">The phone shut Pocketgeist down. Open Accessibility, choose Pocketgeist and turn it back on.</string>
 </resources>

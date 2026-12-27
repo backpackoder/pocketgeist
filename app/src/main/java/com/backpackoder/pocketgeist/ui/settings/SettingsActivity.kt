@@ -532,7 +532,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                 try {
                     val n = java.net.InetAddress.getByName(ip).canonicalHostName
                     if (n.isNotBlank() && n != ip && !n.first().isDigit() && !n.contains(':')) nomsAppareils[ip] = n.substringBefore('.')
-                } catch (_: Exception) { }
+                } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("SettingsActivity.chercherNoms", e) }
             }
             if (nomsAppareils.isNotEmpty()) runOnUiThread { afficherAppareils() }
         }.start()

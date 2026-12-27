@@ -176,7 +176,7 @@ object Fichiers {
                 putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(f.path))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
             }, null)?.use { if (it.moveToFirst()) it.getLong(0) else null }
-            if (id != null) try { c.contentResolver.delete(ContentUris.withAppendedId(uriFichiers, id), null, null) } catch (_: Exception) { }
+            if (id != null) try { c.contentResolver.delete(ContentUris.withAppendedId(uriFichiers, id), null, null) } catch (e: Exception) { Journal.ignoree("Fichiers.supprimer", e) }
             android.media.MediaScannerConnection.scanFile(c, arrayOf(f.path), null, null)
             octets += taille
             faits.put(JSONObject().put("chemin", f.path.removePrefix(racine.path + "/")).put("taille", taille).apply { if (id != null) put("id", id) })

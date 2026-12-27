@@ -19,6 +19,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 APPLI = "Pocketgeist.Desktop"
 GROUPE = "demandes"
@@ -176,8 +177,8 @@ def _ouvrier() -> None:
     """Un seul fil exécute les scripts, dans l'ordre (retirer l'ancienne avant de montrer la nouvelle)."""
     try:
         _inscrire_appli()
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("notifications._ouvrier", e)
     while True:
         script = _file.get()
         try:
@@ -198,8 +199,8 @@ def ouvrir_cible(cible: str) -> None:
 
             if extension.montrer_page_de_travail():
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("notifications.ouvrir_cible", e)
         return  # le geste est à faire sur l'écran : la fenêtre Pocketgeist le cacherait ; la bulle dit quoi faire
     fenetre.ouvrir(cible if cible in CIBLES else "accueil")
 
@@ -214,8 +215,8 @@ def demarrer() -> None:
         while True:
             try:
                 suivi.tic(demande_actuelle(pg.seance), active=bool(pg.R.get("notif_demandes", True)))
-            except Exception:
-                pass
+            except Exception as e:
+                ignoree("notifications.boucle", e)
             time.sleep(0.5)
 
     threading.Thread(target=_ouvrier, daemon=True, name="pg-notifications").start()

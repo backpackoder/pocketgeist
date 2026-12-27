@@ -11,6 +11,7 @@ import threading
 import time
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 _icone = None
 
@@ -90,8 +91,8 @@ def _lancer() -> None:
                     dernier = e
                     _icone.title = e
                     _icone.update_menu()
-            except Exception:
-                pass
+            except Exception as e:
+                ignoree("plateau.suivre", e)
 
     threading.Thread(target=suivre, name="pocketgeist-plateau-etat", daemon=True).start()
     try:

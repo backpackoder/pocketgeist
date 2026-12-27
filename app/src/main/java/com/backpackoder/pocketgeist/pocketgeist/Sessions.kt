@@ -52,7 +52,7 @@ object Sessions {
                 for (j in 0 until m.length()) m.getJSONObject(j).let { msgs.add(Message(it.optString("role"), it.optString("texte"), it.optLong("date"), it.optString("details"))) }
                 liste.add(Session(s.optString("id"), s.optLong("debut"), s.optString("serveur"), s.optString("etat"), msgs, s.optString("lieu")))
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Journal.ignoree("Sessions.toutes", e) }
         cache = liste
         return liste
     }

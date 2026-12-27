@@ -25,6 +25,7 @@ import uuid
 from ctypes import wintypes
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 FICHIER_CLE = _pg.DOSSIER / "assistant-cle.bin"
 FICHIER_SESSIONS = _pg.DOSSIER / "assistant-sessions.json"
@@ -284,8 +285,8 @@ def _sessions() -> list[dict]:
 def _ecrire(sessions: list[dict]) -> None:
     try:
         FICHIER_SESSIONS.write_text(json.dumps(sessions[-100:], ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as e:
+        ignoree("assistant._ecrire", e)
 
 
 def _session(sessions: list[dict], sid: str | None) -> dict | None:
@@ -608,5 +609,5 @@ async def _boucle_compatible(sid: str) -> str:
 async def _fin(mcp) -> None:
     try:
         await mcp.call_tool("EndSession", {}, raise_on_error=False)
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("assistant._fin", e)

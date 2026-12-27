@@ -96,7 +96,7 @@ object Connecteur {
         // le nom de l'appareil, pour que l'IA le reconnaisse parmi plusieurs (inscriptions d'avant la 1.23)
         if (!prefs(c).getBoolean("nomme", false)) try {
             appel(c, "/appareil/nom", true, JSONObject().put("nom", nomAppareil(c))); prefs(c).edit().putBoolean("nomme", true).apply()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Journal.ignoree("Connecteur.inscrire", e) }
     }
 
     /** Le nom que la personne a donné à son téléphone (Paramètres → À propos), sinon la marque et le modèle. */
@@ -155,7 +155,7 @@ object Connecteur {
 
     private fun garderEnVie(cl: WebSocketClient) {
         principal.postDelayed({
-            if (client === cl && cl.isOpen) { try { cl.send("ping") } catch (_: Exception) { }; garderEnVie(cl) }
+            if (client === cl && cl.isOpen) { try { cl.send("ping") } catch (e: Exception) { Journal.ignoree("Connecteur.garderEnVie", e) }; garderEnVie(cl) }
         }, 45_000L)
     }
 
@@ -169,7 +169,7 @@ object Connecteur {
                 val c = appli
                 val r = JSONObject().put("relie", c != null && Distant.relie(c)).put("nom", Distant.nom)
                     .put("copies", c != null && MonCloud.relie(c))   // il sait joindre les navigateurs en plus du cloud
-                try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
+                try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (e: Exception) { Journal.ignoree("Connecteur.executer", e) }
                 return
             }
             "liaison/confirmer" -> {
@@ -180,9 +180,9 @@ object Connecteur {
                     try {
                         c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("pocketgeist://approuver?d=$dem"))
                             .setPackage(c.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (_: Exception) { }
+                    } catch (e: Exception) { Journal.ignoree("Connecteur.executer", e) }
                 }
-                try { cl.send(JSONObject().put("id", id).put("result", JSONObject().put("ok", true)).toString()) } catch (_: Exception) { }
+                try { cl.send(JSONObject().put("id", id).put("result", JSONObject().put("ok", true)).toString()) } catch (e: Exception) { Journal.ignoree("Connecteur.executer", e) }
                 return
             }
             "distant/appel" -> {
@@ -190,7 +190,7 @@ object Connecteur {
                 val p = d.optJSONObject("params") ?: JSONObject()
                 Thread({
                     val r = Distant.appelIA(c, p.optString("action"), p.optJSONObject("donnees") ?: JSONObject(), p.optString("navigateur"))
-                    try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (_: Exception) { }
+                    try { cl.send(JSONObject().put("id", id).put("result", r).toString()) } catch (e: Exception) { Journal.ignoree("Connecteur.executer", e) }
                 }, "pg-distant-relais").apply { isDaemon = true; start() }
                 return
             }
@@ -205,7 +205,7 @@ object Connecteur {
             } catch (e: Exception) { JSONObject().put("status", "error").put("error", e.message ?: "erreur").toString() }
             JSONObject().put("id", id).put("result", try { JSONObject(r) } catch (_: Exception) { r })
         }
-        try { cl.send(reponse.toString()) } catch (_: Exception) { }
+        try { cl.send(reponse.toString()) } catch (e: Exception) { Journal.ignoree("Connecteur.executer", e) }
     }
 
     /** Code à 6 chiffres (2 minutes) à taper dans la page de connexion de l'appli Claude. */
@@ -238,7 +238,7 @@ object Connecteur {
 
     /** La personne a refusé la liaison : la page de connexion l'affiche et rien n'est relié. */
     fun refuser(c: Context, demande: String) {
-        try { appel(c, "/appareil/refuser", true, JSONObject().put("demande", demande)) } catch (_: Exception) { }
+        try { appel(c, "/appareil/refuser", true, JSONObject().put("demande", demande)) } catch (e: Exception) { Journal.ignoree("Connecteur.refuser", e) }
     }
 
     // ---- Compte Pocketgeist (16/12/2026) : e-mail + code reçu par mail ; relie les appareils d'une même personne ----

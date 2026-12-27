@@ -81,7 +81,7 @@ object NavigateurSeances {
         if (!effacerProfil(id)) {
             try {
                 androidx.webkit.ProfileStore.getInstance().getProfile(profil(id))?.let { it.cookieManager.removeAllCookies(null); it.cookieManager.flush(); it.webStorage.deleteAllData() }
-            } catch (_: Exception) { }
+            } catch (e: Exception) { Journal.ignoree("NavigateurSeances.supprimer", e) }
             val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             p.edit().putStringSet("a_effacer", p.getStringSet("a_effacer", emptySet())!! + id).apply()
         }

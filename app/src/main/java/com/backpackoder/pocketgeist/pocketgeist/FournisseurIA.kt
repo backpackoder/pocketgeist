@@ -175,7 +175,7 @@ object FournisseurIA {
             if (r.cle.isNotBlank()) c.setRequestProperty("Authorization", "Bearer ${r.cle}")
             c.outputStream.use { it.write("{}".toByteArray()) }
             c.responseCode; c.disconnect()
-        } catch (_: Exception) { }
+        } catch (e: Exception) { Journal.ignoree("FournisseurIA.arreterServeur", e) }
     }
 
     /** Test du relais sans lancer de tâche : GET /etat. */

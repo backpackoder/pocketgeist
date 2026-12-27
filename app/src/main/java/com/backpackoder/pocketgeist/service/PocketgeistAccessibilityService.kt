@@ -256,6 +256,7 @@ class PocketgeistAccessibilityService : AccessibilityService(), ConfigManager.Co
         super.onServiceConnected()
         instance = this
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.attacher(this)
+        com.backpackoder.pocketgeist.pocketgeist.Coupures.serviceDemarre(this)
         com.backpackoder.pocketgeist.pocketgeist.MiseAJour.planifier(this)
 
         serviceInfo = AccessibilityServiceInfo().apply {
@@ -1451,6 +1452,8 @@ class PocketgeistAccessibilityService : AccessibilityService(), ConfigManager.Co
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        com.backpackoder.pocketgeist.pocketgeist.Coupures.serviceDetache(this,
+            com.backpackoder.pocketgeist.pocketgeist.Pilotage.paquetDeReglages(currentPackageName))
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.detacher(this)
         // The framework unbinds when the service is disabled/torn down. Drop the
         // singleton so getInstance() can't hand callers a service whose a11y

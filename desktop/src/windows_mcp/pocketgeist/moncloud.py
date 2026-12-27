@@ -27,6 +27,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist.erreurs import ignoree
 
 # le titre des fenêtres du cloud (FR, EN, ES), tel que l'écrit sa page : un écran seul, ou Mon cloud entier
 _ECRANS = {"navigateur": ("Navigateur", "Browser", "Navegador"), "telephone": ("Téléphone", "Phone", "Teléfono"),
@@ -269,8 +270,8 @@ def lien_connexion(suite: str = "") -> str:
         lien = str(r.get("lien") or "")
         if statut == 200 and lien.startswith("/connexion?") and len(lien) < 400 and "//" not in lien:
             return a + lien
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("moncloud.lien_connexion", e)
     return a + suite
 
 
@@ -321,8 +322,8 @@ def ranger() -> None:
         h = fenetre()
         if h:
             ctypes.windll.user32.ShowWindow(h, 6)  # SW_MINIMIZE
-    except Exception:
-        pass
+    except Exception as e:
+        ignoree("moncloud.ranger", e)
 
 
 def _mettre_devant(h: int, agrandir: bool) -> None:
@@ -351,8 +352,8 @@ def ouvrir_fenetre(vue: str = "") -> dict:
     if h:
         try:
             _mettre_devant(h, False)
-        except Exception:
-            pass
+        except Exception as e:
+            ignoree("moncloud.ouvrir_fenetre", e)
         return {"ok": True}
     if time.monotonic() - _lance_a < 8:  # elle s'ouvre encore
         return {"ok": True}
@@ -375,8 +376,8 @@ def ouvrir_fenetre(vue: str = "") -> dict:
             if h:
                 try:
                     _mettre_devant(h, True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    ignoree("moncloud.agrandir_quand_prete", e)
                 return
 
     threading.Thread(target=agrandir_quand_prete, daemon=True).start()
