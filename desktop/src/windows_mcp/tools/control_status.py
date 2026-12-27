@@ -116,6 +116,28 @@ def register(mcp, *, get_desktop, get_analytics):
 
 
     @mcp.tool(
+        name="NavigateurCloud",
+        description=(
+            "Pocketgeist Desktop: the user's cloud browser (on their server, with their accounts). Only for a request they wrote "
+            "in the Pocketgeist window. action: ouvrir {adresse}, lire {}, cliquer {n or texte}, ecrire {n or champ, texte}, "
+            "choisir {n, option}, touche {nom}, defiler {vers}, retour, a_toi {texte}, aide (full list), terminer when done; "
+            "donnees = its parameters. Every action returns the page."
+        ),
+        annotations=ToolAnnotations(
+            title="NavigateurCloud",
+            readOnlyHint=False,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=True,
+        ),
+    )
+    def navigateur_cloud_tool(action: str, donnees: dict | None = None, navigateur: str = "", annonce: str = "") -> str:
+        from windows_mcp.pocketgeist import assistant
+
+        return assistant.cloud(action, {**(donnees or {}), **({"annonce": annonce} if annonce else {})}, navigateur)
+
+
+    @mcp.tool(
         name="Question",
         description=(
             "Pocketgeist Desktop: you need a decision or an information from the user during the task (an unexpected case, "

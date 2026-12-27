@@ -314,6 +314,21 @@ def executer(args, telephone, but, mode, limite_minutes, session="", contexte=""
             "tokens_entree": jetons["input_tokens"], "tokens_sortie": jetons["output_tokens"], "tokens_cache": jetons["cache"]}
 
 
+def demande_du_pc(but, d):
+    """Une demande écrite sur un PC : l'endroit choisi (ce PC, le navigateur du cloud par son outil NavigateurCloud, ou au choix)
+    et le début de la conversation, devant la demande."""
+    lieu = str(d.get("lieu") or "")
+    ou = ""
+    if LIEU_VALIDE.match(lieu) and lieu.startswith("nav:"):
+        ou = "Work only with the NavigateurCloud tool (the user's cloud browser), not on this PC; finish with its action terminer."
+    elif d.get("navigateur") is True and lieu != "pc":
+        ou = ("If the whole request can be done on a website and needs neither the files nor the programs of this PC, do it with the "
+              "NavigateurCloud tool (the user's cloud browser) without touching this PC, and finish with its action terminer.")
+    contexte = str(d.get("contexte") or "")[:4000]
+    avant = "\n\n".join(x for x in (ou, "Earlier in this conversation:\n" + contexte if contexte else "") if x)
+    return avant + "\n\nRequest: " + but if avant else but
+
+
 def executer_pc(args, nom, but, limite_minutes, session="", modele=""):
     """Tâche envoyée par l'assistant de Pocketgeist Desktop : faite sur ce PC par pc_faire.py (Claude Code avec
     seulement les outils de Pocketgeist Desktop). Même réponse que pour un téléphone."""
@@ -438,7 +453,7 @@ def creer_gestionnaire(args):
                 except (TypeError, ValueError):
                     budget = 0.0
                 if nom.startswith("pc:"):
-                    self.repondre(200, executer_pc(args, nom[3:], but, limite, str(demande.get("session") or ""),
+                    self.repondre(200, executer_pc(args, nom[3:], demande_du_pc(but, demande), limite, str(demande.get("session") or ""),
                                                    str(demande.get("modele") or "").strip().lower()))
                     return
                 self.repondre(200, tache_telephone(args, nom, but, demande, limite, budget))

@@ -83,7 +83,7 @@ class TestTable(unittest.TestCase):
         self.assertEqual(pr.LECTURES, {"Snapshot", "Screenshot", "Scrape", "WaitFor"})
         self.assertEqual(pr.SORTIES, {"App", "Navigateur", "Shortcut", "Wait", "DisplayInventory"})
         self.assertEqual(pg.SANS_ECRAN, {"Commande", "AToi", "Autoriser", "ControlStatus", "EndSession", "Notification",
-                                         "Question"})
+                                         "NavigateurCloud", "Question"})
         self.assertEqual(pg.SANS_SOURIS, pg.SANS_ECRAN | {"Page", "Snapshot", "Screenshot", "Scrape", "DisplayInventory",
                                                           "Wait", "WaitFor"})
         # chaque geste ou lecture de l'écran passe par protections.verifier (rien entre les deux)

@@ -29,6 +29,7 @@ OUTILS: dict[str, str] = {
     "Question": TECHNIQUE,
     "Autoriser": TECHNIQUE,
     "Commande": COMMANDE,
+    "NavigateurCloud": TECHNIQUE,  # le navigateur du cloud, pour l'assistant de l'appli seulement ; l'accord est demandé là-bas
     "Navigateur": ACTION,  # ouvre une séance du navigateur de ce PC (navigateur.py) : comme lancer une appli
     # tools/notification.py
     "Notification": TECHNIQUE,
@@ -72,8 +73,9 @@ PAGE_ACTIONS: dict[str, str] = {
 }
 
 # ---- précisions, chacune limitée aux outils de la table ------------------------------------------------------------
-# ni accord, ni annonce, ni prise de main : on peut toujours demander l'état ou finir sa séance
-HORS_SEANCE = frozenset({"ControlStatus", "EndSession"})
+# ni accord, ni annonce, ni prise de main : on peut toujours demander l'état ou finir sa séance ; NavigateurCloud ne touche
+# pas à ce PC (il refuse hors d'une demande écrite dans l'appli, et le navigateur du cloud demande son propre accord)
+HORS_SEANCE = frozenset({"ControlStatus", "EndSession", "NavigateurCloud"})
 # lisent ce que montre l'écran : refusées dans une appli interdite (WaitFor aussi : son texte attendu sert de sonde)
 LECTURES_DE_CONTENU = frozenset({"Snapshot", "Screenshot", "Scrape", "WaitFor"})
 # outils d'action qui ont leurs propres règles dans protections.verifier (App : lancer ou changer de fenêtre)
