@@ -1024,7 +1024,7 @@ def _boucle_tk() -> None:
         if not _pg.R.get("aide_visible", True):
             return t("Ctrl+Alt+H montrer les raccourcis", "Ctrl+Alt+H show the shortcuts", "Ctrl+Alt+H mostrar los atajos")
         if s.demande_droit:
-            return t("Ctrl+Alt+Y cette séance · Ctrl+Alt+A toujours · Ctrl+Alt+N non",
+            return t("Ctrl+Alt+Y cette session · Ctrl+Alt+A toujours · Ctrl+Alt+N non",
                      "Ctrl+Alt+Y this session · Ctrl+Alt+A always · Ctrl+Alt+N no",
                      "Ctrl+Alt+Y esta sesión · Ctrl+Alt+A siempre · Ctrl+Alt+N no")
         if s.demande_en_cours():

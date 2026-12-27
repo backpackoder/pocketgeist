@@ -57,8 +57,9 @@ class AppareilsPage(private val a: Activity) {
 
         e.section(a.getString(R.string.pg_app_cet_appareil))
         val monNom = moi?.optString("nom").orEmpty().ifBlank { Connecteur.nomDeCetAppareil(a) }
-        // la personne a déjà son téléphone en main : rien à ouvrir ici, seulement ses options (27/12/2026)
-        carte("telephone", monNom, null, true, emptyList()) { optionsIci(monNom, moi) }
+        // son écran, on l'a en main ; son navigateur s'ouvre comme celui des autres appareils, sur la dernière session
+        carte("telephone", monNom, null, true, listOf(Ecran.BoutonAppareil(R.drawable.ic_t_globe, a.getString(R.string.pg_app_navigateur)) {
+            a.startActivity(Intent(a, NavigateurActivity::class.java)) }), moi?.let { m -> { optionsIci(m) } })
 
         e.section(a.getString(R.string.pg_app_autres_appareils))
         val avant = e.colonne.childCount
@@ -107,7 +108,8 @@ class AppareilsPage(private val a: Activity) {
             a.startActivity(Intent(a, VoirActivity::class.java).putExtra(VoirActivity.ADRESSE, Distant.voir(a)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
         carte("cloud", nom.ifBlank { a.getString(R.string.pg_app_cloud_titre) }, if (enLigne) null else a.getString(R.string.pg_compte_hors_ligne), enLigne || direct, boutons,
-            if (duCompte != null) ({ compte.options(duCompte) { rafraichir() } }) else if (direct) ({ RelierCloud.ouvrir(a) { rafraichir() } }) else null)
+            if (duCompte != null) ({ compte.options(duCompte, listOf(Feuille.Ligne(R.drawable.ic_t_lien, a.getString(R.string.pg_app_liaison),
+                a.getString(if (direct) R.string.pg_app_liaison_oui else R.string.pg_app_liaison_non)) { RelierCloud.ouvrir(a) { rafraichir() } })) { rafraichir() } }) else if (direct) ({ RelierCloud.ouvrir(a) { rafraichir() } }) else null)
     }
 
     /** Un autre téléphone ou PC du compte : son écran ; ce qui manque pour l'ouvrir se dit au toucher. */
@@ -156,21 +158,19 @@ class AppareilsPage(private val a: Activity) {
         }
     }
 
-    /** « ⋯ » de cet appareil : qui peut le piloter, les séances de son navigateur, son nom. */
-    private fun optionsIci(nom: String, moi: JSONObject?) {
-        val vue = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        if (Connecteur.compte(a).isNotBlank()) reglagesPartage(vue)
-        val actions = mutableListOf(Feuille.Action("🌐", a.getString(R.string.pg_app_seances), Feuille.Genre.SECONDAIRE) { feuilleSeances() })
-        if (moi != null) actions += Feuille.Action("✏️", a.getString(R.string.pg_compte_renommer), Feuille.Genre.SECONDAIRE) { compte.renommer(moi) { rafraichir() } }
-        Feuille.ouvrir(a, nom, null, vue = vue, actions = actions, annuler = a.getString(R.string.pg_feuille_fermer))
+    /** « ⋯ » de cet appareil : qui peut le piloter, et son nom. */
+    private fun optionsIci(moi: JSONObject) {
+        val haut = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        reglagesPartage(e.menu(haut))
+        compte.options(moi, haut = haut) { rafraichir() }
     }
 
     /** Le droit de piloter ce téléphone depuis les autres appareils du compte, avec ou sans demande à chaque fois. */
     private fun reglagesPartage(dans: LinearLayout) {
-        val permis = e.interrupteur(dans, a.getString(R.string.pg_partage_reglage), a.getString(R.string.pg_partage_reglage_detail))
+        val permis = e.interrupteurMenu(dans, a.getString(R.string.pg_partage_reglage), a.getString(R.string.pg_partage_reglage_detail))
         val sousBoite = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         dans.addView(sousBoite)
-        val sans = e.interrupteur(sousBoite, a.getString(R.string.pg_partage_sans_demander), a.getString(R.string.pg_partage_sans_demander_detail))
+        val sans = e.interrupteurMenu(sousBoite, a.getString(R.string.pg_partage_sans_demander), a.getString(R.string.pg_partage_sans_demander_detail))
         permis.isChecked = Partage.actif(a); sans.isChecked = Partage.sansDemander(a)
         sousBoite.visibility = if (permis.isChecked) View.VISIBLE else View.GONE
         permis.setOnCheckedChangeListener { _, oui ->
@@ -187,49 +187,6 @@ class AppareilsPage(private val a: Activity) {
                 actions = listOf(Feuille.Action("⚠", a.getString(R.string.pg_avert_activer), Feuille.Genre.DANGER) { Partage.regler(a, sansDemander = true) }),
                 surAbandon = { retour = true; sans.isChecked = false })
         }
-    }
-
-    // ---- les séances du navigateur de ce téléphone ----
-
-    /** [id] null : la dernière séance utilisée (créée si besoin), au même endroit qu'en la quittant. */
-    private fun ouvrirSeance(id: String?) =
-        a.startActivity(Intent(a, NavigateurActivity::class.java).apply { if (id != null) putExtra(NavigateurActivity.EXTRA_SEANCE, id) })
-
-    private fun feuilleSeances() {
-        val liste = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        lateinit var feuille: Feuille.Ouverte
-        val seances = NavigateurSeances.toutes(a)
-        if (seances.isNotEmpty()) e.menu(liste).let { m ->
-            for (s in seances) e.ligneMenu(m, R.drawable.ic_t_globe, s.nom, sous = s.titre.ifBlank { android.net.Uri.parse(s.adresse).host ?: s.adresse },
-                fin = Triple(R.drawable.ic_t_points, a.getString(R.string.pg_app_nav_options, s.nom)) { feuille.fermer(); optionsSeance(s) }) { feuille.fermer(); ouvrirSeance(s.id) }
-        }
-        val defile = Feuille.defilant(a, liste, 0.4)
-        feuille = Feuille.ouvrir(a, a.getString(R.string.pg_app_seances),
-            a.getString(if (NavigateurActivity.profilsSepares()) R.string.pg_app_nav_detail else R.string.pg_app_nav_detail_commun), vue = defile,
-            actions = listOf(Feuille.Action("➕", a.getString(R.string.pg_app_nav_nouvelle)) {
-                ouvrirSeance(NavigateurSeances.creer(a, a.getString(R.string.pg_nav_seance)).id)
-            }), annuler = a.getString(R.string.pg_feuille_fermer))
-    }
-
-    private fun optionsSeance(s: NavigateurSeances.Seance) {
-        Feuille.ouvrir(a, s.nom, null, actions = listOf(
-            Feuille.Action("✏️", a.getString(R.string.pg_app_nav_renommer), Feuille.Genre.SECONDAIRE) { renommer(s) },
-            Feuille.Action("🗑", a.getString(R.string.pg_app_nav_supprimer), Feuille.Genre.SECONDAIRE) { confirmerSuppression(s) },
-        ))
-    }
-
-    private fun renommer(s: NavigateurSeances.Seance) {
-        val champ = Feuille.champ(a, a.getString(R.string.pg_app_nav_nom), s.nom)
-        Feuille.ouvrir(a, a.getString(R.string.pg_app_nav_renommer), null, vue = champ, actions = listOf(
-            Feuille.Action("💾", a.getString(R.string.pg_app_nav_enregistrer)) {
-                champ.text.toString().trim().takeIf { it.isNotEmpty() }?.let { NavigateurSeances.renommer(a, s.id, it) }; feuilleSeances()
-            }))
-        champ.requestFocus()
-    }
-
-    private fun confirmerSuppression(s: NavigateurSeances.Seance) {
-        Feuille.ouvrir(a, a.getString(R.string.pg_app_nav_supprimer_titre, s.nom), a.getString(R.string.pg_app_nav_supprimer_detail), actions = listOf(
-            Feuille.Action("🗑", a.getString(R.string.pg_app_nav_supprimer), Feuille.Genre.DANGER) { NavigateurSeances.supprimer(a, s.id); feuilleSeances() }))
     }
 
     // ---- la vie de l'onglet ----

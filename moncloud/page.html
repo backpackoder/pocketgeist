@@ -132,6 +132,19 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   body.plein .piste { padding:0; }
   body.plein .ecran { border-radius:0; border:0; box-shadow:none; }
   body.seul .message { color:#d8d3ca; }
+  body:not(.seul) #bouton-sessions { display:none; }
+  @media (max-width:430px) { body.seul #barre-bas { gap:6px; } body.seul #barre-zoom { gap:0; } body.seul #barre-zoom b { min-width:48px; font-size:14px; } }
+  /* les sessions : toucher la ligne l'ouvre */
+  .session { display:flex; align-items:center; border-bottom:1px solid var(--trait); }
+  .session:last-of-type { border-bottom:0; }
+  .session button { border:0; background:none; color:var(--texte); font:inherit; cursor:pointer; border-radius:12px; min-height:58px; }
+  .session button:active { background:var(--fond); } .session button:disabled { opacity:.45; }
+  .session .aller { flex:1; min-width:0; display:flex; align-items:center; gap:14px; padding:8px 4px; text-align:left; }
+  .session .aller svg { width:22px; height:22px; flex:none; color:var(--bouton); }
+  body.seul #f-appareils h2 svg { display:none; }
+  .session .aller span { min-width:0; } .session b { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .session small { display:block; color:var(--doux); font-size:13px; line-height:1.3; }
+  .session .geste { width:44px; flex:none; display:grid; place-items:center; color:var(--doux); } .session .geste svg { width:19px; height:19px; }
 
 
 
@@ -401,6 +414,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
 <div id="defilement"><i></i></div>
 <nav id="barre-bas">
   <button class="rond" id="bouton-plein"></button>
+  <button class="rond" id="bouton-sessions"></button>
   <div id="barre-zoom">
     <span class="etiquette"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-t="zoom"></span></span>
     <button class="rond" id="zoom-moins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-4-4"/></svg></button>
@@ -744,7 +758,7 @@ const OPTIONS = new URLSearchParams(location.search);
 let vue = OPTIONS.get('vue') || localStorage.getItem('vue') || 'navigateur';
 if (!/^(navigateur|telephone)(-[0-9]{1,2})?$/.test(vue)) vue = 'navigateur';
 // ouvert depuis une appli Pocketgeist sur un seul écran (27/12/2026) : « Navigateur » n'ouvre que le navigateur, « Téléphone »
-// que le téléphone ; ni titre, ni onglets. « ⋯ » en bas : les séances de cet écran, l'éteindre, le redémarrer.
+// que le téléphone ; ni titre, ni onglets. « ⋯ » en bas : le redémarrer, l'éteindre ; à côté, ses sessions.
 const SEUL = OPTIONS.get('seul') === '1';
 if (SEUL) document.body.classList.add('plein', 'seul');
 const estTel = id => String(id).startsWith('telephone');   // un téléphone (le principal ou un en plus)
@@ -758,6 +772,7 @@ const ICONES = {
   marche: '<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',
   oeil: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   redemarrer: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>', point: '<circle cx="12" cy="12" r="3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   seances: '<rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 7V5a1.500 1.500 0 0 1 1.500-1.500h11A1.500 1.500 0 0 1 21 5v9.500a1.500 1.500 0 0 1-1.500 1.500H17"/>',
   crayon: '<path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19l-4 1z"/>', corbeille: '<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7"/>',
   telephone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/>'
@@ -837,6 +852,7 @@ function texteEtat(id) {
   const a = ap(id), ici = id === vue;
   const vu = ici && occupe === 'allumer' ? 'demarrage' : a.etat;
   const toujours = id === 'telephone' ? etat.reglages.tel_toujours : id === 'navigateur' ? etat.reglages.toujours : false;
+  if (SEUL) return vu === 'allume' || vu === 'eteint' ? ta('s_' + vu) : t(vu);
   let st = (ici && occupe === 'eteindre') || a.occupe === 'eteindre' ? t('arret') : t(vu);
   if (vu !== 'eteint' && vu !== 'absent') st += ' · ' + (toujours ? t('toujours_court') : a.eteint_dans_min != null ? t('eteint_dans', duree(a.eteint_dans_min)) : '');
   return st.replace(/ · $/, '');
@@ -951,6 +967,7 @@ function afficher(e) {
     ecran.classList.remove('visible');
     $('texte-message').textContent = vu === 'demarrage' ? td('msg_demarrage') : vu === 'absent' ? td('msg_absent') : td('msg_eteint');
   }
+  if (sessionsAvant) ouvrirNouvelle();
 }
 
 // Durée au choix (comme dans un agenda) : un nombre et une unité. Enregistrée en minutes.
@@ -1040,9 +1057,8 @@ function ouvrirInfo() {   // feuille « Options » de l'appareil regardé
     e.innerHTML = svg(ic) + '<span></span>'; e.querySelector('span').textContent = x;
     e.onclick = () => apres(fn); b.appendChild(e);
   };
-  if (SEUL) bouton('seances', ta('seances'), '', ouvrirAppareils);
-  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? td('b_allumer') : td('b_eteindre'), '', marcheArret);
   if (a.etat === 'allume' || a.etat === 'demarrage') bouton('redemarrer', td('b_redemarrer'), '', confirmerRedemarrer);
+  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? td('b_allumer') : td('b_eteindre'), '', marcheArret);
   ouvrir('f-info');
 }
 $('bandeau').querySelector('.txt').onclick = ouvrirInfo;
@@ -1108,30 +1124,30 @@ $('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexio
 $('r-historique').onclick = () => apres(ouvrirHistorique);
 // ----- plusieurs navigateurs et téléphones (16/12/2026) : chacun avec ses connexions, ou une copie du principal -----
 const TA = {
-  fr: { seances: 'Séances', principale: 'Séance principale', titre: 'Appareils de ce cloud', plus: 'Appareils', ajouter: 'Ajouter', nav_vierge: 'Nouvelle séance vierge', nav_copie: 'Nouvelle séance avec les mêmes comptes',
+  fr: { s_allume: 'Allumée', s_eteint: 'Éteinte', seances: 'Sessions', principale: 'Session principale', titre: 'Appareils de ce cloud', plus: 'Appareils', ajouter: 'Ajouter', nav_vierge: 'Nouvelle session vierge', nav_copie: 'Nouvelle, avec les mêmes comptes',
     tel_vierge: 'Téléphone vierge', tel_copie: 'Copie du téléphone', voir: 'Ouvrir', renommer: 'Renommer', supprimer: 'Supprimer',
-    nav_n: n => 'Séance ' + n, tel_n: n => 'Téléphone ' + n, creation: 'Création en cours… (une copie prend quelques minutes)',
-    d_vierge: 'Aucun compte connecté.', d_copie: 'Copie de la séance principale, qui se ferme pendant la copie puis se rouvre.',
+    nav_n: n => 'Session ' + n, tel_n: n => 'Téléphone ' + n, creation: 'Création en cours…',
+    d_vierge: 'Aucun compte connecté.', d_copie: 'La session principale se ferme quelques secondes, le temps de la copie.',
     d_tel_vierge: 'Un Android neuf.', d_tel_copie: 'Les mêmes applis et comptes que le principal (il doit être éteint).',
     tel_unique: 'Un seul téléphone sur ce serveur : son noyau n\'a qu\'un jeu binder pour Android. Avec binderfs (noyau Linux récent), chaque téléphone a le sien.',
     q_supprimer: n => 'Supprimer « ' + n + ' » ? Ses données (connexions aux sites, ou applis et comptes) sont effacées ; les téléchargements partagés restent.',
     nom: 'Nom', enregistrer: 'Enregistrer', oui: 'Supprimer', non: 'Annuler',
-    e: { base_allumee: 'Quelqu\'un se sert de la séance principale : elle ne se copie pas pendant ce temps.', trop: 'Huit au plus par genre.',
+    e: { base_allumee: 'Quelqu\'un se sert de la session principale : elle ne se copie pas pendant ce temps.', trop: 'Huit au plus par genre.',
          telephone_unique: 'Un seul téléphone sur ce serveur.', creation_en_cours: 'Une création est déjà en cours.' } },
-  en: { seances: 'Sessions', principale: 'Main session', titre: 'Devices of this cloud', plus: 'Devices', ajouter: 'Add', nav_vierge: 'New blank session', nav_copie: 'New session with the same accounts',
+  en: { s_allume: 'On', s_eteint: 'Off', seances: 'Sessions', principale: 'Main session', titre: 'Devices of this cloud', plus: 'Devices', ajouter: 'Add', nav_vierge: 'New blank session', nav_copie: 'New, with the same accounts',
     tel_vierge: 'Blank phone', tel_copie: 'Copy of the phone', voir: 'Open', renommer: 'Rename', supprimer: 'Delete',
-    nav_n: n => 'Session ' + n, tel_n: n => 'Phone ' + n, creation: 'Creating… (a copy takes a few minutes)',
-    d_vierge: 'No account signed in.', d_copie: 'A copy of the main session, which closes during the copy and then reopens.',
+    nav_n: n => 'Session ' + n, tel_n: n => 'Phone ' + n, creation: 'Creating…',
+    d_vierge: 'No account signed in.', d_copie: 'The main session closes for a few seconds during the copy.',
     d_tel_vierge: 'A brand-new Android.', d_tel_copie: 'The same apps and accounts as the main one (it must be off).',
     tel_unique: 'Only one phone on this server: its kernel has a single binder set for Android. With binderfs (recent Linux kernel), each phone gets its own.',
     q_supprimer: n => 'Delete “' + n + '”? Its data (sign-ins to websites, or apps and accounts) is erased; shared downloads stay.',
     nom: 'Name', enregistrer: 'Save', oui: 'Delete', non: 'Cancel',
     e: { base_allumee: 'Someone is using the main session: it cannot be copied meanwhile.', trop: 'Eight at most of each kind.',
          telephone_unique: 'Only one phone on this server.', creation_en_cours: 'A creation is already in progress.' } },
-  es: { seances: 'Sesiones', principale: 'Sesión principal', titre: 'Dispositivos de esta nube', plus: 'Dispositivos', ajouter: 'Añadir', nav_vierge: 'Nueva sesión en blanco', nav_copie: 'Nueva sesión con las mismas cuentas',
+  es: { s_allume: 'Encendida', s_eteint: 'Apagada', seances: 'Sesiones', principale: 'Sesión principal', titre: 'Dispositivos de esta nube', plus: 'Dispositivos', ajouter: 'Añadir', nav_vierge: 'Nueva sesión en blanco', nav_copie: 'Nueva, con las mismas cuentas',
     tel_vierge: 'Teléfono en blanco', tel_copie: 'Copia del teléfono', voir: 'Abrir', renommer: 'Renombrar', supprimer: 'Eliminar',
-    nav_n: n => 'Sesión ' + n, tel_n: n => 'Teléfono ' + n, creation: 'Creando… (una copia tarda unos minutos)',
-    d_vierge: 'Ninguna cuenta conectada.', d_copie: 'Una copia de la sesión principal, que se cierra durante la copia y se vuelve a abrir.',
+    nav_n: n => 'Sesión ' + n, tel_n: n => 'Teléfono ' + n, creation: 'Creando…',
+    d_vierge: 'Ninguna cuenta conectada.', d_copie: 'La sesión principal se cierra unos segundos durante la copia.',
     d_tel_vierge: 'Un Android nuevo.', d_tel_copie: 'Las mismas apps y cuentas que el principal (debe estar apagado).',
     tel_unique: 'Un solo teléfono en este servidor: su núcleo solo tiene un juego binder para Android. Con binderfs (núcleo Linux reciente), cada teléfono tiene el suyo.',
     q_supprimer: n => '¿Eliminar «' + n + '»? Se borran sus datos (sesiones, o apps y cuentas); las descargas compartidas se quedan.',
@@ -1167,6 +1183,7 @@ function ouvrirAppareils() { $('appareils-titre').textContent = ta(SEUL ? 'seanc
 function dessinerAppareils(err) {
   if (!etat || !$('f-appareils').classList.contains('ouverte')) return;
   const c = $('appareils-corps'); c.innerHTML = '';
+  if (SEUL) return dessinerSessions(c, err);
   const ids = ['navigateur'].concat(telOk() ? ['telephone'] : []).concat((etat.extras || []).map(x => x.id)).filter(id => !SEUL || estTel(id) === estTel(vue));
   for (const id of ids) {
     const l = el('div', 'appareil-l'), x = ap(id);
@@ -1192,6 +1209,41 @@ function dessinerAppareils(err) {
     else c.appendChild(el('p', 'compte-texte', ta('tel_unique')));
   }
 }
+// ouvert seul : les sessions de cet écran, une ligne chacune ; la toucher l'ouvre (et l'allume si elle est éteinte)
+function dessinerSessions(c, err) {
+  const cr = (etat.copies || {}).creation || {};
+  const ligne = (icone, nom, sous, agir, inactif) => {
+    const l = el('div', 'session'), b = el('button', 'aller'); b.innerHTML = icone; b.disabled = !!inactif; b.onclick = agir;
+    const x = el('span'); x.append(el('b', null, nom)); if (sous) x.append(el('small', null, sous)); b.append(x); l.append(b); c.append(l); return l;
+  };
+  for (const id of [estTel(vue) ? 'telephone' : 'navigateur'].concat((etat.extras || []).map(x => x.id).filter(x => estTel(x) === estTel(vue)))) {
+    const l = ligne(id === vue ? svg('ok') : estTel(id) ? SVG_TEL : SVG_NAV, nomAppareil(id), texteEtat(id), () => ouvrirSession(id));
+    if (id.includes('-')) for (const [ic, titre, f] of [['crayon', 'renommer', renommerAppareil], ['corbeille', 'supprimer', supprimerAppareil]]) {
+      const g = el('button', 'geste'); g.innerHTML = svg(ic); g.title = g.ariaLabel = ta(titre) + ' : ' + nomAppareil(id); g.onclick = () => f(id); l.append(g);
+    }
+  }
+  const genre = estTel(vue) ? 'telephone' : 'navigateur', court = estTel(vue) ? 'tel' : 'nav';
+  if (genre === 'navigateur' || (etat.copies || {}).telephone_multiple) for (const mode of ['vierge', 'copie'])
+    ligne(svg('plus'), ta(court + '_' + mode), ta('d_' + (court === 'tel' ? 'tel_' : '') + mode), () => ajouterAppareil(genre, mode), cr.en_cours);
+  else c.append(el('p', 'compte-texte', ta('tel_unique')));
+  if (cr.en_cours) c.append(el('p', 'compte-texte', ta('creation')));
+  const e2 = err || (cr.erreur ? ((TA[langue] || TA.en).e[cr.erreur] || cr.erreur) : '');
+  if (e2) c.append(el('div', 'compte-err', e2));
+}
+async function ouvrirSession(id) {
+  if ($('f-appareils').classList.contains('ouverte')) fermerFeuille();
+  choisirVue(id);
+  if (dev() && dev().etat === 'eteint') await marcheArret();
+  else if (dev() && !dev().main) try { afficher(await api('main/essayer', {})); } catch (_) {}
+}
+let sessionsAvant = null;   // une session vient d'être demandée : dès qu'elle est prête, elle s'ouvre
+function ouvrirNouvelle() {
+  if (!sessionsAvant || ((etat.copies || {}).creation || {}).en_cours) return;
+  const n = (etat.extras || []).find(x => !sessionsAvant.includes(x.id));
+  if (n && occupe) return;
+  sessionsAvant = null;
+  if (n) ouvrirSession(n.id);
+}
 async function apiCopies(chemin, corps) {
   try {
     const r = await fetch('api/copies/' + chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qui, ...corps }) });
@@ -1200,7 +1252,9 @@ async function apiCopies(chemin, corps) {
   } catch (x) { return { erreur: 'reseau' }; }
 }
 async function ajouterAppareil(genre, mode) {
+  const avant = (etat.extras || []).map(x => x.id);
   const r = await apiCopies('ajouter', { genre, mode });
+  if (SEUL && !r.erreur) sessionsAvant = avant;
   if (r.navigateur) afficher(r);
   dessinerAppareils(r.erreur ? ((TA[langue] || TA.en).e[r.erreur] || r.erreur) : '');
 }
@@ -1470,10 +1524,12 @@ const ICONE_PLEIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICONE_SORTIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 const ICONE_POINTS = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
 function iconePlein() {
-  if (SEUL) { const o = $('bouton-plein'); if (!o.dataset.o) { o.dataset.o = 1; o.innerHTML = ICONE_POINTS + '<span class="etiquette"></span>'; o.title = o.ariaLabel = o.lastChild.textContent = t('options'); } return; }
+  if (SEUL) { const o = $('bouton-plein'); if (!o.dataset.o) { o.dataset.o = 1; o.innerHTML = ICONE_POINTS + '<span class="etiquette"></span>'; o.title = o.ariaLabel = o.lastChild.textContent = t('options'); const x = $('bouton-sessions'); x.title = x.ariaLabel = ta('seances'); } return; }
   const p = document.body.classList.contains('plein'), b = $('bouton-plein');
   b.innerHTML = (p ? ICONE_SORTIR : ICONE_PLEIN) + '<span class="etiquette"></span>';   // le texte : sur ordinateur seulement
   b.title = b.ariaLabel = b.lastChild.textContent = p ? t('sortir_plein') : t('plein'); }
+$('bouton-sessions').innerHTML = svg('seances');
+$('bouton-sessions').onclick = ouvrirAppareils;
 $('bouton-plein').onclick = () => SEUL ? ouvrirInfo() : document.body.classList.contains('plein')
   ? ((history.state && history.state.plein) ? history.back() : quitterPlein()) : entrerPlein();
 new MutationObserver(iconePlein).observe(document.body, { attributes: true, attributeFilter: ['class'] });

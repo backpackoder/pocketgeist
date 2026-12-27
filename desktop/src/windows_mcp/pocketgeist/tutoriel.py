@@ -197,7 +197,7 @@ def _etapes(s, panneau) -> None:
                        "pantalla (no en la burbuja), o pulsa una tecla: en cuanto haces clic o tecleas, la IA se pausa"))
         panneau.cible_tuto = None
         _attendre(lambda: s.pause == "utilisateur", s)
-        s.consigner(_t("✓ Bien vu : c'est en pause. Pendant une séance, un clic, une touche ou un mouvement de souris "
+        s.consigner(_t("✓ Bien vu : c'est en pause. Pendant une session, un clic, une touche ou un mouvement de souris "
                        "hors de la bulle met en pause (ici, seulement un clic ou une touche, pour que tu atteignes la "
                        "bulle) ; Ctrl+Alt+P met aussi en pause, Ctrl+Alt+S arrête l'IA. Appuie sur ▶ (entouré en orange) "
                        "pour reprendre",

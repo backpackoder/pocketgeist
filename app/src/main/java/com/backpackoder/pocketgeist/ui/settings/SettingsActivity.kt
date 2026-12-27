@@ -42,32 +42,12 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         e = Ecran(this)
 
 
-        val appareils = e.carte(getString(R.string.pg_section_appareils), getString(R.string.pg_appareils_detail))
-        listeAppareils = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        appareils.addView(listeAppareils)
-        afficherAppareils()
-        e.bouton(appareils, "🔗  " + getString(R.string.pg_appairer), plein = true) { appairer() }
-        e.note(appareils, getString(R.string.pg_mes_adresses, adressesDuTelephone().joinToString(", ").ifEmpty { "?" }))
-
-        val serveurs = e.carte(getString(R.string.pg_section_serveurs), getString(R.string.pg_serveurs_detail))
-        http = e.interrupteur(serveurs, getString(R.string.pg_serveur_http), getString(R.string.pg_http_detail))
-        http.setOnCheckedChangeListener { _, c -> if (!miseAJourEnCours) config.setSocketServerEnabledWithNotification(c) }
-        ws = e.interrupteur(serveurs, getString(R.string.pg_serveur_ws), getString(R.string.pg_ws_detail))
-        ws.setOnCheckedChangeListener { _, c -> if (!miseAJourEnCours) config.setWebSocketEnabledWithNotification(c) }
-        // Ports : rarement utiles, cachés derrière « Avancé »
-        val ports = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        val lienPorts = android.widget.TextView(this).apply {
-            text = getString(R.string.pg_ports_avance); textSize = 14f; setPadding(0, e.dp(12), 0, e.dp(4))
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_accent))
-            setOnClickListener { ports.visibility = if (ports.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
+        // chaque page est une suite de vues, construite ici puis montrée par montrerPage
+        fun page(construire: () -> Unit): List<android.view.View> {
+            val avant = e.colonne.childCount; construire()
+            return (avant until e.colonne.childCount).map { e.colonne.getChildAt(it) }
         }
-        serveurs.addView(lienPorts); serveurs.addView(ports)
-        ports.addView(android.widget.TextView(this).apply { text = getString(R.string.pg_serveur_http); textSize = 13f
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux)) })
-        e.champPort(ports, config.socketServerPort) { config.setSocketServerPortWithNotification(it) }
-        ports.addView(android.widget.TextView(this).apply { text = getString(R.string.pg_serveur_ws); textSize = 13f
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux)) })
-        e.champPort(ports, config.websocketPort) { config.setWebSocketPortWithNotification(it) }
+        val avance = page { pageAvance() }
 
         val perms = e.carte()
         batterie = e.interrupteur(perms, getString(R.string.pg_batterie), getString(R.string.pg_batterie_detail))
@@ -84,25 +64,6 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
             } else {
                 ouvrir(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
-        }
-
-        val jeton = e.carte(getString(R.string.pg_section_jeton), getString(R.string.pg_jeton_detail))
-        e.bouton(jeton, "📋  " + getString(R.string.pg_copier_jeton)) {
-            // le jeton est marqué sensible : Android ne l'affiche pas dans l'aperçu du presse-papiers ni ne le propose au clavier
-            val clip = android.content.ClipData.newPlainText("Pocketgeist", config.authToken)
-            clip.description.extras = android.os.PersistableBundle().apply {
-                if (android.os.Build.VERSION.SDK_INT >= 33) putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
-                putBoolean("android.content.extra.IS_SENSITIVE", true) // Android 12 et avant : la clé reconnue par les claviers
-            }
-            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
-            android.widget.Toast.makeText(this, R.string.pg_jeton_copie, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        e.bouton(jeton, "🔄  " + getString(R.string.pg_changer_jeton)) {
-            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_changer_jeton), getString(R.string.pg_changer_jeton_confirmer),
-                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🔄", getString(R.string.pg_changer_jeton), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
-                    config.regenererJeton()
-                    android.widget.Toast.makeText(this, R.string.pg_jeton_change, android.widget.Toast.LENGTH_LONG).show()
-                }))
         }
 
         val pilotage = e.carte()
@@ -180,72 +141,33 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                     }
                 })
         }
-        // Protections : ce que l'IA ne fait pas sans ta permission (chacune réglable, protégée par défaut)
-        val protections = e.carte()
-        val swInstall = e.interrupteur(protections, getString(R.string.pg_protection_install), getString(R.string.pg_protection_install_detail))
-        swInstall.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.installAutorise(this)
-        avecAvertissement(swInstall, R.string.pg_avert_install) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setInstallAutorise(this, it) }
-        val swMdp = e.interrupteur(protections, getString(R.string.pg_protection_mdp), getString(R.string.pg_protection_mdp_detail))
-        swMdp.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.motsDePasseAutorises(this)
-        avecAvertissement(swMdp, R.string.pg_avert_mdp) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setMotsDePasseAutorises(this, it) }
-        val swConnexion = e.interrupteur(protections, getString(R.string.pg_protection_connexion), getString(R.string.pg_protection_connexion_detail))
-        swConnexion.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.connexionAutorisee(this)
-        avecAvertissement(swConnexion, R.string.pg_avert_connexion) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setConnexionAutorisee(this, it) }
-        resumeApplis = e.note(protections, "")
-        e.bouton(protections, "📱  " + getString(R.string.pg_applis_titre)) { startActivity(Intent(this, ApplisActivity::class.java)) }
-        val swReglages = e.interrupteur(protections, getString(R.string.pg_reglages_ia), getString(R.string.pg_reglages_ia_detail))
-        swReglages.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesAutorises(this)
-        avecAvertissement(swReglages, R.string.pg_avert_reglages) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setReglagesAutorises(this, it) }
-        // les fichiers du téléphone, sans écran : deux réglages séparés, désactivés par défaut (15/11/2026)
-        val swLister = e.interrupteur(protections, getString(R.string.pg_fichiers_lister), getString(R.string.pg_fichiers_lister_detail))
-        swLister.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.LISTER)
-        swLister.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.LISTER, v) }
-        val swCopier = e.interrupteur(protections, getString(R.string.pg_fichiers_copier), getString(R.string.pg_fichiers_copier_detail))
-        swCopier.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER)
-        avecAvertissement(swCopier, R.string.pg_avert_fichiers_copier) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.COPIER, it) }
-        val swEspace = e.interrupteur(protections, getString(R.string.pg_espace_sans_seance), getString(R.string.pg_espace_sans_seance_detail))
-        swEspace.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.espaceSansSeance(this)
-        swEspace.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.ESPACE_SANS_SEANCE, v) }
-        val swSupprimer = e.interrupteur(protections, getString(R.string.pg_fichiers_supprimer), getString(R.string.pg_fichiers_supprimer_detail))
-        swSupprimer.isChecked = com.backpackoder.pocketgeist.pocketgeist.Fichiers.permis(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.SUPPRIMER)
-        avecAvertissement(swSupprimer, R.string.pg_avert_fichiers_supprimer) { com.backpackoder.pocketgeist.pocketgeist.Fichiers.regler(this, com.backpackoder.pocketgeist.pocketgeist.Fichiers.SUPPRIMER, it) }
-        // presse-papiers et arrêt d'applis : chacun son droit, éteint par défaut (lot 2 de l'évaluation, 15/11/2026)
-        for ((cle, titre, detail) in listOf(Triple("presse_papiers_ia", R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail),
-                Triple("arret_applis_ia", R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail),
-                Triple("envoi_ia", R.string.pg_envoi_ia, R.string.pg_envoi_ia_detail))) {
-            val sw = e.interrupteur(protections, getString(titre), getString(detail))
-            sw.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.droitAccorde(this, cle)
-            sw.setOnCheckedChangeListener { _, v -> com.backpackoder.pocketgeist.pocketgeist.Pilotage.setDroit(this, cle, v) }
-        }
-
-        val avantConnecteur = e.colonne.childCount
-        carteConnecteur()
-        val cartesConnecteur = (avantConnecteur until e.colonne.childCount).map { e.colonne.getChildAt(it) }
-
-
-
+        val protections = page { pageProtections() }
+        val cartesConnecteur = page { carteConnecteur() }
         fun vue(c: android.widget.LinearLayout) = c.parent as android.view.View
-        val cloud = carteCloud()
-        val ajout = e.carte(getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail))
-        e.bouton(ajout, "➕  " + getString(R.string.pg_appareil_ajouter)) { ajouterAppareil() }
         val compte = CarteCompte(this, e).also { carteCompte = it }
-        val avantIA = e.colonne.childCount
-        ReglagesIA(this, e).also { reglagesIA = it }.construire()
-        val cartesIA = (avantIA until e.colonne.childCount).map { e.colonne.getChildAt(it) }
-        // les composants libres de l'appli et leurs licences (comme dans toutes les applis)
-        val apropos = e.carte("Pocketgeist " + version())
-        carteMiseAJour(apropos)
-        e.bouton(apropos, "📄  " + getString(R.string.pg_licences_titre)) { startActivity(Intent(this, LicencesActivity::class.java)) }
+        val cartesIA = page { ReglagesIA(this, e).also { reglagesIA = it }.construire() }
+        val apropos = page {
+            // installée par un magasin d'applis (F-Droid…) : c'est lui qui la met à jour, l'appli ne propose rien
+            val magasin = MiseAJour.magasin(this)
+            if (magasin == null) carteMiseAJour(e.carte("Pocketgeist " + version()))
+            val m = e.menu()
+            if (magasin != null) {
+                e.ligneMenu(m, R.drawable.ic_t_infos, "Pocketgeist", version(), action = null)
+                e.ligneMenu(m, R.drawable.ic_t_actualiser, getString(R.string.pg_maj_titre), magasin, action = null)
+            }
+            // les composants libres de l'appli et leurs licences (comme dans toutes les applis)
+            e.ligneMenu(m, R.drawable.ic_t_document, getString(R.string.pg_licences_titre)) { startActivity(Intent(this, LicencesActivity::class.java)) }
+        }
         // une page par sujet (27/12/2026) : la liste d'abord, courte ; chaque ligne ouvre ses cartes
         pages = mapOf(
             COMPTE to (R.string.pg_compte_titre to listOf(compte.contenu)),
             IA to (R.string.pg_reg_ia to cartesIA),
             APPLIS to (R.string.pg_reg_applis to cartesConnecteur),
             PILOTAGE to (R.string.pg_section_pilotage to listOf(vue(pilotage))),
-            PROTECTIONS to (R.string.pg_section_protections to listOf(vue(protections))),
+            PROTECTIONS to (R.string.pg_section_protections to protections),
             AUTORISATIONS to (R.string.pg_section_permissions to listOf(vue(perms))),
-            APROPOS to (R.string.pg_apropos_titre to listOf(vue(apropos))),
-            AVANCE to (R.string.pg_section_avance to listOf(vue(appareils), vue(ajout), vue(cloud), vue(serveurs), vue(jeton))),
+            APROPOS to (R.string.pg_apropos_titre to apropos),
+            AVANCE to (R.string.pg_section_avance to avance),
         )
         montrerPage(savedInstanceState?.getInt(EXTRA_PAGE) ?: intent.getIntExtra(EXTRA_PAGE, LISTE), anime = false)
 
@@ -268,14 +190,24 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
     private fun version() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
 
+    /** Où en était chaque page : au retour, la liste est là où on l'avait laissée (27/12/2026). */
+    private val positions = HashMap<Int, Int>()
+
     private fun montrerPage(p: Int, anime: Boolean = true) {
+        val meme = p == page && e.colonne.childCount > 0
+        positions[page] = e.racine.scrollY
         page = p
         e.colonne.removeAllViews()
         val x = pages[p]
         if (x == null) liste()
         else { e.entete(getString(x.first)) { montrerPage(LISTE) }; x.second.forEach { e.colonne.addView(it) } }
         if (p == COMPTE) carteCompte?.afficher()
+        // une page qu'on ouvre commence en haut ; la liste, et la page déjà affichée, gardent leur place
+        val y = if (p == LISTE || meme) positions[p] ?: 0 else 0
         e.racine.scrollTo(0, 0)
+        if (y > 0) e.racine.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean { e.racine.viewTreeObserver.removeOnPreDrawListener(this); e.racine.scrollTo(0, y); return true }
+        })
         if (anime) { e.colonne.alpha = 0f; e.colonne.animate().alpha(1f).setDuration(180).start() } else e.colonne.alpha = 1f
     }
 
@@ -296,6 +228,8 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         e.ligneMenu(c, R.drawable.ic_t_langue, getString(R.string.pg_section_langue), LANGUES.first { it.first == langueActuelle() }.second ?: getString(R.string.pg_theme_systeme)) { choisirLangue() }
         val A = com.backpackoder.pocketgeist.pocketgeist.Apparence
         e.ligneMenu(c, R.drawable.ic_t_lune, getString(R.string.pg_theme), getString(THEMES.getValue(A.choix(this)).second)) { choisirTheme() }
+        e.ligneMenu(c, R.drawable.ic_t_loupe, getString(R.string.pg_nav_moteur), com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances.moteur(this).nom) {
+            com.backpackoder.pocketgeist.ui.SessionsNavigateur.choisirMoteur(this) { montrerPage(LISTE, anime = false) } }
         e.ligneMenu(c, R.drawable.ic_t_aide, getString(R.string.pg_tuto_titre)) {
             Feuille.ouvrir(this, getString(R.string.pg_tuto_titre), getString(R.string.pg_tuto_detail),
                 actions = listOf(Feuille.Action("▶", getString(R.string.pg_tuto_lancer)) { com.backpackoder.pocketgeist.ui.MainActivity.lancerTutoriel(this) })) }
@@ -338,25 +272,107 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
     private var majApropos: (() -> Unit)? = null
 
-    /** Mon cloud : le serveur de la personne (kit de la page de téléchargement), relié par la même feuille que l'onglet. */
-    private fun carteCloud(): android.widget.LinearLayout {
-        val D = com.backpackoder.pocketgeist.pocketgeist.Distant
-        val M = com.backpackoder.pocketgeist.pocketgeist.MonCloud
-        val carte = e.carte(getString(R.string.pg_cloud_titre), getString(R.string.pg_cloud_detail))
-        val etat = e.note(carte, "")
-        fun maj() {
-            val a = M.adresse(this).ifBlank { D.adresseReglee(this) }
-            etat.text = when {
-                a.isBlank() -> getString(R.string.pg_cloud_aucun)
-                M.relie(this) || D.pret() -> "● " + getString(R.string.pg_cloud_relie, M.nom(this).ifBlank { a })
-                else -> getString(R.string.pg_cloud_attente, a)
+    // ---- Avancé : les ordinateurs qui pilotent ce téléphone sans passer par le compte ----
+
+    private fun pageAvance() {
+        e.section(getString(R.string.pg_section_appareils), getString(R.string.pg_appareils_detail))
+        listeAppareils = e.menu()
+        afficherAppareils()
+
+        e.section(getString(R.string.pg_section_serveurs), getString(R.string.pg_serveurs_detail))
+        val m = e.menu()
+        http = e.interrupteurMenu(m, getString(R.string.pg_serveur_http), getString(R.string.pg_http_detail))
+        http.setOnCheckedChangeListener { _, c -> if (!miseAJourEnCours) config.setSocketServerEnabledWithNotification(c) }
+        ws = e.interrupteurMenu(m, getString(R.string.pg_serveur_ws), getString(R.string.pg_ws_detail))
+        ws.setOnCheckedChangeListener { _, c -> if (!miseAJourEnCours) config.setWebSocketEnabledWithNotification(c) }
+        e.ligneMenu(m, R.drawable.ic_t_tel, getString(R.string.pg_mes_adresses), sous = adressesDuTelephone().joinToString("  ·  ").ifEmpty { "?" }, action = null)
+        e.ligneMenu(m, R.drawable.ic_t_cle, getString(R.string.pg_section_jeton)) { feuilleCle() }
+        lignePorts = e.ligneMenu(m, R.drawable.ic_t_avance, getString(R.string.pg_ports_avance), "${config.socketServerPort} · ${config.websocketPort}") { feuillePorts() }
+
+        e.section(getString(R.string.pg_conn_section), getString(R.string.pg_conn_avance_detail))
+        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
+        fun nomDuConnecteur() = C.adresse(this).let { if (it == C.ADRESSE_COMMUNE) "Pocketgeist" else Uri.parse(it).host ?: it }
+        lateinit var valeur: android.widget.TextView
+        valeur = e.ligneMenu(e.menu(), R.drawable.ic_t_lien, getString(R.string.pg_conn_avance), nomDuConnecteur()) {
+            val commun = C.adresse(this) == C.ADRESSE_COMMUNE
+            val champ = Feuille.champ(this, "https://…", if (commun) "" else C.adresse(this), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
+            Feuille.ouvrir(this, getString(R.string.pg_conn_avance), getString(R.string.pg_conn_avance_detail), vue = champ, actions = listOf(
+                Feuille.Action("💾", getString(R.string.pg_enregistrer)) { C.regler(this, C.actif(this), champ.text.toString()); majConnecteur(); valeur.text = nomDuConnecteur() }))
+        }
+    }
+
+    private var lignePorts: android.widget.TextView? = null
+
+    /** La clé que les ordinateurs autorisés présentent à chaque demande : la copier, ou en changer. */
+    private fun feuilleCle() = Feuille.menu(this, getString(R.string.pg_section_jeton), listOf(
+        Feuille.Ligne(R.drawable.ic_t_copier, getString(R.string.pg_copier_jeton)) {
+            // marquée sensible : Android ne l'affiche pas dans l'aperçu du presse-papiers ni ne la propose au clavier
+            val clip = android.content.ClipData.newPlainText("Pocketgeist", config.authToken)
+            clip.description.extras = android.os.PersistableBundle().apply {
+                if (Build.VERSION.SDK_INT >= 33) putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                putBoolean("android.content.extra.IS_SENSITIVE", true) // Android 12 et avant : la clé reconnue par les claviers
             }
+            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+            android.widget.Toast.makeText(this, R.string.pg_jeton_copie, android.widget.Toast.LENGTH_SHORT).show()
+        },
+        Feuille.Ligne(R.drawable.ic_t_actualiser, getString(R.string.pg_changer_jeton)) {
+            Feuille.ouvrir(this, getString(R.string.pg_changer_jeton), getString(R.string.pg_changer_jeton_confirmer),
+                actions = listOf(Feuille.Action("🔄", getString(R.string.pg_changer_jeton), Feuille.Genre.DANGER) {
+                    config.regenererJeton()
+                    android.widget.Toast.makeText(this, R.string.pg_jeton_change, android.widget.Toast.LENGTH_LONG).show()
+                }))
+        }), texte = getString(R.string.pg_jeton_detail))
+
+    private fun feuillePorts() {
+        val nombre = android.text.InputType.TYPE_CLASS_NUMBER
+        val a = Feuille.champ(this, getString(R.string.pg_serveur_http), config.socketServerPort.toString(), nombre)
+        val b = Feuille.champ(this, getString(R.string.pg_serveur_ws), config.websocketPort.toString(), nombre)
+        fun titre(id: Int) = android.widget.TextView(this).apply { text = getString(id); textSize = 13.5f; setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux)); setPadding(0, dp(8), 0, 0) }
+        lateinit var f: Feuille.Ouverte
+        f = Feuille.ouvrir(this, getString(R.string.pg_ports_avance), getString(R.string.pg_ports_detail),
+            vue = Feuille.champs(this, titre(R.string.pg_serveur_http), a, titre(R.string.pg_serveur_ws), b), actions = listOf(Feuille.Action("💾", getString(R.string.pg_enregistrer), fermer = false) {
+                val x = a.text.toString().toIntOrNull(); val y = b.text.toString().toIntOrNull()
+                val bon = { n: Int? -> n != null && n in 1024..65535 }
+                if (!bon(x)) a.error = getString(R.string.pg_port_invalide)
+                else if (!bon(y) || x == y) b.error = getString(R.string.pg_port_invalide)
+                else {
+                    if (x != config.socketServerPort) config.setSocketServerPortWithNotification(x!!)
+                    if (y != config.websocketPort) config.setWebSocketPortWithNotification(y!!)
+                    lignePorts?.text = "$x · $y"; f.fermer()
+                }
+            }))
+    }
+
+    // ---- Protections : ce que l'IA a le droit de faire seule (tout est éteint au départ) ----
+
+    private fun pageProtections() {
+        val P = com.backpackoder.pocketgeist.pocketgeist.Pilotage
+        val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
+        /** [risque] : ce que dit l'avertissement avant de l'activer ; null pour un droit sans danger. */
+        fun droit(m: android.widget.LinearLayout, nom: Int, detail: Int, actif: Boolean, risque: Int?, regler: (Boolean) -> Unit) {
+            val sw = e.interrupteurMenu(m, getString(nom), getString(detail))
+            sw.isChecked = actif
+            if (risque != null) avecAvertissement(sw, risque, regler) else sw.setOnCheckedChangeListener { _, v -> regler(v) }
         }
-        maj()
-        e.bouton(carte, "⚙  " + getString(R.string.pg_cloud_regler)) {
-            com.backpackoder.pocketgeist.ui.RelierCloud.ouvrir(this) { maj(); etat.postDelayed({ maj() }, 4000) }
-        }
-        return carte
+        e.explication(e.colonne, getString(R.string.pg_prot_intro)).setPadding(dp(4), 0, dp(4), dp(14))
+        e.section(getString(R.string.pg_prot_comptes))
+        val comptes = e.menu()
+        droit(comptes, R.string.pg_envoi_ia, R.string.pg_envoi_ia_detail, P.droitAccorde(this, "envoi_ia"), R.string.pg_avert_envoi) { P.setDroit(this, "envoi_ia", it) }
+        droit(comptes, R.string.pg_protection_connexion, R.string.pg_protection_connexion_detail, P.connexionAutorisee(this), R.string.pg_avert_connexion) { P.setConnexionAutorisee(this, it) }
+        droit(comptes, R.string.pg_protection_mdp, R.string.pg_protection_mdp_detail, P.motsDePasseAutorises(this), R.string.pg_avert_mdp) { P.setMotsDePasseAutorises(this, it) }
+        e.section(getString(R.string.pg_prot_fichiers))
+        val fichiers = e.menu()
+        droit(fichiers, R.string.pg_fichiers_lister, R.string.pg_fichiers_lister_detail, F.permis(this, F.LISTER), null) { F.regler(this, F.LISTER, it) }
+        droit(fichiers, R.string.pg_fichiers_copier, R.string.pg_fichiers_copier_detail, F.permis(this, F.COPIER), R.string.pg_avert_fichiers_copier) { F.regler(this, F.COPIER, it) }
+        droit(fichiers, R.string.pg_fichiers_supprimer, R.string.pg_fichiers_supprimer_detail, F.permis(this, F.SUPPRIMER), R.string.pg_avert_fichiers_supprimer) { F.regler(this, F.SUPPRIMER, it) }
+        droit(fichiers, R.string.pg_espace_sans_seance, R.string.pg_espace_sans_seance_detail, F.espaceSansSeance(this), null) { F.regler(this, F.ESPACE_SANS_SEANCE, it) }
+        e.section(getString(R.string.pg_prot_telephone))
+        val tel = e.menu()
+        droit(tel, R.string.pg_protection_install, R.string.pg_protection_install_detail, P.installAutorise(this), R.string.pg_avert_install) { P.setInstallAutorise(this, it) }
+        droit(tel, R.string.pg_reglages_ia, R.string.pg_reglages_ia_detail, P.reglagesAutorises(this), R.string.pg_avert_reglages) { P.setReglagesAutorises(this, it) }
+        droit(tel, R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail, P.droitAccorde(this, "presse_papiers_ia"), null) { P.setDroit(this, "presse_papiers_ia", it) }
+        droit(tel, R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail, P.droitAccorde(this, "arret_applis_ia"), null) { P.setDroit(this, "arret_applis_ia", it) }
+        resumeApplis = e.ligneMenu(e.menu(), R.drawable.ic_t_tel, getString(R.string.pg_applis_titre), " ") { startActivity(Intent(this, ApplisActivity::class.java)) }
     }
 
     /** Mises à jour depuis le site de Pocketgeist : état, bouton, interrupteur « automatiques » (27/11/2026). */
@@ -453,13 +469,12 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                 e.ligneMenu(m, if (x in reliees) R.drawable.ic_t_valider else R.drawable.ic_t_plus, x, if (x in reliees) getString(R.string.pg_conn_reliee) else getString(R.string.pg_conn_relier)) {
                     if (x in reliees) ia.ouvrirAppli(x) else relierIA(x) }
         }
-        dessinerIas?.invoke()
         val carte = e.carte()
         val sw = e.interrupteur(carte, getString(R.string.pg_conn_activer), getString(R.string.pg_conn_activer_detail))
         sw.isChecked = C.actif(this)
         interrupteurConnecteur = sw
         etatConnecteur = e.note(carte, "")
-        e.bouton(carte, getString(R.string.pg_conn_revoquer)) {
+        val delier = e.bouton(carte, getString(R.string.pg_conn_revoquer)) {
             Feuille.ouvrir(this, getString(R.string.pg_conn_revoquer_titre), getString(R.string.pg_conn_revoquer_confirmer),
                 actions = listOf(Feuille.Action("🔌", getString(R.string.pg_conn_revoquer_oui), Feuille.Genre.DANGER) {
                     Thread {
@@ -468,11 +483,9 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                     }.start()
                 }))
         }
-        e.bouton(carte, "⚙  " + getString(R.string.pg_conn_avance)) {
-            val champ = Feuille.champ(this, "https://…", C.adresse(this), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
-            Feuille.ouvrir(this, getString(R.string.pg_conn_avance), getString(R.string.pg_conn_avance_detail), vue = champ, actions = listOf(
-                Feuille.Action("💾", getString(R.string.pg_enregistrer)) { C.regler(this, sw.isChecked, champ.text.toString()); majConnecteur() }))
-        }
+        val lignes = dessinerIas
+        dessinerIas = { lignes?.invoke(); delier.visibility = if (C.ias(this).isEmpty()) android.view.View.GONE else android.view.View.VISIBLE }
+        dessinerIas?.invoke()
         sw.setOnCheckedChangeListener { _, on -> C.regler(this, on, C.adresse(this)); majConnecteur() }
         C.surEtat = { runOnUiThread { majConnecteur() } }
         majConnecteur()
@@ -525,53 +538,25 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         }.start()
     }
 
-    /** Une ligne par appareil autorisé, avec une croix pour le retirer (après confirmation). */
+    /** Une ligne par ordinateur autorisé (la toucher : lui donner un nom ; la croix : le retirer), puis « Autoriser un ordinateur ». */
     private fun afficherAppareils() {
         listeAppareils.removeAllViews()
         val liste = AccesClient.liste()
         chercherNoms(liste)
-        if (liste.isEmpty()) {
-            listeAppareils.addView(android.widget.TextView(this).apply {
-                text = getString(R.string.pg_appareils_vide); textSize = 14f
-                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
-            })
-        }
-        // une ligne par appareil : son nom (Tailscale) en grand, ses adresses en petit
         AccesClient.initNoms(this)
         // le nom choisi par l'utilisateur d'abord, sinon celui de Tailscale, sinon l'adresse
-        val groupes = liste.groupBy { AccesClient.nom(it) ?: nomsAppareils[it] ?: it }
-        groupes.forEach { (nom, adresses) ->
+        for ((nom, adresses) in liste.groupBy { AccesClient.nom(it) ?: nomsAppareils[it] ?: it }) {
             val ip = adresses.first()
-            val ligne = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
-            }
-            val textes = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            textes.addView(android.widget.TextView(this).apply {
-                text = nom; textSize = 15.5f
-                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
-            })
-            if (nom != ip || adresses.size > 1) textes.addView(android.widget.TextView(this).apply {
-                text = adresses.joinToString("  ·  "); textSize = 11.5f; typeface = android.graphics.Typeface.MONOSPACE
-                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
-            })
-            ligne.addView(textes, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            // un appui sur l'appareil : lui donner un nom
-            textes.setOnClickListener { nommerAppareil(adresses, nom.takeIf { it != ip } ?: "") }
-            ligne.addView(android.widget.ImageButton(this).apply {
-                setImageResource(R.drawable.ic_pg_effacer); contentDescription = getString(R.string.pg_appareil_retirer)
-                setColorFilter(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux))
-                val fond = android.util.TypedValue()
-                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, fond, true)
-                setBackgroundResource(fond.resourceId)
-                setOnClickListener {
-                    com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this@SettingsActivity, texte = getString(R.string.pg_appareil_retirer_confirmer, nom),
-                        actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🗑", getString(R.string.pg_appareil_retirer), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) {
-                            AccesClient.enregistrer(AccesClient.liste() - adresses.toSet()); afficherAppareils()
-                        }))
-                }
-            }, android.widget.LinearLayout.LayoutParams(dp(44), dp(44)))
-            listeAppareils.addView(ligne)
+            e.ligneMenu(listeAppareils, R.drawable.ic_t_pc, nom, sous = if (nom != ip || adresses.size > 1) adresses.joinToString("  ·  ") else null,
+                fin = Triple(R.drawable.ic_t_fermer, getString(R.string.pg_appareil_retirer)) {
+                    Feuille.ouvrir(this, texte = getString(R.string.pg_appareil_retirer_confirmer, nom), actions = listOf(Feuille.Action("🗑", getString(R.string.pg_appareil_retirer), Feuille.Genre.DANGER) {
+                        AccesClient.enregistrer(AccesClient.liste() - adresses.toSet()); afficherAppareils() }))
+                }) { nommerAppareil(adresses, nom.takeIf { it != ip } ?: "") }
         }
+        e.ligneMenu(listeAppareils, R.drawable.ic_t_plus, getString(R.string.pg_appareil_autoriser)) {
+            Feuille.menu(this, getString(R.string.pg_appareil_autoriser), listOf(
+                Feuille.Ligne(R.drawable.ic_t_cle, getString(R.string.pg_appairer), getString(R.string.pg_appairer_detail)) { appairer() },
+                Feuille.Ligne(R.drawable.ic_t_crayon, getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_court)) { ajouterAppareil() })) }
     }
 
     /** Fiche d'un appareil : son nom (choisi par l'utilisateur) et son adresse. */

@@ -73,10 +73,11 @@ class CompteFeuilles(private val a: Activity) {
     private fun nomDe(x: JSONObject) = x.optString("nom").ifBlank { a.getString(R.string.pg_compte_sans_nom) }
 
     /** « ⋯ » d'un appareil du compte : le renommer, et le retirer si ce n'est pas celui-ci. */
-    fun options(x: JSONObject, apres: () -> Unit) {
-        val actions = mutableListOf(Feuille.Action("✏️", a.getString(R.string.pg_compte_renommer), Feuille.Genre.SECONDAIRE) { renommer(x, apres) })
-        if (!x.optBoolean("moi")) actions += Feuille.Action("➖", a.getString(R.string.pg_compte_retirer_titre), Feuille.Genre.SECONDAIRE) { retirer(x, apres) }
-        Feuille.ouvrir(a, nomDe(x), null, actions = actions)
+    fun options(x: JSONObject, plus: List<Feuille.Ligne> = emptyList(), haut: android.view.View? = null, apres: () -> Unit) {
+        val lignes = arrayListOf(Feuille.Ligne(R.drawable.ic_t_crayon, a.getString(R.string.pg_compte_renommer)) { renommer(x, apres) })
+        lignes += plus
+        if (!x.optBoolean("moi")) lignes += Feuille.Ligne(R.drawable.ic_t_moins, a.getString(R.string.pg_compte_retirer_titre)) { retirer(x, apres) }
+        Feuille.menu(a, nomDe(x), lignes, haut)
     }
 
     fun renommer(x: JSONObject, apres: () -> Unit) {

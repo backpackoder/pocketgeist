@@ -105,10 +105,13 @@ class Ecran(private val activite: Activity) {
         return interieur
     }
 
-    /** Le titre d'un groupe (« Cet appareil », « Autres appareils »). */
-    fun section(titre: String) = TextView(activite).apply {
-        text = titre; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(couleur(R.color.pg_texte_doux))
-        setPadding(dp(4), dp(if (colonne.childCount > 1) 14 else 0), 0, dp(10)); colonne.addView(this)
+    /** Le titre d'un groupe (« Cet appareil », « Autres appareils ») ; [detail] : son explication, derrière un « ? ». */
+    fun section(titre: String, detail: String? = null) {
+        val t = TextView(activite).apply { text = titre; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(couleur(R.color.pg_texte_doux)) }
+        val l = LinearLayout(activite).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(if (colonne.childCount > 1) 14 else 0), 0, dp(10)) }
+        l.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (detail != null) { l.addView(boutonAide(titre, detail), LinearLayout.LayoutParams(dp(38), dp(38))); l.setPadding(dp(4), if (l.paddingTop > 0) dp(6) else 0, dp(10), dp(2)) }
+        colonne.addView(l)
     }
 
     class BoutonAppareil(val icone: Int, val texte: String, val action: () -> Unit)
@@ -209,7 +212,7 @@ class Ecran(private val activite: Activity) {
     fun bouton(dans: LinearLayout, texte: String, plein: Boolean = false, action: () -> Unit) =
         MaterialButton(activite, null, if (plein) com.google.android.material.R.attr.materialButtonStyle
                                           else com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            isAllCaps = false; textSize = 15f; cornerRadius = dp(14); letterSpacing = 0f
+            isAllCaps = false; textSize = 15f; cornerRadius = dp(14); letterSpacing = 0f; insetTop = 0; insetBottom = 0
             // une seule ligne : le texte rétrécit un peu, puis se coupe par « … » ; jamais hors du bouton (27/11/2026)
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 11, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
@@ -220,7 +223,7 @@ class Ecran(private val activite: Activity) {
             }
             Icones.poser(this, texte)
             setOnClickListener { action() }
-            dans.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(10) })
+            dans.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) })
         }
 
     fun interrupteur(dans: LinearLayout, libelle: String, detail: String? = null): SwitchMaterial {
@@ -239,6 +242,13 @@ class Ecran(private val activite: Activity) {
         ligne.addView(sw)
         dans.addView(ligne)
         return sw
+    }
+
+    /** Un interrupteur sur une ligne de [menu] : mêmes marges et même trait que les autres lignes. */
+    fun interrupteurMenu(dans: LinearLayout, libelle: String, detail: String? = null): SwitchMaterial {
+        if (dans.childCount > 0) dans.addView(View(activite).apply { setBackgroundColor(couleur(R.color.pg_bord)); alpha = 0.6f },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, dp(1))).apply { leftMargin = dp(16) })
+        return interrupteur(dans, libelle, detail).also { (it.parent as View).setPadding(dp(16), dp(4), dp(12), dp(4)) }
     }
 
     fun champPort(dans: LinearLayout, valeur: Int, quandValide: (Int) -> Unit) = EditText(activite).apply {

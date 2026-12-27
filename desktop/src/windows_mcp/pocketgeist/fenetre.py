@@ -358,7 +358,7 @@ def commande_navigateur(d: dict) -> dict:
     quoi, id_ = d.get("quoi"), str(d.get("id", ""))
     try:
         if quoi == "creer":
-            s = navigateur.creer(_pg.texte("Séance", "Session", "Sesión"))
+            s = navigateur.creer(_pg.texte("Session", "Session", "Sesión"))
             return {**navigateur.ouvrir(s["id"]), **navigateur.etat()}
         if quoi == "ouvrir":
             return {**navigateur.ouvrir(id_), **navigateur.etat()}
@@ -418,7 +418,7 @@ def commande_connecteur(d: dict) -> dict:
             return {"erreur": _pg.texte("L'adresse doit commencer par https://", "The address must start with https://", "La dirección debe empezar por https://")}
         s = _pg.seance
         if s.active() and not s.geste_recent():  # comme les autres réglages sensibles : pas pendant une séance sans geste
-            return {"erreur": _pg.texte("Termine d'abord la séance de l'IA.", "End the AI session first.", "Termina primero la sesión de la IA.")}
+            return {"erreur": _pg.texte("Termine d'abord la session de l'IA.", "End the AI session first.", "Termina primero la sesión de la IA.")}
         _pg.regler(connecteur_adresse=v)
         if connecteur.actif():  # reconnecte à la nouvelle adresse
             connecteur.regler(False)
@@ -524,7 +524,7 @@ def regler(d: dict) -> dict:
         from windows_mcp.pocketgeist import journal as _j
 
         _j.note("reglage_refuse", cles=sorted(k for k in valeurs if k in SENSIBLES))
-        return {"erreur": _pg.texte("Pendant une séance, ce réglage ne change qu'après un clic de ta part.",
+        return {"erreur": _pg.texte("Pendant une session, ce réglage ne change qu'après un clic de ta part.",
                                     "During a session, this setting only changes after a click from you.",
                                     "Durante una sesión, este ajuste solo cambia tras un clic tuyo.")}
     for cle in ("applis_liste", "applis_calmes"):

@@ -25,7 +25,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -67,23 +66,24 @@ class NavigateurActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NavigateurSeances.finirEffacements(this)
         seance = intent.getStringExtra(EXTRA_SEANCE) ?: NavigateurSeances.toutes(this).firstOrNull()?.id
             ?: NavigateurSeances.creer(this, getString(R.string.pg_nav_seance)).id
         val s = NavigateurSeances.une(this, seance) ?: NavigateurSeances.creer(this, getString(R.string.pg_nav_seance)).also { seance = it.id }
 
         val racine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(couleur(R.color.pg_fond)) }
-        // la barre : ← (page d'avant, sinon fermer), l'adresse, ⟳
+        // la barre : ← (page d'avant, sinon fermer), l'adresse, recharger, les sessions
         val barre = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(couleur(R.color.pg_carte)); setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        fun bouton(texte: String, description: Int, action: () -> Unit) = TextView(this).apply {
-            text = texte; textSize = 20f; gravity = Gravity.CENTER; setTextColor(couleur(R.color.pg_accent))
+        fun bouton(image: Int, description: Int, action: () -> Unit) = android.widget.ImageView(this).apply {
+            setImageResource(image); imageTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); setPadding(dp(11), dp(11), dp(11), dp(11))
             contentDescription = getString(description); isClickable = true; isFocusable = true
             val fond = android.util.TypedValue(); theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, fond, true)
             setBackgroundResource(fond.resourceId); setOnClickListener { action() }
         }
-        barre.addView(bouton("←", R.string.pg_nav_retour) { retour() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        barre.addView(bouton(R.drawable.ic_t_retour, R.string.pg_nav_retour) { retour() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         adresse = EditText(this).apply {
             isSingleLine = true; textSize = 15f; setTextColor(couleur(R.color.pg_texte)); setHintTextColor(couleur(R.color.pg_texte_doux))
             hint = getString(R.string.pg_nav_adresse); imeOptions = EditorInfo.IME_ACTION_GO
@@ -95,7 +95,8 @@ class NavigateurActivity : AppCompatActivity() {
             }
         }
         barre.addView(adresse, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
-        barre.addView(bouton("⟳", R.string.pg_nav_recharger) { page.reload() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        barre.addView(bouton(R.drawable.ic_t_actualiser, R.string.pg_nav_recharger) { page.reload() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        barre.addView(bouton(R.drawable.ic_t_sessions, R.string.pg_nav_sessions) { sessions() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         racine.addView(barre)
         progression = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progressTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); visibility = View.GONE
@@ -155,7 +156,7 @@ class NavigateurActivity : AppCompatActivity() {
         title = s.nom
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = retour() })
         if (savedInstanceState != null) page.restoreState(savedInstanceState)
-        else page.loadUrl(intent.getStringExtra(EXTRA_ADRESSE)?.takeIf { it.isNotBlank() } ?: s.adresse.ifBlank { NavigateurSeances.ACCUEIL })
+        else page.loadUrl(intent.getStringExtra(EXTRA_ADRESSE)?.takeIf { it.isNotBlank() } ?: s.adresse.ifBlank { NavigateurSeances.moteur(this).accueil })
     }
 
     /** Ce qui est tapé dans la barre : une adresse (avec ou sans https://) ou une recherche. */
@@ -165,12 +166,17 @@ class NavigateurActivity : AppCompatActivity() {
         val url = when {
             URLUtil.isNetworkUrl(t) -> t
             !t.contains(' ') && t.contains('.') -> "https://$t"
-            else -> NavigateurSeances.ACCUEIL + "?q=" + Uri.encode(t)
+            else -> NavigateurSeances.moteur(this).recherche + Uri.encode(t)
         }
         page.loadUrl(url)
         adresse.clearFocus(); page.requestFocus()
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(adresse.windowToken, 0)
     }
+
+    private fun sessions() = SessionsNavigateur(this, seance, ouvrir = { id ->
+        startActivity(Intent(this, NavigateurActivity::class.java).putExtra(EXTRA_SEANCE, id)); finish()
+        @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }, moteurChange = { if (NavigateurSeances.accueilDUnMoteur(page.url.orEmpty())) page.loadUrl(NavigateurSeances.moteur(this).accueil) }).montrer()
 
     private fun retour() { if (page.canGoBack()) page.goBack() else finish() }
 

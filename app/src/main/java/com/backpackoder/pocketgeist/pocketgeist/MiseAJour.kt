@@ -72,7 +72,17 @@ object MiseAJour {
 
     internal fun plusRecente(v: Version?, codeInstalle: Long): Version? = v?.takeIf { it.code > codeInstalle && it.taille in 1..TAILLE_MAX }
 
-    fun automatique(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto", true)
+    /** Les magasins d'applis qui mettent Pocketgeist à jour eux-mêmes : l'appli n'a alors rien à chercher de son côté. */
+    private val MAGASINS = mapOf("org.fdroid.fdroid" to "F-Droid", "org.fdroid.basic" to "F-Droid", "com.machiav3lli.fdroid" to "Neo Store",
+        "com.looker.droidify" to "Droid-ify", "com.aurora.store" to "Aurora Store", "dev.imranr.obtainium" to "Obtainium", "com.android.vending" to "Google Play")
+
+    /** Le magasin qui a installé cette version, ou null (téléchargée sur le site). */
+    fun magasin(c: Context): String? = runCatching {
+        val i = c.packageManager.getInstallSourceInfo(c.packageName)
+        MAGASINS[i.installingPackageName] ?: MAGASINS[i.initiatingPackageName]
+    }.getOrNull()
+
+    fun automatique(c: Context) = magasin(c) == null && c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto", true)
     fun setAutomatique(c: Context, oui: Boolean) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto", oui).apply()
 

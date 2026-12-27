@@ -107,7 +107,7 @@ object Feuille {
         fun bouton(icone: String, libelle: String, genre: Genre, clic: () -> Unit) = MaterialButton(a, null,
             if (genre == Genre.SECONDAIRE) com.google.android.material.R.attr.materialButtonOutlinedStyle
             else com.google.android.material.R.attr.materialButtonStyle).apply {
-            isAllCaps = false; textSize = 15.5f; cornerRadius = dp(14); letterSpacing = 0f
+            isAllCaps = false; textSize = 15.5f; cornerRadius = dp(14); letterSpacing = 0f; insetTop = 0; insetBottom = 0 // sans les marges cachées de Material : des boutons proches
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             when (genre) {
                 Genre.PRINCIPAL -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_sur_bouton)) }
@@ -116,7 +116,7 @@ object Feuille {
             }
             Icones.poser(this, "$icone  $libelle")
             setOnClickListener { clic() }
-            racine.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(10) })
+            racine.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         }
         val premier = racine.childCount
         val boutons = actions.map { x -> bouton(x.icone, x.texte, x.genre) {
@@ -124,7 +124,7 @@ object Feuille {
             x.agir()
         } }
         if (annuler != null) bouton(iconeAnnuler, annuler, Genre.SECONDAIRE) { dialogue.cancel() }
-        if (racine.childCount > premier) (racine.getChildAt(premier).layoutParams as LinearLayout.LayoutParams).topMargin = dp(18)
+        if (racine.childCount > premier) (racine.getChildAt(premier).layoutParams as LinearLayout.LayoutParams).topMargin = dp(if (vue != null) 6 else 14)
 
         dialogue.setOnCancelListener { if (!agi) surAbandon?.invoke() }
         dialogue.setContentView(racine)
@@ -144,6 +144,19 @@ object Feuille {
             ouvertes[cle] = java.lang.ref.WeakReference(o)
             dialogue.setOnDismissListener { ouvertes.remove(cle); surFermeture?.invoke() }
         }
+    }
+
+    /** Une ligne d'un menu dans une feuille : son dessin, son nom, ce qu'elle fait. */
+    class Ligne(val icone: Int, val nom: String, val sous: String? = null, val agir: () -> Unit)
+
+    /** Un petit menu : des lignes serrées dans un seul cadre ; [haut] : ce qui passe avant (des interrupteurs). */
+    fun menu(a: Activity, titre: CharSequence?, lignes: List<Ligne>, haut: View? = null, texte: CharSequence? = null): Ouverte {
+        val e = Ecran(a); val boite = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var f: Ouverte
+        if (haut != null) boite.addView(haut)
+        if (lignes.isNotEmpty()) { val m = e.menu(boite); for (x in lignes) e.ligneMenu(m, x.icone, x.nom, sous = x.sous, fleche = false) { f.fermer(); x.agir() } }
+        f = ouvrir(a, titre, texte, vue = boite, annuler = a.getString(R.string.pg_feuille_fermer))
+        return f
     }
 
     /** Une simple explication : un texte et « Fermer » (et d'autres boutons au besoin). */

@@ -155,7 +155,7 @@ def _session_sans_geste() -> dict | None:
     """Comme les autres réglages sensibles (fenetre.SENSIBLES) : pendant une séance, seulement juste après un geste."""
     s = _pg.seance
     if s.active() and not s.geste_recent():
-        return {"erreur": _t("Pendant une séance, ce réglage ne change qu'après un clic de ta part.",
+        return {"erreur": _t("Pendant une session, ce réglage ne change qu'après un clic de ta part.",
                              "During a session, this setting only changes after a click from you.",
                              "Durante una sesión, este ajuste solo cambia tras un clic tuyo.")}
     return None
