@@ -2510,7 +2510,7 @@ object Pilotage {
                 textSize = 13.5f; setTextColor(0xFFD8CCFF.toInt()); maxWidth = largeur // tout le texte, jamais coupé
                 setPadding((12 * d).toInt(), (6 * d).toInt(), (38 * d).toInt(), (7 * d).toInt()) // à droite : la place du bouton
                 minHeight = (36 * d).toInt()
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xB3141120.toInt()) }
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xE6141120.toInt()) }
                 setShadowLayer(7 * d, 0f, 1 * d, 0xF0000000.toInt())
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                 alpha = 0f
