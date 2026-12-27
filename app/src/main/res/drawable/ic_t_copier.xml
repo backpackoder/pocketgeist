@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pocketgeist : icônes au trait de l'appli, une seule famille (27/12/2026) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M10.5,8.5h7a2,2 0 0,1 2,2v7.5a2,2 0 0,1 -2,2h-7a2,2 0 0,1 -2,-2v-7.5a2,2 0 0,1 2,-2z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M15.5,8.5V6a2,2 0 0,0 -2,-2H6.500a2,2 0 0,0 -2,2v7a2,2 0 0,0 2,2h2"/>
+</vector>

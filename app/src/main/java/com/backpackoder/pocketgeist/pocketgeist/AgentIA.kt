@@ -97,11 +97,7 @@ object AgentIA {
         val reglages = FournisseurIA.lire(appli)
         val session = Sessions.ajouter(appli, Sessions.MOI, but.trim(), Sessions.ETAT_EN_COURS)
         // Nom de l'IA affiché (notification, fiche) : celle réglée dans l'assistant
-        Pilotage.nomIA = when (reglages.type) {
-            FournisseurIA.Type.CLAUDE, FournisseurIA.Type.SERVEUR -> "Claude"
-            FournisseurIA.Type.OPENAI -> "ChatGPT"
-            FournisseurIA.Type.COMPATIBLE -> Pilotage.nommer(reglages.modele + " " + reglages.adresse)
-        }
+        Pilotage.nomIA = FournisseurIA.nomIA(appli).takeIf { it != appli.getString(R.string.pg_ia_defini) }
         synchronized(journal) { journal.clear() }
         enCours = true
         arretDemande = false
@@ -156,7 +152,7 @@ object AgentIA {
             if (rep.session.isNotBlank()) Sessions.setServeurId(contexte, session, rep.session)
             tEntree = rep.entree; tSortie = rep.sortie; tCache = rep.cache; tModele = rep.modele
             tCout = rep.coutUsd.takeIf { it > 0 }; tAbonnement = true
-            val texte = rep.texte + if (rep.modele.isNotBlank()) " (${rep.modele})" else ""
+            val texte = rep.texte
             return texte to (if (rep.statut == "QUESTION") Sessions.ETAT_QUESTION else finie)
         }
         val service = PocketgeistAccessibilityService.getInstance()

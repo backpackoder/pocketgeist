@@ -1,88 +1,62 @@
 package com.backpackoder.pocketgeist.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.switchmaterial.SwitchMaterial
-import com.backpackoder.pocketgeist.BuildConfig
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.backpackoder.pocketgeist.R
-import com.backpackoder.pocketgeist.config.ConfigManager
-import com.backpackoder.pocketgeist.pocketgeist.Ecran
+import com.backpackoder.pocketgeist.pocketgeist.Feuille
+import com.backpackoder.pocketgeist.pocketgeist.Onglets
+import com.backpackoder.pocketgeist.pocketgeist.Pilotage
 import com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService
 
-/** Pocketgeist : écran d'accueil, l'état en un coup d'œil ; avec la barre d'onglets, il porte aussi l'onglet Appareils
- *  (les Réglages sont un écran à part, ouvert par le même onglet : pocketgeist/Onglets.kt). */
-class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
+/** Pocketgeist : les onglets Accueil (parler à son IA, AccueilPage) et Appareils (AppareilsPage) ; les Réglages sont un écran
+ *  à part, ouvert par la même barre (pocketgeist/Onglets.kt). */
+class MainActivity : AppCompatActivity() {
+    private lateinit var accueil: AccueilPage
+    private lateinit var appareils: AppareilsPage
+    private lateinit var barre: Onglets.Barre
+    private var onglet = Onglets.ACCUEIL
 
-    private lateinit var config: ConfigManager
-    private lateinit var e: Ecran
-    private lateinit var etat: Ecran.EtatVue
-    private lateinit var guide: android.widget.LinearLayout
-    private lateinit var majAccessibilite: (Int, String) -> Unit
-    private lateinit var majConnecteur: (Int, String) -> Unit
-    private lateinit var boutonA11y: android.view.View
-    private var miseAJourEnCours = false
-    private lateinit var etatAssistant: android.widget.TextView
-    private lateinit var pageAppareils: AppareilsPage
-    private lateinit var barre: com.backpackoder.pocketgeist.pocketgeist.Onglets.Barre
-    private var onglet = com.backpackoder.pocketgeist.pocketgeist.Onglets.ACCUEIL
+    private val demandeNotifs = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { accueil.rafraichir() }
+    private val dictee = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { accueil.ajouterDictee(it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        config = ConfigManager.getInstance(this)
-        e = Ecran(this)
-        // les Réglages ont leur onglet : plus de roue dentée dans l'en-tête
-        e.entete(getString(R.string.app_name), getString(R.string.pg_slogan))
-
-        etat = e.EtatVue(e.carte())
-        guide = e.carte(getString(R.string.pg_guide_titre), getString(R.string.pg_guide_detail))
-
-        val connexion = e.carte(getString(R.string.pg_section_connexion))
-        majAccessibilite = e.ligneEtat(connexion, getString(R.string.pg_accessibilite))
-        majConnecteur = e.ligneEtat(connexion, getString(R.string.pg_conn_titre))
-        boutonA11y = e.bouton(connexion, "♿  " + getString(R.string.pg_ouvrir_accessibilite)) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-        // Tutoriel : proposé au premier lancement, rejouable ici
-        val decouvrir = e.carte(getString(R.string.pg_tuto_titre), getString(R.string.pg_tuto_detail))
-        e.bouton(decouvrir, "▶  " + getString(R.string.pg_tuto_lancer), plein = true) { lancerTutoriel() }
-
-        // L'assistant a sa page ; ici, une carte qui dit s'il est prêt et y mène
-        val assistant = e.carte(getString(R.string.pg_section_assistant))
-        etatAssistant = e.explication(assistant, "")
-        e.bouton(assistant, "💬  " + getString(R.string.pg_assistant_ouvrir), plein = true) {
-            startActivity(Intent(this, AssistantActivity::class.java))
-        }
-
-        e.piedDePage(getString(R.string.pg_version, BuildConfig.VERSION_NAME))
-
-        // les onglets : Accueil et Appareils ici (fondu de l'un à l'autre), Réglages à part
-        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
-        pageAppareils = AppareilsPage(this)
-        val contenu = android.widget.FrameLayout(this)
-        contenu.addView(e.racine)
-        contenu.addView(pageAppareils.vue.apply { visibility = android.view.View.GONE })
-        barre = O.barre(this, O.ACCUEIL) { o ->
+        accueil = AccueilPage(this, { if (android.os.Build.VERSION.SDK_INT >= 33) demandeNotifs.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
+            { i -> try { dictee.launch(i) } catch (_: Exception) { } })
+        appareils = AppareilsPage(this)
+        val contenu = FrameLayout(this)
+        contenu.addView(accueil.vue)
+        contenu.addView(appareils.vue.apply { visibility = View.GONE })
+        barre = Onglets.barre(this, Onglets.ACCUEIL) { o ->
             when {
-                o == O.REGLAGES -> O.ouvrirReglages(this)
-                o == onglet && o == O.ACCUEIL -> e.racine.smoothScrollTo(0, 0) // l'onglet déjà ouvert : retour en haut
-                o == onglet -> pageAppareils.enHaut()
+                o == Onglets.REGLAGES -> Onglets.ouvrirReglages(this)
+                o == onglet && o == Onglets.ACCUEIL -> accueil.enHaut()
+                o == onglet -> appareils.enHaut()
                 else -> choisir(o)
             }
         }
-        setContentView(O.habiller(this, contenu, barre))
-        choisir(savedInstanceState?.getInt(O.EXTRA) ?: intent.getIntExtra(O.EXTRA, O.ACCUEIL), anime = false)
-        // retour : dans la page d'un cloud d'abord, puis vers Accueil ; sur Accueil, l'appli passe derrière (sans se fermer)
+        val racine = Onglets.habiller(this, contenu, barre)
+        setContentView(racine)
+        // le clavier cache la barre d'onglets : le champ de l'Accueil reste juste au-dessus
+        racine.viewTreeObserver.addOnGlobalLayoutListener {
+            val v = if (ViewCompat.getRootWindowInsets(racine)?.isVisible(WindowInsetsCompat.Type.ime()) == true) View.GONE else View.VISIBLE
+            if (barre.vue.visibility != v) barre.vue.visibility = v
+        }
+        choisir(savedInstanceState?.getInt(Onglets.EXTRA) ?: intent.getIntExtra(Onglets.EXTRA, Onglets.ACCUEIL), anime = false)
+        // retour : dans la page d'abord, puis vers Accueil ; sur Accueil, l'appli passe derrière (sans se fermer)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    onglet == O.APPAREILS && pageAppareils.retour() -> Unit
-                    onglet != O.ACCUEIL -> choisir(O.ACCUEIL)
+                    onglet == Onglets.APPAREILS -> if (!appareils.retour()) choisir(Onglets.ACCUEIL)
+                    accueil.retour() -> Unit
                     else -> moveTaskToBack(true)
                 }
             }
@@ -91,159 +65,49 @@ class MainActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener {
 
     /** Affiche l'onglet [o] (Accueil ou Appareils), en fondu. */
     private fun choisir(o: Int, anime: Boolean = true) {
-        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
-        if (o != O.ACCUEIL && o != O.APPAREILS) return
+        if (o != Onglets.ACCUEIL && o != Onglets.APPAREILS) return
         val avant = onglet
         onglet = o
         barre.choisir(o, anime)
-        val entre = if (o == O.APPAREILS) pageAppareils.vue else e.racine
-        val sort = if (o == O.APPAREILS) e.racine else pageAppareils.vue
-        if (o == O.APPAREILS) pageAppareils.montrer() else pageAppareils.cacher()
-        if (!anime || avant == o) {
-            sort.animate().cancel(); entre.animate().cancel()
-            sort.visibility = android.view.View.GONE; entre.alpha = 1f; entre.visibility = android.view.View.VISIBLE; return
-        }
+        val entre = if (o == Onglets.APPAREILS) appareils.vue else accueil.vue
+        val sort = if (o == Onglets.APPAREILS) accueil.vue else appareils.vue
+        if (o == Onglets.APPAREILS) { accueil.cacher(); appareils.montrer() } else { appareils.cacher(); accueil.montrer() }
         entre.animate().cancel(); sort.animate().cancel()
-        entre.alpha = 0f; entre.visibility = android.view.View.VISIBLE; entre.bringToFront()
+        if (!anime || avant == o) { sort.visibility = View.GONE; entre.alpha = 1f; entre.visibility = View.VISIBLE; return }
+        entre.alpha = 0f; entre.visibility = View.VISIBLE; entre.bringToFront()
         entre.animate().alpha(1f).setDuration(180).start()
-        sort.animate().alpha(0f).setDuration(180).withEndAction { sort.visibility = android.view.View.GONE; sort.alpha = 1f }.start()
+        sort.animate().alpha(0f).setDuration(180).withEndAction { sort.visibility = View.GONE; sort.alpha = 1f }.start()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
-        if (intent.hasExtra(O.EXTRA)) choisir(intent.getIntExtra(O.EXTRA, O.ACCUEIL), anime = false)
+        if (intent.hasExtra(Onglets.EXTRA)) choisir(intent.getIntExtra(Onglets.EXTRA, Onglets.ACCUEIL), anime = false)
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putInt(com.backpackoder.pocketgeist.pocketgeist.Onglets.EXTRA, onglet)
-    }
-
-    override fun onDestroy() {
-        pageAppareils.detruire()
-        super.onDestroy()
-    }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putInt(Onglets.EXTRA, onglet) }
+    override fun onDestroy() { appareils.detruire(); super.onDestroy() }
 
     override fun onResume() {
         super.onResume()
-        val prefsTuto = getSharedPreferences("pg_pilotage", MODE_PRIVATE)
-        if (!prefsTuto.getBoolean("tuto_propose", false) && PocketgeistAccessibilityService.getInstance() != null) {
-            prefsTuto.edit().putBoolean("tuto_propose", true).apply()
-            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_tuto_titre), getString(R.string.pg_tuto_proposer),
-                actions = listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("▶", getString(R.string.pg_tuto_lancer)) { lancerTutoriel() }),
+        // le tutoriel : proposé une fois, dès que Pocketgeist peut agir ; ensuite dans Réglages → Aide
+        val prefs = getSharedPreferences("pg_pilotage", MODE_PRIVATE)
+        if (!prefs.getBoolean("tuto_propose", false) && PocketgeistAccessibilityService.getInstance() != null) {
+            prefs.edit().putBoolean("tuto_propose", true).apply()
+            Feuille.ouvrir(this, getString(R.string.pg_tuto_titre), getString(R.string.pg_tuto_proposer),
+                actions = listOf(Feuille.Action("▶", getString(R.string.pg_tuto_lancer)) { lancerTutoriel(this) }),
                 annuler = getString(R.string.pg_tuto_plus_tard), iconeAnnuler = "🕓")
         }
-        config.addListener(this)
-        com.backpackoder.pocketgeist.pocketgeist.Pilotage.oublierRefus()
-        rafraichir()
-        etatAssistant.text = AssistantActivity.resumeMoteur(this)
-        if (onglet == com.backpackoder.pocketgeist.pocketgeist.Onglets.APPAREILS) pageAppareils.montrer()
+        Pilotage.oublierRefus()
+        if (onglet == Onglets.APPAREILS) appareils.montrer() else accueil.montrer()
     }
 
-    override fun onPause() {
-        pageAppareils.cacher()
-        config.removeListener(this)
-        super.onPause()
-    }
+    override fun onPause() { appareils.cacher(); accueil.cacher(); super.onPause() }
 
-    /** Guide « Pour commencer » : seulement les étapes qui manquent, chacune avec son bouton ; disparaît une fois tout fait. */
-    private fun lancerTutoriel() {
-        if (PocketgeistAccessibilityService.getInstance() == null) {
-            Toast.makeText(this, R.string.pg_tuto_a11y, Toast.LENGTH_LONG).show(); return
-        }
-        com.backpackoder.pocketgeist.pocketgeist.Tutoriel.demarrer(this)
-    }
-
-    /** Android 13+ : les paramètres restreints de l'appli sont encore bloqués (appli installée depuis un navigateur). */
-    private fun parametresRestreints(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < 33) return false
-        return try {
-            getSystemService(android.app.AppOpsManager::class.java)?.unsafeCheckOpNoThrow("android:access_restricted_settings",
-                applicationInfo.uid, packageName).let { it != null && it != android.app.AppOpsManager.MODE_ALLOWED }
-        } catch (_: Exception) {
-            // l'opération n'est pas lisible : on montre l'étape pour une appli qui ne vient pas du Play Store
-            val source = runCatching { packageManager.getInstallSourceInfo(packageName).installingPackageName }.getOrNull()
-            source != "com.android.vending"
+    companion object {
+        fun lancerTutoriel(a: AppCompatActivity) {
+            if (PocketgeistAccessibilityService.getInstance() == null) { Toast.makeText(a, R.string.pg_tuto_a11y, Toast.LENGTH_LONG).show(); return }
+            com.backpackoder.pocketgeist.pocketgeist.Tutoriel.demarrer(a)
         }
     }
-
-    private fun majGuide(a11y: Boolean) {
-        // la carte = son titre et son détail, puis nos étapes
-        while (guide.childCount > 2) guide.removeViewAt(guide.childCount - 1)
-        val etapes = ArrayList<Triple<String, String, () -> Unit>>()
-        if (!a11y) etapes.add(Triple(getString(R.string.pg_guide_a11y), getString(R.string.pg_guide_a11y_bouton)) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-        // appli téléchargée depuis un navigateur : Android grise l'accessibilité (« Paramètre restreint »). Le menu
-        // « Autoriser les paramètres restreints » n'apparaît dans la fiche de l'appli qu'APRÈS ce premier refus : l'étape
-        // vient donc juste après celle de l'accessibilité, jamais avant (vérifié le 27/11/2026)
-        if (!a11y && parametresRestreints()) etapes.add(Triple(getString(R.string.pg_guide_restreint_etape), getString(R.string.pg_guide_restreint_bouton)) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) })
-        val pm = getSystemService(android.os.PowerManager::class.java)
-        if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) etapes.add(Triple(getString(R.string.pg_guide_batterie),
-            getString(R.string.pg_guide_autoriser)) {
-            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
-            catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
-        if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) etapes.add(Triple(getString(R.string.pg_guide_notifs),
-            getString(R.string.pg_guide_autoriser)) {
-            if (android.os.Build.VERSION.SDK_INT >= 33) demandeNotifs.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) })
-        if (!com.backpackoder.pocketgeist.pocketgeist.FournisseurIA.lire(this).configure && com.backpackoder.pocketgeist.pocketgeist.AccesClient.liste().isEmpty()
-            && !com.backpackoder.pocketgeist.pocketgeist.Connecteur.actif(this))
-            etapes.add(Triple(getString(R.string.pg_guide_ia), getString(R.string.pg_guide_ia_bouton)) {
-                com.backpackoder.pocketgeist.pocketgeist.Onglets.ouvrirReglages(this) }) // le connecteur (ou l'assistant) se règle là
-        guide.visibility = if (etapes.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-        etapes.forEachIndexed { i, (texte, bouton, action) ->
-            guide.addView(android.widget.TextView(this).apply {
-                text = "${i + 1}. $texte"; textSize = 15f; setPadding(0, e.dp(14), 0, 0)
-                setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.pg_texte))
-            })
-            e.bouton(guide, "👉  " + bouton, plein = i == 0) { action() }
-        }
-        if (!a11y && !parametresRestreints()) e.note(guide, getString(R.string.pg_guide_restreint))
-        if (!a11y) e.bouton(guide, "📄  " + getString(R.string.pg_guide_fiche_bouton)) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
-    }
-
-    private val demandeNotifs = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { rafraichir() }
-
-    private fun accessibiliteActive(): Boolean {
-        val actives = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-        val nom = "$packageName/${PocketgeistAccessibilityService::class.java.name}"
-        return actives.split(':').any { it.equals(nom, true) } || PocketgeistAccessibilityService.getInstance() != null
-    }
-
-    private fun rafraichir() {
-        miseAJourEnCours = true
-        val a11y = accessibiliteActive()
-        val http = config.socketServerEnabled
-        val ws = config.websocketEnabled
-        val appareils = com.backpackoder.pocketgeist.pocketgeist.AccesClient.liste().size
-        majAccessibilite(if (a11y) Ecran.ETAT_OK else Ecran.ETAT_ETEINT, getString(if (a11y) R.string.pg_active else R.string.pg_inactive))
-        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
-        majConnecteur(if (C.actif(this) && C.connecte) Ecran.ETAT_OK else Ecran.ETAT_ETEINT,
-            getString(when { !C.actif(this) -> R.string.pg_inactive; C.connecte -> R.string.pg_active; else -> R.string.pg_conn_attente_court }))
-        boutonA11y.visibility = if (a11y) android.view.View.GONE else android.view.View.VISIBLE
-        majGuide(a11y)
-        val parConnecteur = C.actif(this) && C.connecte // le connecteur suffit : pas besoin du serveur HTTP ni d'appareil
-        if (a11y && (http || parConnecteur)) {
-            etat.montrer(true, getString(R.string.pg_etat_actif), getString(R.string.pg_etat_actif_detail))
-        } else {
-            val manque = listOfNotNull(
-                if (!a11y) getString(R.string.pg_manque_accessibilite) else null,
-                if (!http) getString(R.string.pg_manque_http) else null,
-                if (appareils == 0) getString(R.string.pg_manque_appareil) else null,
-            ).joinToString("\n")
-            etat.montrer(false, getString(R.string.pg_etat_a_configurer), manque)
-        }
-        miseAJourEnCours = false
-    }
-
-    override fun onOverlayVisibilityChanged(visible: Boolean) { runOnUiThread { rafraichir() } }
-    override fun onOverlayOffsetChanged(offset: Int) {}
-    override fun onSocketServerEnabledChanged(enabled: Boolean) { runOnUiThread { rafraichir() } }
-    override fun onSocketServerPortChanged(port: Int) { runOnUiThread { rafraichir() } }
-    override fun onWebSocketEnabledChanged(enabled: Boolean) { runOnUiThread { rafraichir() } }
-    override fun onWebSocketPortChanged(port: Int) { runOnUiThread { rafraichir() } }
 }

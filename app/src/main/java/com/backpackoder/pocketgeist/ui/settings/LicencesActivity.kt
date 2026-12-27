@@ -35,7 +35,7 @@ class LicencesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val e = Ecran(this)
         val c = { id: Int -> ContextCompat.getColor(this, id) }
-        e.entete(getString(R.string.pg_licences_titre), getString(R.string.pg_licences_detail))
+        e.entete(getString(R.string.pg_licences_titre)) { finish() }
         val carte = e.carte(null)
         composants.forEach { x ->
             val texte = TextView(this).apply {

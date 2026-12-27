@@ -96,6 +96,39 @@ object FournisseurIA {
             .apply()
     }
 
+    /** Le service d'une clé, d'après son début : type et adresse ; null si on ne le reconnaît pas (il faut son adresse). */
+    fun reconnaitre(cle: String): Pair<Type, String>? = when {
+        cle.startsWith("sk-ant-") -> Type.CLAUDE to ""
+        cle.startsWith("sk-or-") -> Type.COMPATIBLE to "https://openrouter.ai/api/v1"
+        cle.startsWith("gsk_") -> Type.COMPATIBLE to "https://api.groq.com/openai/v1"
+        cle.startsWith("AIza") -> Type.COMPATIBLE to "https://generativelanguage.googleapis.com/v1beta/openai"
+        cle.startsWith("xai-") -> Type.COMPATIBLE to "https://api.x.ai/v1"
+        cle.startsWith("sk-") -> Type.OPENAI to ""
+        else -> null
+    }
+
+    /** Le nom de l'IA connectée, à montrer dans l'appli : celui que donne la connexion, jamais un choix de la personne. */
+    fun nomIA(c: Context): String {
+        val r = lire(c)
+        return when (r.type) {
+            Type.CLAUDE -> "Claude"
+            Type.OPENAI -> "ChatGPT"
+            Type.SERVEUR -> c.getSharedPreferences(FICHIER, Context.MODE_PRIVATE).getString("nom_serveur", "").orEmpty().ifBlank { c.getString(com.backpackoder.pocketgeist.R.string.pg_ia_defini) }
+            Type.COMPATIBLE -> Pilotage.nommer(r.modele + " " + r.adresse) ?: when {
+                "groq" in r.adresse -> "Groq"; "openrouter" in r.adresse -> "OpenRouter"; "googleapis" in r.adresse -> "Gemini"; "x.ai" in r.adresse -> "Grok"
+                else -> c.getString(com.backpackoder.pocketgeist.R.string.pg_ia_defini) }
+        }
+    }
+
+    fun setNomServeur(c: Context, nom: String) = c.getSharedPreferences(FICHIER, Context.MODE_PRIVATE).edit().putString("nom_serveur", nom.take(30)).apply()
+
+    /** L'IA que fait tourner le relais (GET /etat, « ia ») ; un relais plus ancien ne le dit pas : "". Erreur s'il ne répond pas. */
+    fun nomDuServeur(r: Reglages): String = etatServeur(r).optString("ia")
+
+    fun deconnecter(contexte: Context) {
+        contexte.getSharedPreferences(FICHIER, Context.MODE_PRIVATE).edit().remove("type").remove("adresse").remove("cle").remove("modele").remove("nom_serveur").apply()
+    }
+
     const val ETAPES_DEFAUT = 30
 
     fun etapesMax(contexte: Context): Int =
@@ -151,7 +184,9 @@ object FournisseurIA {
     }
 
     /** Test du relais sans lancer de tâche : GET /etat. */
-    fun testerServeur(r: Reglages): String {
+    fun testerServeur(r: Reglages): String = if (etatServeur(r).optBoolean("libre", true)) "OK" else "OK (occupé)"
+
+    private fun etatServeur(r: Reglages): JSONObject {
         val adresse = r.adresse.trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
         val connexion = URL("$adresse/etat").openConnection() as HttpURLConnection
         try {
@@ -160,7 +195,7 @@ object FournisseurIA {
             val code = connexion.responseCode
             val texte = (if (code in 200..299) connexion.inputStream else connexion.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) throw ErreurIA(try { JSONObject(texte).optString("erreur", "HTTP $code") } catch (_: Exception) { "HTTP $code" })
-            return if (JSONObject(texte).optBoolean("libre", true)) "OK" else "OK (occupé)"
+            return JSONObject(texte)
         } catch (e: ErreurIA) { throw e } catch (e: Exception) { throw ErreurIA("${e.message ?: e.javaClass.simpleName}") }
         finally { connexion.disconnect() }
     }

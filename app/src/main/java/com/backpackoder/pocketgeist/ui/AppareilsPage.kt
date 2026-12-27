@@ -5,7 +5,6 @@ import android.content.Intent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import androidx.core.content.ContextCompat
 import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.pocketgeist.Apparence
@@ -20,12 +19,10 @@ import com.backpackoder.pocketgeist.ui.settings.CompteFeuilles
 import org.json.JSONObject
 
 /**
- * L'onglet « Appareils » (rangé le 27/12/2026) : une seule liste de tout ce que la personne peut utiliser d'ici, une carte
- * par appareil, et des boutons qui disent ce qu'ils font.
- *  - Ce téléphone : son navigateur (il s'ouvre tout de suite ; les autres séances sous « ⋯ ») et le droit de le piloter.
- *  - Chaque cloud : son navigateur et son téléphone virtuel, chacun avec « Ouvrir ».
- *  - Chaque autre téléphone ou PC du compte : « Piloter l'écran ».
- * Le compte lui-même (adresse, noms, retirer, se déconnecter) est dans les Réglages, et nulle part ailleurs.
+ * L'onglet « Appareils » (redessiné le 27/12/2026) : « Cet appareil », puis « Autres appareils » ;
+ * une carte de couleur par appareil, avec un bouton par chose qui s'ouvre (navigateur, téléphone d'un cloud, écran d'un
+ * téléphone ou d'un PC). Aucune phrase dans les cartes : ce qui manque se dit au toucher, les réglages sont sous « ⋯ ».
+ * Le compte (adresse, noms, retirer, se déconnecter) se gère dans les Réglages.
  */
 class AppareilsPage(private val a: Activity) {
     val vue = FrameLayout(a)
@@ -39,7 +36,7 @@ class AppareilsPage(private val a: Activity) {
 
     init {
         vue.setBackgroundColor(couleur(R.color.pg_fond))
-        e.entete(a.getString(R.string.pg_onglet_appareils), a.getString(R.string.pg_app_sous_titre))
+        e.entete(a.getString(R.string.pg_onglet_appareils))
         val plein = { FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT) }
         vue.addView(e.racine, plein())
         vue.addView(nuage.vue.apply { visibility = View.GONE }, plein())
@@ -61,8 +58,13 @@ class AppareilsPage(private val a: Activity) {
         dessine = signature
         while (e.colonne.childCount > 1) e.colonne.removeViewAt(e.colonne.childCount - 1)
 
-        ceTelephone(moi?.optString("nom").orEmpty().ifBlank { Connecteur.nomDeCetAppareil(a) }, avecCompte = email.isNotBlank())
+        e.section(a.getString(R.string.pg_app_cet_appareil))
+        val monNom = moi?.optString("nom").orEmpty().ifBlank { Connecteur.nomDeCetAppareil(a) }
+        carte("telephone", monNom, null, true, listOf(Ecran.BoutonAppareil(R.drawable.ic_t_globe, a.getString(R.string.pg_app_navigateur)) { ouvrirSeance(null) })) {
+            optionsIci(monNom, moi) }
 
+        e.section(a.getString(R.string.pg_app_autres_appareils))
+        val avant = e.colonne.childCount
         val nuages = autres.filter { it.optString("genre") == "cloud" }
         val memeNom = { x: JSONObject, nom: String -> x.optString("nom").equals(nom, ignoreCase = true) }
         // le cloud relié par code et celui du compte sont souvent le même : une seule carte ; le navigateur de l'IA y va aussi
@@ -71,54 +73,57 @@ class AppareilsPage(private val a: Activity) {
         if (directSeul) carteCloud(MonCloud.nom(a), null, true, nomIA.isNotBlank() && nomIA.equals(MonCloud.nom(a), ignoreCase = true))
         val iaRangee = nuages.any { memeNom(it, nomIA) } || (directSeul && nomIA.equals(MonCloud.nom(a), ignoreCase = true))
         if (nomIA.isNotBlank() && !iaRangee) carteCloud(nomIA, null, false, true)
+        for (x in autres.filter { it.optString("genre") != "cloud" }.sortedByDescending { it.optBoolean("en_ligne") }) carteAppareil(x)
 
-        for (x in autres) if (x.optString("genre") != "cloud") carteAppareil(x)
-
-        if (email.isBlank()) {
-            val c = e.carte(a.getString(R.string.pg_app_connecter_titre), a.getString(R.string.pg_app_connecter_detail))
-            e.bouton(c, "✉️  " + a.getString(R.string.pg_compte_connexion), plein = true) { compte.connexion { rafraichir() } }
-        }
-        // « Relier mon cloud » : seulement quand aucun n'est là, et une fois la liste du compte connue
-        if (nuages.isEmpty() && !direct && nomIA.isBlank() && !Distant.relie(a) && (email.isBlank() || connus != null)) {
-            val c = e.carte(a.getString(R.string.pg_app_cloud_titre), a.getString(R.string.pg_app_cloud_detail))
-            e.bouton(c, "🔗  " + a.getString(R.string.pg_mc_relier)) { RelierCloud.ouvrir(a) { rafraichir() } }
-        }
+        val aucun = e.colonne.childCount == avant
+        if (email.isNotBlank() && connus == null) { e.explication(e.colonne, a.getString(R.string.pg_compte_chargement)); return }
+        val m = e.menu()
+        if (email.isBlank()) e.ligneMenu(m, R.drawable.ic_t_compte, a.getString(R.string.pg_app_connecter_titre)) { compte.connexion { rafraichir() } }
+        else e.ligneMenu(m, R.drawable.ic_t_plus, a.getString(R.string.pg_app_ajouter)) {
+            Feuille.expliquer(a, a.getString(R.string.pg_app_ajouter), a.getString(R.string.pg_app_ajouter_detail, email)) }
+        // « Relier mon cloud » : seulement quand aucun n'est là
+        if (nuages.isEmpty() && !direct && nomIA.isBlank() && !Distant.relie(a) && (aucun || email.isBlank()))
+            e.ligneMenu(m, R.drawable.ic_t_nas, a.getString(R.string.pg_mc_relier)) { RelierCloud.ouvrir(a) { rafraichir() } }
     }
 
-    private fun ceTelephone(nom: String, avecCompte: Boolean) {
-        val c = e.carte()
-        e.titreAppareil(c, "📱", nom, a.getString(R.string.pg_app_ce_telephone), Ecran.ETAT_ETEINT)
-        e.ligneAction(c, "🌐", a.getString(R.string.pg_app_navigateur), a.getString(R.string.pg_app_navigateur_detail), a.getString(R.string.pg_compte_ouvrir),
-            options = a.getString(R.string.pg_app_seances) to { feuilleSeances() }) { ouvrirSeance(null) }
-        if (avecCompte) reglagesPartage(c)
+    /** Une couleur par genre d'appareil, la même partout ; gris quand il est hors ligne. */
+    private fun carte(genre: String, nom: String, etat: String?, enLigne: Boolean, boutons: List<Ecran.BoutonAppareil>, options: (() -> Unit)?) {
+        val (haut, bas) = when {
+            !enLigne -> 0xFF8F87A8 to 0xFF766E90
+            genre == "cloud" -> 0xFF3A5BD9 to 0xFF2B3FA8
+            genre == "pc" -> 0xFF17806F to 0xFF0F5F5A
+            else -> 0xFF7C5CFA to 0xFF5B3FD6
+        }
+        e.carteAppareil(when (genre) { "cloud" -> R.drawable.ic_t_nas; "pc" -> R.drawable.ic_t_pc; else -> R.drawable.ic_t_tel }, nom, etat, haut.toInt(), bas.toInt(), boutons, options)
     }
 
     /** Un cloud : par le tunnel du compte quand il est en ligne (de n'importe où), sinon par sa liaison directe. */
     private fun carteCloud(nom: String, duCompte: JSONObject?, direct: Boolean, navigateurIA: Boolean) {
-        val enLigne = duCompte?.optBoolean("en_ligne") == true
-        val c = e.carte()
-        e.titreAppareil(c, "☁️", nom.ifBlank { a.getString(R.string.pg_app_cloud_titre) },
-            if (duCompte != null) a.getString(if (enLigne) R.string.pg_compte_en_ligne else R.string.pg_compte_hors_ligne) else null,
-            if (enLigne) Ecran.ETAT_OK else Ecran.ETAT_ETEINT)
+        val enLigne = duCompte == null || duCompte.optBoolean("en_ligne")
+        val boutons = ArrayList<Ecran.BoutonAppareil>()
         if (duCompte != null || direct) for ((icone, texte, quoi) in listOf(
-                Triple("🌐", R.string.pg_app_navigateur, "navigateur"), Triple("📱", R.string.pg_app_telephone_virtuel, "telephone")))
-            e.ligneAction(c, icone, a.getString(texte), null, a.getString(R.string.pg_compte_ouvrir)) {
-                if (direct && !enLigne) versLeNuage(true, quoi) else ouvrirAppareil(duCompte!!, quoi)
+                Triple(R.drawable.ic_t_globe, R.string.pg_app_navigateur, "navigateur"), Triple(R.drawable.ic_t_tel, R.string.pg_app_telephone, "telephone")))
+            boutons += Ecran.BoutonAppareil(icone, a.getString(texte)) {
+                if (direct && (duCompte == null || !enLigne)) versLeNuage(true, quoi) else ouvrirAppareil(duCompte!!, quoi)
             }
-        if (navigateurIA) e.ligneAction(c, "🤖", a.getString(R.string.pg_navigateur_titre),
-            a.getString(if (Distant.occupe) R.string.pg_navigateur_occupe else R.string.pg_app_nav_ia_detail), a.getString(R.string.pg_compte_ouvrir)) {
+        if (navigateurIA) boutons += Ecran.BoutonAppareil(R.drawable.ic_t_ia, a.getString(R.string.pg_navigateur_titre)) {
             a.startActivity(Intent(a, VoirActivity::class.java).putExtra(VoirActivity.ADRESSE, Distant.voir(a)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
+        carte("cloud", nom.ifBlank { a.getString(R.string.pg_app_cloud_titre) }, if (enLigne) null else a.getString(R.string.pg_compte_hors_ligne), enLigne || direct, boutons,
+            if (duCompte != null) ({ compte.options(duCompte) { rafraichir() } }) else if (direct) ({ RelierCloud.ouvrir(a) { rafraichir() } }) else null)
     }
 
-    /** Un autre téléphone ou PC du compte : piloter son écran, ou ce qu'il manque pour pouvoir le faire. */
+    /** Un autre téléphone ou PC du compte : son écran ; ce qui manque pour l'ouvrir se dit au toucher. */
     private fun carteAppareil(x: JSONObject) {
         val pc = x.optString("genre") == "pc"; val enLigne = x.optBoolean("en_ligne")
-        val c = e.carte()
-        e.titreAppareil(c, if (pc) "💻" else "📱", x.optString("nom").ifBlank { a.getString(R.string.pg_compte_sans_nom) },
-            a.getString(if (enLigne) R.string.pg_compte_en_ligne else R.string.pg_compte_hors_ligne), if (enLigne) Ecran.ETAT_OK else Ecran.ETAT_ETEINT)
-        if (x.optBoolean("partage")) e.bouton(c, "🖱️  " + a.getString(R.string.pg_app_piloter), plein = true) { ouvrirAppareil(x, null) }
-        else if (enLigne) e.explication(c, a.getString(if (pc) R.string.pg_app_pas_partage_pc else R.string.pg_app_pas_partage_tel))
+        carte(x.optString("genre"), x.optString("nom").ifBlank { a.getString(R.string.pg_compte_sans_nom) }, if (enLigne) null else a.getString(R.string.pg_compte_hors_ligne), enLigne,
+            listOf(Ecran.BoutonAppareil(R.drawable.ic_t_ecran, a.getString(R.string.pg_app_ecran)) {
+                when {
+                    x.optBoolean("partage") -> ouvrirAppareil(x, null)
+                    !enLigne -> Feuille.expliquer(a, null, a.getString(R.string.pg_compte_appareil_hors_ligne))
+                    else -> Feuille.expliquer(a, a.getString(R.string.pg_app_a_autoriser), a.getString(if (pc) R.string.pg_app_pas_partage_pc else R.string.pg_app_pas_partage_tel))
+                }
+            })) { compte.options(x) { rafraichir() } }
     }
 
     private var ouvertureEnCours = false
@@ -135,12 +140,21 @@ class AppareilsPage(private val a: Activity) {
         }
     }
 
+    /** « ⋯ » de cet appareil : qui peut le piloter, les séances de son navigateur, son nom. */
+    private fun optionsIci(nom: String, moi: JSONObject?) {
+        val vue = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        if (Connecteur.compte(a).isNotBlank()) reglagesPartage(vue)
+        val actions = mutableListOf(Feuille.Action("🌐", a.getString(R.string.pg_app_seances), Feuille.Genre.SECONDAIRE) { feuilleSeances() })
+        if (moi != null) actions += Feuille.Action("✏️", a.getString(R.string.pg_compte_renommer), Feuille.Genre.SECONDAIRE) { compte.renommer(moi) { rafraichir() } }
+        Feuille.ouvrir(a, nom, null, vue = vue, actions = actions, annuler = a.getString(R.string.pg_feuille_fermer))
+    }
+
     /** Le droit de piloter ce téléphone depuis les autres appareils du compte, avec ou sans demande à chaque fois. */
     private fun reglagesPartage(dans: LinearLayout) {
-        val permis = e.interrupteur(dans, "🖱️  " + a.getString(R.string.pg_partage_reglage), a.getString(R.string.pg_partage_reglage_detail))
+        val permis = e.interrupteur(dans, a.getString(R.string.pg_partage_reglage), a.getString(R.string.pg_partage_reglage_detail))
         val sousBoite = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         dans.addView(sousBoite)
-        val sans = e.interrupteur(sousBoite, "🔓  " + a.getString(R.string.pg_partage_sans_demander), a.getString(R.string.pg_partage_sans_demander_detail))
+        val sans = e.interrupteur(sousBoite, a.getString(R.string.pg_partage_sans_demander), a.getString(R.string.pg_partage_sans_demander_detail))
         permis.isChecked = Partage.actif(a); sans.isChecked = Partage.sansDemander(a)
         sousBoite.visibility = if (permis.isChecked) View.VISIBLE else View.GONE
         permis.setOnCheckedChangeListener { _, oui ->
@@ -148,7 +162,15 @@ class AppareilsPage(private val a: Activity) {
             if (oui) { sousBoite.alpha = 0f; sousBoite.visibility = View.VISIBLE; sousBoite.animate().alpha(1f).setDuration(180).start() }
             else sousBoite.animate().alpha(0f).setDuration(140).withEndAction { sousBoite.visibility = View.GONE }.start()
         }
-        sans.setOnCheckedChangeListener { _, oui -> Partage.regler(a, sansDemander = oui) }
+        // le risque se dit au moment de l'activer (comme les protections)
+        var retour = false
+        sans.setOnCheckedChangeListener { _, oui ->
+            if (retour) { retour = false; return@setOnCheckedChangeListener }
+            if (!oui) { Partage.regler(a, sansDemander = false); return@setOnCheckedChangeListener }
+            Feuille.ouvrir(a, a.getString(R.string.pg_avert_titre), a.getString(R.string.pg_avert_partage_sans),
+                actions = listOf(Feuille.Action("⚠", a.getString(R.string.pg_avert_activer), Feuille.Genre.DANGER) { Partage.regler(a, sansDemander = true) }),
+                surAbandon = { retour = true; sans.isChecked = false })
+        }
     }
 
     // ---- les séances du navigateur de ce téléphone ----
@@ -160,13 +182,12 @@ class AppareilsPage(private val a: Activity) {
     private fun feuilleSeances() {
         val liste = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         lateinit var feuille: Feuille.Ouverte
-        for (s in NavigateurSeances.toutes(a))
-            e.ligneAction(liste, "🌐", s.nom, s.titre.ifBlank { android.net.Uri.parse(s.adresse).host ?: s.adresse }, a.getString(R.string.pg_app_nav_ouvrir),
-                options = a.getString(R.string.pg_app_nav_options, s.nom) to { feuille.fermer(); optionsSeance(s) }) { feuille.fermer(); ouvrirSeance(s.id) }
-        val haut = (a.resources.displayMetrics.heightPixels * 0.4).toInt()
-        val defile = object : ScrollView(a) {
-            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(haut, View.MeasureSpec.AT_MOST))
-        }.apply { addView(liste) }
+        val seances = NavigateurSeances.toutes(a)
+        if (seances.isNotEmpty()) e.menu(liste).let { m ->
+            for (s in seances) e.ligneMenu(m, R.drawable.ic_t_globe, s.nom, sous = s.titre.ifBlank { android.net.Uri.parse(s.adresse).host ?: s.adresse },
+                fin = Triple(R.drawable.ic_t_points, a.getString(R.string.pg_app_nav_options, s.nom)) { feuille.fermer(); optionsSeance(s) }) { feuille.fermer(); ouvrirSeance(s.id) }
+        }
+        val defile = Feuille.defilant(a, liste, 0.4)
         feuille = Feuille.ouvrir(a, a.getString(R.string.pg_app_seances),
             a.getString(if (NavigateurActivity.profilsSepares()) R.string.pg_app_nav_detail else R.string.pg_app_nav_detail_commun), vue = defile,
             actions = listOf(Feuille.Action("➕", a.getString(R.string.pg_app_nav_nouvelle)) {

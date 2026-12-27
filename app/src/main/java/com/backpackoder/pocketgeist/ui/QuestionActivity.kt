@@ -75,7 +75,7 @@ class QuestionActivity : AppCompatActivity() {
             Pilotage.enPause() -> getString(R.string.pg_echanges_pause, qui)
             else -> getString(R.string.pg_echanges_travaille, qui)
         }
-        e.entete("💬 " + getString(R.string.pg_echanges_titre, quiDans), etat)
+        e.entete(getString(R.string.pg_echanges_titre, quiDans), etat)
 
         if (attend) {
             val carte = e.carte(null)

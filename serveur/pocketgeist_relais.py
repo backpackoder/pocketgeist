@@ -265,6 +265,15 @@ def executer_pc(args, nom, but, limite_minutes, session="", modele=""):
             "session": id_session, "modele": modele or "sonnet", "duree_s": round(time.time() - debut)}
 
 
+def nom_ia(commande):
+    """L'IA que lance ce relais, d'après sa commande : le téléphone l'affiche (la personne n'a pas à la choisir)."""
+    c = os.path.basename((shlex.split(str(commande or "")) or [""])[0]).lower()   # le programme, pas ses chemins
+    for mot, nom in (("claude", "Claude"), ("codex", "ChatGPT"), ("gemini", "Gemini"), ("mistral", "Mistral")):
+        if mot in c:
+            return nom
+    return ""
+
+
 def creer_gestionnaire(args):
     jeton = open(os.path.expanduser(args.jeton_fichier)).read().strip() if args.jeton_fichier else ""
 
@@ -304,7 +313,7 @@ def creer_gestionnaire(args):
             if self.path != "/etat":
                 self.repondre(404, {"erreur": "inconnu"}); return
             if self.autorise():
-                self.repondre(200, {"libre": not occupe.locked()})
+                self.repondre(200, {"libre": not occupe.locked(), "ia": nom_ia(args.commande)})
 
         def do_POST(self):
             if self.path not in ("/tache", "/arreter"):

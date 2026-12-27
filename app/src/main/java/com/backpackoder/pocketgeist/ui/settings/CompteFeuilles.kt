@@ -79,7 +79,7 @@ class CompteFeuilles(private val a: Activity) {
         Feuille.ouvrir(a, nomDe(x), null, actions = actions)
     }
 
-    private fun renommer(x: JSONObject, apres: () -> Unit) {
+    fun renommer(x: JSONObject, apres: () -> Unit) {
         val champ = Feuille.champ(a, a.getString(R.string.pg_compte_renommer_nom), x.optString("nom"))
         champ.filters = arrayOf(android.text.InputFilter.LengthFilter(40))
         lateinit var f: Feuille.Ouverte

@@ -31,6 +31,9 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
     </queries>
 
     <queries>
@@ -203,17 +206,6 @@
         </activity>
 
         <activity
-            android:name=".ui.AssistantActivity"
-            android:theme="@style/Theme.Pocketgeist"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="false" />
-
-        <activity
-            android:name=".ui.settings.AssistantReglagesActivity"
-            android:theme="@style/Theme.Pocketgeist"
-            android:exported="false" />
-
-        <activity
             android:name=".ui.CloudCompteActivity"
             android:theme="@style/Theme.Pocketgeist"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
@@ -245,6 +237,7 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

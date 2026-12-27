@@ -40,31 +40,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         super.onCreate(savedInstanceState)
         config = ConfigManager.getInstance(this)
         e = Ecran(this)
-        e.entete(getString(R.string.pg_reglages), null)
 
-        val langue = e.carte(getString(R.string.pg_section_langue))
-        val codes = listOf("", "en", "fr", "es")
-        val noms = listOf(getString(R.string.pg_langue_auto), "English", "Français", "Español")
-        val actuelle = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',').substringBefore('-')
-        val groupe = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
-        codes.forEachIndexed { i, code ->
-            groupe.addView(android.widget.RadioButton(this).apply {
-                id = 7100 + i; text = noms[i]; textSize = 14f
-                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
-                isChecked = code == actuelle
-            })
-        }
-        langue.addView(groupe)
-        groupe.setOnCheckedChangeListener { _, id ->
-            val code = codes[(id - 7100).coerceIn(0, codes.size - 1)]
-            if (code != actuelle) {
-                androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
-                    if (code.isEmpty()) androidx.core.os.LocaleListCompat.getEmptyLocaleList()
-                    else androidx.core.os.LocaleListCompat.forLanguageTags(code))
-            }
-        }
-
-        val apparence = carteApparence()
 
         val appareils = e.carte(getString(R.string.pg_section_appareils), getString(R.string.pg_appareils_detail))
         listeAppareils = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
@@ -93,7 +69,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
             setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte_doux)) })
         e.champPort(ports, config.websocketPort) { config.setWebSocketPortWithNotification(it) }
 
-        val perms = e.carte(getString(R.string.pg_section_permissions), getString(R.string.pg_permissions_detail))
+        val perms = e.carte()
         batterie = e.interrupteur(perms, getString(R.string.pg_batterie), getString(R.string.pg_batterie_detail))
         batterie.setOnClickListener {
             ouvrir(if (sansRestrictionBatterie()) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -129,7 +105,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
                 }))
         }
 
-        val pilotage = e.carte(getString(R.string.pg_section_pilotage), getString(R.string.pg_pilotage_detail))
+        val pilotage = e.carte()
         val swSons = e.interrupteur(pilotage, getString(R.string.pg_sons), getString(R.string.pg_sons_detail))
         swSons.isChecked = com.backpackoder.pocketgeist.pocketgeist.Sons.actifs(this)
         swSons.setOnCheckedChangeListener { _, c -> com.backpackoder.pocketgeist.pocketgeist.Sons.setActifs(this, c); if (c) com.backpackoder.pocketgeist.pocketgeist.Sons.demande(this) }
@@ -194,18 +170,18 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
             text = getString(R.string.pg_bulle_reglage); textSize = 15.5f; setPadding(0, dp(14), 0, 0)
             setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_texte))
         })
-        var boutonBulle: android.widget.Button? = null
+        var boutonBulle: com.google.android.material.button.MaterialButton? = null
         boutonBulle = e.bouton(pilotage, texteBulle()) {
             Feuille.ouvrir(this, getString(R.string.pg_bulle_reglage), getString(R.string.pg_bulle_reglage_detail),
                 actions = modesBulle.map { (cle, v) ->
                     val oui = cle == com.backpackoder.pocketgeist.pocketgeist.Pilotage.modeBulle(this)
                     Feuille.Action(v.first, getString(v.second) + if (oui) "  ✓" else "", if (oui) Feuille.Genre.PRINCIPAL else Feuille.Genre.SECONDAIRE) {
-                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.setModeBulle(this, cle); boutonBulle?.text = texteBulle()
+                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.setModeBulle(this, cle); boutonBulle?.let { com.backpackoder.pocketgeist.pocketgeist.Icones.poser(it, texteBulle()) }
                     }
                 })
         }
         // Protections : ce que l'IA ne fait pas sans ta permission (chacune réglable, protégée par défaut)
-        val protections = e.carte(getString(R.string.pg_section_protections), getString(R.string.pg_protections_detail))
+        val protections = e.carte()
         val swInstall = e.interrupteur(protections, getString(R.string.pg_protection_install), getString(R.string.pg_protection_install_detail))
         swInstall.isChecked = com.backpackoder.pocketgeist.pocketgeist.Pilotage.installAutorise(this)
         avecAvertissement(swInstall, R.string.pg_avert_install) { com.backpackoder.pocketgeist.pocketgeist.Pilotage.setInstallAutorise(this, it) }
@@ -248,68 +224,116 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
 
 
-        // Ordre de lecture : ce qu'on règle le plus d'abord ; tout le technique dans « Avancé » (fermé)
         fun vue(c: android.widget.LinearLayout) = c.parent as android.view.View
-        val entete = e.colonne.getChildAt(0)
-        // l'essentiel d'abord ; les autorisations Android seulement s'il en manque une, sinon dans « Avancé » (05/11/2026)
-        val manque = !sansRestrictionBatterie() || !notifsAutorisees()
-        val compte = CarteCompte(this, e).also { carteCompte = it } // le compte d'abord : il relie les appareils (16/12/2026)
-        val principales = listOf(vue(compte.carte), vue(pilotage), vue(protections)) + cartesConnecteur + listOf(vue(langue), vue(apparence)) + (if (manque) listOf(vue(perms)) else emptyList())
         val cloud = carteCloud()
         val ajout = e.carte(getString(R.string.pg_appareil_ajouter), getString(R.string.pg_appareil_ajouter_detail))
         e.bouton(ajout, "➕  " + getString(R.string.pg_appareil_ajouter)) { ajouterAppareil() }
-        val avancees = listOf(vue(appareils)) + (if (manque) emptyList() else listOf(vue(perms))) + listOf(vue(cloud), vue(serveurs), vue(jeton), vue(ajout))
-        e.colonne.removeAllViews()
-        e.colonne.addView(entete)
-        principales.forEach { e.colonne.addView(it) }
-        val titreAvance = android.widget.TextView(this).apply {
-            textSize = 15f; setPadding(dp(6), dp(14), dp(6), dp(14))
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.pg_accent))
-        }
-        fun majAvance(ouvert: Boolean) {
-            titreAvance.text = getString(R.string.pg_section_avance) + if (ouvert) "  ▾" else "  ▸"
-            avancees.forEach { it.visibility = if (ouvert) android.view.View.VISIBLE else android.view.View.GONE }
-        }
-        var avanceOuvert = false
-        titreAvance.setOnClickListener { avanceOuvert = !avanceOuvert; majAvance(avanceOuvert) }
-        e.colonne.addView(titreAvance)
-        avancees.forEach { e.colonne.addView(it) }
-        majAvance(false)
-
+        val compte = CarteCompte(this, e).also { carteCompte = it }
+        val avantIA = e.colonne.childCount
+        ReglagesIA(this, e).also { reglagesIA = it }.construire()
+        val cartesIA = (avantIA until e.colonne.childCount).map { e.colonne.getChildAt(it) }
         // les composants libres de l'appli et leurs licences (comme dans toutes les applis)
-        val apropos = e.carte(getString(R.string.pg_apropos_titre), "Pocketgeist " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+        val apropos = e.carte("Pocketgeist " + version())
         carteMiseAJour(apropos)
         e.bouton(apropos, "📄  " + getString(R.string.pg_licences_titre)) { startActivity(Intent(this, LicencesActivity::class.java)) }
+        // une page par sujet (27/12/2026) : la liste d'abord, courte ; chaque ligne ouvre ses cartes
+        pages = mapOf(
+            COMPTE to (R.string.pg_compte_titre to listOf(compte.contenu)),
+            IA to (R.string.pg_reg_ia to cartesIA),
+            APPLIS to (R.string.pg_reg_applis to cartesConnecteur),
+            PILOTAGE to (R.string.pg_section_pilotage to listOf(vue(pilotage))),
+            PROTECTIONS to (R.string.pg_section_protections to listOf(vue(protections))),
+            AUTORISATIONS to (R.string.pg_section_permissions to listOf(vue(perms))),
+            APROPOS to (R.string.pg_apropos_titre to listOf(vue(apropos))),
+            AVANCE to (R.string.pg_section_avance to listOf(vue(appareils), vue(ajout), vue(cloud), vue(serveurs), vue(jeton))),
+        )
+        montrerPage(savedInstanceState?.getInt(EXTRA_PAGE) ?: intent.getIntExtra(EXTRA_PAGE, LISTE), anime = false)
 
         // l'onglet Réglages de la barre du bas ; un identifiant fixe : la position dans la page revient après un
         // changement de thème (l'écran est refait)
         e.racine.id = R.id.pg_defilement_reglages
         val O = com.backpackoder.pocketgeist.pocketgeist.Onglets
-        val barre = O.barre(this, O.REGLAGES) { o -> if (o == O.REGLAGES) e.racine.smoothScrollTo(0, 0) else O.revenir(this, o) }
+        val barre = O.barre(this, O.REGLAGES) { o -> if (o == O.REGLAGES) { if (page != LISTE) montrerPage(LISTE) else e.racine.smoothScrollTo(0, 0) } else O.revenir(this, o) }
         setContentView(O.habiller(this, e.racine, barre))
-        // retour : la feuille ouverte se ferme d'elle-même ; ici, retour au premier onglet (Accueil)
+        // retour : la feuille ouverte se ferme d'elle-même ; puis de la page à la liste ; puis l'Accueil
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { O.revenir(this@SettingsActivity, O.ACCUEIL) }
+            override fun handleOnBackPressed() { if (page != LISTE) montrerPage(LISTE) else O.revenir(this@SettingsActivity, O.ACCUEIL) }
         })
     }
 
-    /** Apparence : le thème (Système, Clair, Sombre), choisi dans une feuille. */
-    private fun carteApparence(): android.widget.LinearLayout {
+    // ---- la liste et ses pages ----
+
+    private var pages: Map<Int, Pair<Int, List<android.view.View>>> = emptyMap()
+    private var page = LISTE
+
+    private fun version() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+
+    private fun montrerPage(p: Int, anime: Boolean = true) {
+        page = p
+        e.colonne.removeAllViews()
+        val x = pages[p]
+        if (x == null) liste()
+        else { e.entete(getString(x.first)) { montrerPage(LISTE) }; x.second.forEach { e.colonne.addView(it) } }
+        if (p == COMPTE) carteCompte?.afficher()
+        e.racine.scrollTo(0, 0)
+        if (anime) { e.colonne.alpha = 0f; e.colonne.animate().alpha(1f).setDuration(180).start() } else e.colonne.alpha = 1f
+    }
+
+    private fun liste() {
+        val F = com.backpackoder.pocketgeist.pocketgeist.FournisseurIA
+        val C = com.backpackoder.pocketgeist.pocketgeist.Connecteur
+        fun ligne(m: android.widget.LinearLayout, icone: Int, nom: Int, valeur: String?, p: Int) = e.ligneMenu(m, icone, getString(nom), valeur) { montrerPage(p) }
+        e.entete(getString(R.string.pg_reglages))
+        val a = e.menu()
+        ligne(a, R.drawable.ic_t_compte, R.string.pg_reg_compte, C.compte(this).ifBlank { null }, COMPTE)
+        ligne(a, R.drawable.ic_t_ia, R.string.pg_reg_ia, if (F.lire(this).configure) F.nomIA(this) else getString(R.string.pg_reg_aucune), IA)
+        ligne(a, R.drawable.ic_t_lien, R.string.pg_reg_applis, if (C.actif(this) && C.connecte) "Claude" else getString(R.string.pg_reg_aucune), APPLIS)
+        val b = e.menu()
+        ligne(b, R.drawable.ic_t_main, R.string.pg_section_pilotage, null, PILOTAGE)
+        ligne(b, R.drawable.ic_t_bouclier, R.string.pg_section_protections, null, PROTECTIONS)
+        ligne(b, R.drawable.ic_t_valider, R.string.pg_section_permissions, if (!sansRestrictionBatterie() || !notifsAutorisees()) getString(R.string.pg_reg_a_completer) else null, AUTORISATIONS)
+        val c = e.menu()
+        e.ligneMenu(c, R.drawable.ic_t_langue, getString(R.string.pg_section_langue), LANGUES.first { it.first == langueActuelle() }.second ?: getString(R.string.pg_theme_systeme)) { choisirLangue() }
         val A = com.backpackoder.pocketgeist.pocketgeist.Apparence
-        val carte = e.carte(getString(R.string.pg_section_apparence))
-        val noms = mapOf(A.SYSTEME to R.string.pg_theme_systeme, A.CLAIR to R.string.pg_theme_clair,
-            A.SOMBRE to R.string.pg_theme_sombre)
-        val icones = mapOf(A.SYSTEME to "📱", A.CLAIR to "☀", A.SOMBRE to "🌙")
-        val actuel = A.choix(this)
-        e.bouton(carte, icones.getValue(actuel) + "  " + getString(R.string.pg_theme) + " : " + getString(noms.getValue(actuel))) {
-            Feuille.ouvrir(this, getString(R.string.pg_theme), getString(R.string.pg_theme_detail),
-                actions = A.CHOIX.map { t ->
-                    val oui = t == A.choix(this)
-                    Feuille.Action(icones.getValue(t), getString(noms.getValue(t)) + if (oui) "  ✓" else "",
-                        if (oui) Feuille.Genre.PRINCIPAL else Feuille.Genre.SECONDAIRE) { A.changer(this, t) }
-                })
+        e.ligneMenu(c, R.drawable.ic_t_lune, getString(R.string.pg_theme), getString(THEMES.getValue(A.choix(this)).second)) { choisirTheme() }
+        e.ligneMenu(c, R.drawable.ic_t_aide, getString(R.string.pg_tuto_titre)) {
+            Feuille.ouvrir(this, getString(R.string.pg_tuto_titre), getString(R.string.pg_tuto_detail),
+                actions = listOf(Feuille.Action("▶", getString(R.string.pg_tuto_lancer)) { com.backpackoder.pocketgeist.ui.MainActivity.lancerTutoriel(this) })) }
+        ligne(c, R.drawable.ic_t_infos, R.string.pg_apropos_titre, version(), APROPOS)
+        ligne(c, R.drawable.ic_t_avance, R.string.pg_section_avance, null, AVANCE)
+    }
+
+    private fun langueActuelle() = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags().substringBefore(',').substringBefore('-').let { l -> if (LANGUES.any { it.first == l }) l else "" }
+
+    private fun choisirLangue() = Feuille.ouvrir(this, getString(R.string.pg_section_langue), null, actions = LANGUES.map { (code, nom) ->
+        val oui = code == langueActuelle()
+        Feuille.Action(if (oui) "✓" else "🌐", nom ?: getString(R.string.pg_langue_auto), if (oui) Feuille.Genre.PRINCIPAL else Feuille.Genre.SECONDAIRE) {
+            androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                if (code.isEmpty()) androidx.core.os.LocaleListCompat.getEmptyLocaleList() else androidx.core.os.LocaleListCompat.forLanguageTags(code))
         }
-        return carte
+    })
+
+    private fun choisirTheme() {
+        val A = com.backpackoder.pocketgeist.pocketgeist.Apparence
+        Feuille.ouvrir(this, getString(R.string.pg_theme), null, actions = A.CHOIX.map { t ->
+            val oui = t == A.choix(this)
+            Feuille.Action(if (oui) "✓" else THEMES.getValue(t).first, getString(THEMES.getValue(t).second), if (oui) Feuille.Genre.PRINCIPAL else Feuille.Genre.SECONDAIRE) { A.changer(this, t) }
+        })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putInt(EXTRA_PAGE, page) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); montrerPage(intent.getIntExtra(EXTRA_PAGE, LISTE), anime = false) }
+
+    companion object {
+        const val EXTRA_PAGE = "pg_page"
+        const val LISTE = 0; const val COMPTE = 1; const val IA = 2; const val APPLIS = 3; const val PILOTAGE = 4
+        const val PROTECTIONS = 5; const val AUTORISATIONS = 6; const val APROPOS = 7; const val AVANCE = 8
+        private val LANGUES = listOf("" to null, "fr" to "Français", "en" to "English", "es" to "Español")
+        private val THEMES = com.backpackoder.pocketgeist.pocketgeist.Apparence.let { mapOf(it.SYSTEME to ("📱" to R.string.pg_theme_systeme), it.CLAIR to ("☀" to R.string.pg_theme_clair), it.SOMBRE to ("🌙" to R.string.pg_theme_sombre)) }
+
+        /** Ouvrir une page des Réglages directement. */
+        fun ouvrir(a: android.app.Activity, page: Int) =
+            a.startActivity(Intent(a, SettingsActivity::class.java).putExtra(EXTRA_PAGE, page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     private var majApropos: (() -> Unit)? = null
@@ -366,14 +390,14 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
             etatMaj.text = texte
             etatMaj.visibility = if (texte.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
             boutonMaj.isEnabled = !recherche && maj.etat != MiseAJour.Etat.TELECHARGEMENT && maj.etat != MiseAJour.Etat.INSTALLATION
-            boutonMaj.text = if (maj.disponible != null) "⬇  " + getString(R.string.pg_maj_installer, v)
-                else "🔄  " + getString(R.string.pg_maj_verifier)
+            val texteBouton = if (maj.disponible != null) "⬇  " + getString(R.string.pg_maj_installer, v) else "🔄  " + getString(R.string.pg_maj_verifier)
             // une version à installer : bouton plein (action principale) ; sinon bouton à contour
             val couleur = { id: Int -> androidx.core.content.ContextCompat.getColor(this, id) }
             val plein = maj.disponible != null
             boutonMaj.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 if (plein) couleur(R.color.pg_accent) else android.graphics.Color.TRANSPARENT)
             boutonMaj.setTextColor(couleur(if (plein) R.color.pg_sur_bouton else R.color.pg_accent))
+            com.backpackoder.pocketgeist.pocketgeist.Icones.poser(boutonMaj, texteBouton)
         }
         majApropos = maj2
         maj2()
@@ -387,7 +411,8 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.reglagesPocketgeistOuverts = true
         config.addListener(this)
         rafraichir()
-        carteCompte?.afficher()
+        if (page == LISTE) montrerPage(LISTE, anime = false) else if (page == COMPTE) carteCompte?.afficher()
+        reglagesIA?.rafraichir()
         com.backpackoder.pocketgeist.pocketgeist.MiseAJour.ecouteur = majApropos
         majApropos?.invoke()
         // « Toutes sauf 2 » / « Seulement 3 »
@@ -410,6 +435,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
     private lateinit var e: com.backpackoder.pocketgeist.pocketgeist.Ecran
     private var carteCompte: CarteCompte? = null
+    private var reglagesIA: ReglagesIA? = null
     private var resumeApplis: android.widget.TextView? = null
     private lateinit var etatConnecteur: android.widget.TextView
 

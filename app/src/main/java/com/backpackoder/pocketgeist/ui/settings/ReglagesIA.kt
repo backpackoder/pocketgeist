@@ -20,8 +20,7 @@ import com.backpackoder.pocketgeist.pocketgeist.FournisseurIA.Type
 
 /**
  * Pocketgeist : réglages de l'IA, en trois cartes.
- * 1. Ton IA : le fournisseur, puis seulement les champs utiles pour lui (adresse, clé), le modèle dans une liste
- *    (ou écrit à la main), et l'aide d'installation au moment où on en a besoin.
+ * 1. L'IA connectée : son nom, son modèle, déconnecter ; ou les façons de la connecter (ui/ConnexionIA.kt).
  * 2. Limites et dépenses : étapes, durée, tokens et dollars par tâche, jour, semaine, mois ; relance avec le plus
  *    intelligent ; prix de son fournisseur pour estimer le coût.
  * 3. Consommation : ce qui a été dépensé (aujourd'hui, 7 jours, 30 jours) et le détail des dernières tâches.
@@ -66,165 +65,24 @@ class ReglagesIA(private val a: Activity, private val e: Ecran) {
         carteConso()
     }
 
-    // ---- 1. Ton IA ----------------------------------------------------------------------------------------------
-    private fun carteIA() {
-        val carte = e.carte(s(R.string.pg_section_ia), s(R.string.pg_ia_detail))
-        val actuel = FournisseurIA.lire(a)
-        // Deux façons : « Mon serveur » ou « Clé d'API » (puis le fournisseur dans une liste) ; un « ? » explique chacune
-        val fournisseurs = listOf(Type.CLAUDE, Type.OPENAI, Type.COMPATIBLE)
-        fun ligneChoix(libelle: Int, aide: () -> Unit): RadioButton {
-            val ligne = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-            val r = RadioButton(a).apply { text = s(libelle); textSize = 15f; setTextColor(couleur(R.color.pg_texte)) }
-            ligne.addView(r)
-            carte.addView(ligne)
-            return r
-        }
-        fun expliquerType(t: Type) {
-            com.backpackoder.pocketgeist.pocketgeist.Feuille.expliquer(a, null, s(when (t) {
-                Type.SERVEUR -> R.string.pg_ia_aide_serveur
-                Type.CLAUDE -> R.string.pg_ia_aide_claude
-                Type.OPENAI -> R.string.pg_ia_aide_openai
-                Type.COMPATIBLE -> R.string.pg_ia_aide_compatible
-            }), if (t == Type.SERVEUR) listOf(com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("📖", s(R.string.pg_ia_comment_installer), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.SECONDAIRE) { aideRelais() })
-                else emptyList())
-        }
-        val liste = android.widget.Spinner(a)
-        val rServeur = ligneChoix(R.string.pg_ia_mode_serveur) { expliquerType(Type.SERVEUR) }
-        val rCle = ligneChoix(R.string.pg_ia_mode_cle) { expliquerType(fournisseurs[liste.selectedItemPosition.coerceIn(0, 2)]) }
-        liste.adapter = ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item,
-            listOf(s(R.string.pg_ia_nom_claude), s(R.string.pg_ia_nom_openai), s(R.string.pg_ia_nom_autre)))
-        carte.addView(liste, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = e.dp(32) })
-        val aideChoix = texte(carte, "", 13f, doux = true, haut = 6)
-        val lienInstaller = e.bouton(carte, "📖  " + s(R.string.pg_ia_comment_installer)) { aideRelais() }
-        rServeur.isChecked = actuel.type == Type.SERVEUR
-        rCle.isChecked = actuel.type != Type.SERVEUR
-        liste.setSelection(fournisseurs.indexOf(actuel.type).coerceAtLeast(0))
+    // ---- 1. L'IA connectée ---------------------------------------------------------------------------------------
+    private val boiteIA = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+    private val connexion = com.backpackoder.pocketgeist.ui.ConnexionIA(a) { rafraichir() }
 
-        // Bloc qui change selon le fournisseur
-        val bloc = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        carte.addView(bloc)
-        val titreAdresse = texte(bloc, "", 14f)
-        val champAdresse = champ(bloc, "", actuel.adresse, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        val titreCle = texte(bloc, s(R.string.pg_ia_cle_titre), 14f)
-        val champCle = champ(bloc, s(if (actuel.cle.isNotBlank()) R.string.pg_ia_cle_enregistree else R.string.pg_ia_cle), "",
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        texte(bloc, s(R.string.pg_ia_modele_titre), 14f)
-        val champModele = AutoCompleteTextView(a).apply {
-            textSize = 15f; isSingleLine = true; threshold = 0
-            setTextColor(couleur(R.color.pg_texte)); setHintTextColor(couleur(R.color.pg_texte_doux))
-            hint = s(R.string.pg_ia_modele_indice)
-            setOnClickListener { showDropDown() }
-            setOnFocusChangeListener { _, f -> if (f) showDropDown() }
-        }
-        bloc.addView(champModele)
-        val explication = texte(bloc, "", 13f, doux = true, haut = 4)
+    private fun carteIA() { e.colonne.addView(boiteIA); rafraichir() }
 
-        val auto = s(R.string.pg_modele_auto)
-        fun typeChoisi() = if (rServeur.isChecked) Type.SERVEUR else fournisseurs[liste.selectedItemPosition.coerceIn(0, 2)]
-        fun modeleSaisi(): String = champModele.text.toString().trim().let { if (it == auto) "" else it }
-
-        fun expliquer() {
-            val t = typeChoisi(); val m = modeleSaisi()
-            explication.text = when {
-                (t == Type.SERVEUR || t == Type.CLAUDE) && (m.isBlank() || m.equals("auto", true)) ->
-                    s(if (FournisseurIA.escaladeActive(a)) R.string.pg_modele_auto_explication else R.string.pg_modele_auto_sans_relance)
-                m.contains("haiku", true) -> s(R.string.pg_modele_haiku_explication)
-                m.contains("sonnet", true) -> s(R.string.pg_modele_sonnet_explication)
-                m.contains("opus", true) -> s(R.string.pg_modele_opus_explication)
-                m.contains("fable", true) -> s(R.string.pg_modele_fable_explication)
-                else -> ""
-            }
-            explication.visibility = if (explication.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+    /** Connectée : son nom (donné par la connexion), son modèle, « Déconnecter » ; sinon les façons de la connecter. */
+    fun rafraichir() {
+        boiteIA.removeAllViews()
+        val r = FournisseurIA.lire(a)
+        if (!r.configure) { connexion.lignes(e, boiteIA); return }
+        val m = e.menu(boiteIA)
+        e.ligneMenu(m, R.drawable.ic_t_ia, FournisseurIA.nomIA(a), sous = if (r.type == Type.SERVEUR) r.adresse else s(R.string.pg_ia_cle), action = null)
+        e.ligneMenu(m, R.drawable.ic_t_avance, s(R.string.pg_ia_modele_titre), connexion.nomModele(r.modele)) { connexion.modele() }
+        e.ligneMenu(m, R.drawable.ic_t_sortie, s(R.string.pg_cia_deconnecter)) {
+            com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(a, s(R.string.pg_cia_deconnecter), s(R.string.pg_cia_deconnecter_detail), actions = listOf(
+                com.backpackoder.pocketgeist.pocketgeist.Feuille.Action("🔌", s(R.string.pg_cia_deconnecter), com.backpackoder.pocketgeist.pocketgeist.Feuille.Genre.DANGER) { FournisseurIA.deconnecter(a); rafraichir() }))
         }
-
-        fun majBloc() {
-            val t = typeChoisi()
-            val propositions = when (t) {
-                Type.SERVEUR -> listOf(auto, "haiku", "sonnet", "opus", "fable")
-                Type.CLAUDE -> listOf(auto) + FournisseurIA.MODELES_CLAUDE
-                else -> FournisseurIA.modelesConnus(a)
-            }
-            champModele.setAdapter(ArrayAdapter(a, android.R.layout.simple_dropdown_item_1line, propositions))
-            liste.visibility = if (t == Type.SERVEUR) View.GONE else View.VISIBLE
-            aideChoix.text = s(when (t) {
-                Type.SERVEUR -> R.string.pg_ia_aide_serveur
-                Type.CLAUDE -> R.string.pg_ia_aide_claude
-                Type.OPENAI -> R.string.pg_ia_aide_openai
-                Type.COMPATIBLE -> R.string.pg_ia_aide_compatible
-            })
-            lienInstaller.visibility = if (t == Type.SERVEUR) View.VISIBLE else View.GONE
-            val avecAdresse = t == Type.SERVEUR || t == Type.COMPATIBLE
-            titreAdresse.visibility = if (avecAdresse) View.VISIBLE else View.GONE
-            champAdresse.visibility = titreAdresse.visibility
-            titreAdresse.text = s(if (t == Type.SERVEUR) R.string.pg_ia_adresse_relais else R.string.pg_ia_adresse_fournisseur)
-            champAdresse.hint = if (t == Type.SERVEUR) "100.64.0.1:8790" else "https://openrouter.ai/api/v1"
-            val avecCle = t != Type.SERVEUR
-            titreCle.visibility = if (avecCle) View.VISIBLE else View.GONE
-            champCle.visibility = titreCle.visibility
-            if ((t == Type.SERVEUR || t == Type.CLAUDE) && champModele.text.isNullOrBlank()) champModele.setText(auto, false)
-            expliquer()
-        }
-        champModele.setText(if (actuel.automatique && (actuel.type == Type.SERVEUR || actuel.type == Type.CLAUDE)) auto else actuel.modele, false)
-        champModele.setOnItemClickListener { _, _, _, _ -> expliquer() }
-        champModele.addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(x: android.text.Editable?) { expliquer() }
-            override fun beforeTextChanged(x: CharSequence?, p1: Int, p2: Int, p3: Int) {}
-            override fun onTextChanged(x: CharSequence?, p1: Int, p2: Int, p3: Int) {}
-        })
-        fun changer() { champModele.setText("", false); majBloc() }
-        rServeur.setOnClickListener { rServeur.isChecked = true; rCle.isChecked = false; changer() }
-        rCle.setOnClickListener { rCle.isChecked = true; rServeur.isChecked = false; changer() }
-        var premier = true
-        liste.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) { if (premier) premier = false else changer() }
-            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
-        }
-        majBloc()
-
-        fun saisis(): FournisseurIA.Reglages {
-            val ancien = FournisseurIA.lire(a)
-            return FournisseurIA.Reglages(typeChoisi(), champAdresse.text.toString(), modeleSaisi(),
-                champCle.text.toString().ifBlank { ancien.cle })
-        }
-        e.bouton(carte, "💾  " + s(R.string.pg_enregistrer), plein = true) {
-            val r = saisis()
-            FournisseurIA.enregistrer(a, r)
-            champCle.setText(""); champCle.hint = s(if (r.cle.isNotBlank()) R.string.pg_ia_cle_enregistree else R.string.pg_ia_cle)
-            Toast.makeText(a, if (r.configure) R.string.pg_enregistre else R.string.pg_ia_incomplet, Toast.LENGTH_SHORT).show()
-        }
-        e.bouton(carte, "🧪  " + s(R.string.pg_ia_tester)) {
-            val r = saisis()
-            Toast.makeText(a, R.string.pg_ia_test_en_cours, Toast.LENGTH_SHORT).show()
-            Thread {
-                val message = try {
-                    val rep = if (r.type == Type.SERVEUR) FournisseurIA.testerServeur(r)
-                    else {
-                        if (r.type == Type.OPENAI || r.type == Type.COMPATIBLE) FournisseurIA.chargerModeles(a, r)
-                        if (r.configure) FournisseurIA.demander(r, "Reply with the single word OK.", "Test").texte else "OK"
-                    }
-                    s(R.string.pg_ia_test_ok, rep.trim().take(40))
-                } catch (ex: Exception) { s(R.string.pg_ia_test_echec, ex.message ?: "?") }
-                a.runOnUiThread {
-                    majBloc()
-                    com.backpackoder.pocketgeist.pocketgeist.Feuille.expliquer(a, null, message)
-                }
-            }.start()
-        }
-        if (actuel.cle.isNotBlank()) {
-            lateinit var oublier: View
-            oublier = e.bouton(carte, "🗑  " + s(R.string.pg_ia_oublier)) {
-                FournisseurIA.oublierCle(a)
-                champCle.hint = s(R.string.pg_ia_cle)
-                oublier.visibility = View.GONE
-                Toast.makeText(a, R.string.pg_ia_cle_oubliee, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    /** Aide affichée seulement quand l'utilisateur choisit « Mon serveur ». */
-    private fun aideRelais() {
-        com.backpackoder.pocketgeist.pocketgeist.Feuille.expliquer(a, s(R.string.pg_ia_comment_installer), s(R.string.pg_ia_aide_relais_etapes))
     }
 
     // ---- 2. Limites et dépenses ---------------------------------------------------------------------------------

@@ -107,13 +107,14 @@ object Feuille {
         fun bouton(icone: String, libelle: String, genre: Genre, clic: () -> Unit) = MaterialButton(a, null,
             if (genre == Genre.SECONDAIRE) com.google.android.material.R.attr.materialButtonOutlinedStyle
             else com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = "$icone  $libelle"; isAllCaps = false; textSize = 15.5f; cornerRadius = dp(14); letterSpacing = 0f
+            isAllCaps = false; textSize = 15.5f; cornerRadius = dp(14); letterSpacing = 0f
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             when (genre) {
                 Genre.PRINCIPAL -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); setTextColor(couleur(R.color.pg_sur_bouton)) }
                 Genre.DANGER -> { backgroundTintList = ColorStateList.valueOf(couleur(R.color.pg_alerte)); setTextColor(couleur(R.color.pg_sur_bouton)) }
                 Genre.SECONDAIRE -> { strokeColor = ColorStateList.valueOf(couleur(R.color.pg_bord)); setTextColor(couleur(R.color.pg_accent)) }
             }
+            Icones.poser(this, "$icone  $libelle")
             setOnClickListener { clic() }
             racine.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(10) })
         }
@@ -154,9 +155,17 @@ object Feuille {
         android.widget.EditText(a).apply {
             hint = indice; setText(valeur); isSingleLine = true; inputType = type; textSize = 16f
             typeface = android.graphics.Typeface.DEFAULT // un champ mot de passe passe sinon l'indication en police à chasse fixe
-            setTextColor(ContextCompat.getColor(a, R.color.pg_texte)); setHintTextColor(ContextCompat.getColor(a, R.color.pg_texte_doux))
+            setTextColor(ContextCompat.getColor(a, R.color.pg_texte)); setHintTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ContextCompat.getColor(a, R.color.pg_texte_doux), 130))
             backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(a, R.color.pg_accent))
         }
+
+    /** Un contenu long dans une feuille : il défile, sur [part] de la hauteur de l'écran au plus. */
+    fun defilant(a: Activity, contenu: View, part: Double = 0.5): ScrollView {
+        val haut = (a.resources.displayMetrics.heightPixels * part).toInt()
+        return object : ScrollView(a) {
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(haut, View.MeasureSpec.AT_MOST))
+        }.apply { addView(contenu); isFocusable = false; defaultFocusHighlightEnabled = false }
+    }
 
     /** Plusieurs champs les uns sous les autres. */
     fun champs(a: Activity, vararg vues: View) = LinearLayout(a).apply {

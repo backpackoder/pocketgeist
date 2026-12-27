@@ -25,7 +25,7 @@ class ApplisActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val e = Ecran(this)
-        e.entete(getString(R.string.pg_applis_titre), null)
+        e.entete(getString(R.string.pg_applis_titre)) { finish() }
         coches.addAll(Pilotage.listeApplis(this)); calmes.addAll(Pilotage.listeCalmes(this))
         val carte = e.carte(null, getString(R.string.pg_applis_detail) + "\n\n" + getString(R.string.pg_calmes_detail))
         val recherche = EditText(this).apply {

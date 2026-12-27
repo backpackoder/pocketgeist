@@ -664,7 +664,7 @@ def routes(mcp) -> None:
         if not traitement:
             return JSONResponse({"erreur": "inconnu"}, status_code=404)
         try:
-            if nom in ("moncloud", "connecteur"):  # appels au réseau (jusqu'à 30 s) : hors de la boucle du serveur, qui ne doit pas attendre
+            if nom in ("moncloud", "connecteur", "assistant"):  # appels au réseau (jusqu'à 30 s) : hors de la boucle du serveur, qui ne doit pas attendre
                 import asyncio
 
                 return JSONResponse(await asyncio.to_thread(traitement))

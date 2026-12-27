@@ -102,6 +102,7 @@ DEFAUTS = {
     "assistant_modele": "claude-sonnet-5-5",
     "assistant_moteur": "cle",    # "cle" (clé d'API) ou "serveur" (le relais Pocketgeist : son abonnement)
     "assistant_serveur": "",      # adresse du relais, ex. http://100.64.0.1:8790
+    "assistant_nom": "",          # l'IA que ce relais fait tourner, telle qu'il la nomme (27/12/2026)
     "partage_actif": False,       # les autres appareils du compte peuvent voir et piloter ce PC (partage.py, 16/12/2026)
     "partage_sans_demander": False,  # … sans accord à chaque fois (PC sans personne devant)
     "compte": "",                 # compte Pocketgeist : l'adresse masquée (« t•••@gmail.com »), vide sans compte (16/12/2026)

@@ -95,6 +95,7 @@ class TestPartage(unittest.TestCase):
         self.assertEqual(f.textes()[0]["type"], "attente")
         info = [t for t in f.textes() if t["type"] == "info"][0]
         self.assertEqual(info["genre"], "pc")
+        self.assertTrue(attendre(lambda: len(f.images()) == 2))   # la machine peut être chargée : on attend la deuxième
         time.sleep(0.2)
         self.assertEqual(len(f.images()), 2, "deux images en vol au plus, pas de troisième sans accusé")
         im = Image.open(__import__("io").BytesIO(f.images()[0]))

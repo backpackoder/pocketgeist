@@ -93,7 +93,13 @@ def _jeton_serveur() -> str:
         return ""
 
 
-def _serveur(chemin: str, donnees: dict | None, delai: float) -> dict:
+def nom_ia() -> str:
+    """Le nom de l'IA connectée, donné par la connexion (jamais un choix de la personne) : une clé de Claude, ou ce que
+    dit le relais (GET /etat, « ia » ; un relais plus ancien ne le dit pas)."""
+    return "Claude" if moteur() == "cle" else str(_pg.R.get("assistant_nom") or "")
+
+
+def _serveur(chemin: str, donnees: dict | None, delai: float, methode: str = "POST") -> dict:
     import urllib.request
 
     url = str(_pg.R.get("assistant_serveur") or "").rstrip("/") + chemin
@@ -101,7 +107,8 @@ def _serveur(chemin: str, donnees: dict | None, delai: float) -> dict:
     j = _jeton_serveur()
     if j:
         entetes["Authorization"] = "Bearer " + j
-    req = urllib.request.Request(url, data=json.dumps(donnees or {}).encode(), headers=entetes, method="POST")
+    req = urllib.request.Request(url, data=json.dumps(donnees or {}).encode() if methode == "POST" else None,
+                                 headers=entetes, method=methode)
     with urllib.request.urlopen(req, timeout=delai) as r:
         return json.loads(r.read() or b"{}")
 
@@ -129,7 +136,7 @@ def etat() -> dict:
     sessions = _sessions()
     cour = _session(sessions, _courante)
     return {
-        "configure": configure(), "moteur": moteur(), "serveur": _pg.R.get("assistant_serveur") or "", "modele": _pg.R.get("assistant_modele") or MODELE_DEFAUT,
+        "configure": configure(), "nom": nom_ia(), "moteur": moteur(), "serveur": _pg.R.get("assistant_serveur") or "", "modele": _pg.R.get("assistant_modele") or MODELE_DEFAUT,
         "modeles": MODELES, "en_cours": _en_cours, "statut": _statut,
         "session": cour, "sessions": [{"id": x["id"], "titre": x.get("titre", ""), "cree": x.get("cree", 0),
                                         "n": len(x.get("messages", []))} for x in reversed(sessions)],
@@ -140,16 +147,33 @@ def commande(d: dict) -> dict:
     global _courante
     quoi = d.get("quoi")
     if quoi == "cle":
-        enregistrer_cle(str(d.get("cle", "")))
+        cle = str(d.get("cle", "")).strip()
+        if not cle.startswith("sk-ant-"):  # le début d'une clé dit de quel service elle vient ; ici, seulement Claude
+            return {"erreur": "cle_inconnue"}
+        enregistrer_cle(cle)
+        _pg.regler(assistant_moteur="cle")
     elif quoi == "oublier_cle":
         FICHIER_CLE.unlink(missing_ok=True)
     elif quoi == "serveur":
         url = str(d.get("url", "")).strip()
         if url and not url.startswith(("http://", "https://")):
             url = "http://" + url
+        if not url:
+            return {"erreur": "serveur"}
+        avant = {k: _pg.R.get(k) or "" for k in ("assistant_moteur", "assistant_serveur", "assistant_nom")}
         _pg.regler(assistant_moteur="serveur", assistant_serveur=url)
         if str(d.get("jeton", "")).strip():
             FICHIER_JETON_SERVEUR.write_bytes(_dpapi(str(d["jeton"]).strip().encode(), True))
+        try:  # le relais répond et dit quelle IA il fait tourner ; sinon rien ne change
+            _pg.regler(assistant_nom=str(_serveur("/etat", None, 10, "GET").get("ia") or "")[:30])
+        except Exception:
+            _pg.regler(**avant)
+            return {"erreur": "serveur"}
+    elif quoi == "deconnecter":
+        if not _en_cours:
+            FICHIER_CLE.unlink(missing_ok=True)
+            FICHIER_JETON_SERVEUR.unlink(missing_ok=True)
+            _pg.regler(assistant_moteur="cle", assistant_serveur="", assistant_nom="")
     elif quoi == "moteur":
         _pg.regler(assistant_moteur="serveur" if d.get("moteur") == "serveur" else "cle")
     elif quoi == "nouvelle":

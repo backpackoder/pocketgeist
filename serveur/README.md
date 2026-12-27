@@ -6,7 +6,7 @@ Comment ça marche : sur le téléphone, Assistant → « Ouvre la calculatrice 
 
 Par défaut le relais **prépare lui-même** Claude Code pour la tâche, dans `~/.config/pocketgeist-relais/` : seul l'outil du téléphone (`mcp.json`, pointant vers `../mcp/pocketgeist_mcp.py`), sans tes instructions CLAUDE.md, ta mémoire ni tes connecteurs (`reglages.json`), dans un dossier vide. Environ 10 000 tokens par étape au lieu de 120 000 (mesuré), et le même comportement pour tout le monde, quelle que soit ta configuration personnelle. (`--bare` serait encore plus léger mais n'accepte qu'une clé d'API, pas un abonnement.)
 
-Modèle : celui choisi dans l'appli (Réglages → Ton IA, champ `modele` : `haiku`, `sonnet`, `opus`, `fable` ou un identifiant exact, utilisé tel quel et jamais remplacé) ; *Automatique* = `sonnet`, relancé une fois avec `opus` (à partir de l'écran où il s'est arrêté) s'il finit par `STATUT: ECHEC`, seulement si l'appli l'autorise (`escalade`). `budget_usd` (limite de dépense de l'appli) devient `--max-budget-usd`. La réponse donne les tokens (`tokens_entree`, `tokens_sortie`, `tokens_cache`) et le coût pour la carte Consommation. L'IA est priée de s'arrêter quand elle est bloquée plutôt que de réessayer sans fin.
+Modèle : celui choisi dans l'appli (Réglages → IA connectée → Modèle, champ `modele` : `haiku`, `sonnet`, `opus`, `fable` ou un identifiant exact, utilisé tel quel et jamais remplacé) ; *Automatique* = `sonnet`, relancé une fois avec `opus` (à partir de l'écran où il s'est arrêté) s'il finit par `STATUT: ECHEC`, seulement si l'appli l'autorise (`escalade`). `budget_usd` (limite de dépense de l'appli) devient `--max-budget-usd`. La réponse donne les tokens (`tokens_entree`, `tokens_sortie`, `tokens_cache`) et le coût pour la carte Consommation. L'IA est priée de s'arrêter quand elle est bloquée plutôt que de réessayer sans fin.
 
 ## Prérequis
 
@@ -20,7 +20,7 @@ Modèle : celui choisi dans l'appli (Réglages → Ton IA, champ `modele` : `hai
 python3 pocketgeist_relais.py --ecoute 100.64.0.1:8790 --telephones ~/.config/pocketgeist-mcp/telephones.json
 ```
 
-`--ecoute` : l'adresse de l'ordinateur sur ton réseau privé (Tailscale conseillé) et un port libre. Puis, dans l'appli : Réglages → Ton IA → **Mon serveur**, adresse `100.64.0.1:8790`, « Tester la connexion ».
+`--ecoute` : l'adresse de l'ordinateur sur ton réseau privé (Tailscale conseillé) et un port libre. Puis, dans l'appli : Réglages → IA connectée → **Avec mon abonnement**, adresse `100.64.0.1:8790`, « Connecter ».
 
 Options :
 
@@ -42,7 +42,7 @@ Une seule tâche à la fois (une deuxième reçoit « déjà en cours »).
 
 - `POST /tache` avec `{"but": "…", "mode": "auto|rapide|equilibre|intelligent", "limite_minutes": 10, "session": "…", "contexte": "…"}` → `{"resultat": "…", "statut": "OK|ECHEC|QUESTION", "session": "…", "modele": "sonnet", "duree_s": …, "cout_usd": …}`. `session` = l'identifiant renvoyé la fois d'avant : Claude Code reprend la même conversation (`--resume`, placeholder `{reprise}` dans `--commande`) ; sans session, l'appli envoie `contexte` (conversation de la session et résumé des sessions précédentes). `QUESTION` : l'IA attend une réponse du propriétaire.
 - `POST /arreter` → arrête la tâche en cours (bouton Arrêter de l'appli)
-- `GET /etat` → `{"libre": true|false}` (utilisé par « Tester la connexion », ne lance rien)
+- `GET /etat` → `{"libre": true|false, "ia": "Claude"}` (utilisé par « Connecter » : l'appli affiche ce nom ; ne lance rien)
 
 ## Sécurité
 
