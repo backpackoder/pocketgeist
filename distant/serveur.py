@@ -12,6 +12,7 @@ class Refus(Exception):
 
 
 JETON = os.environ["JETON"]
+JETONS = [j for j in (JETON, os.environ.get("JETON_EN_PLUS", "")) if j]   # un second jeton accepté, facultatif (27/12/2026)
 DOSSIER = os.environ.get("DOSSIER", "/donnees")
 REGLAGES = os.path.join(DOSSIER, "reglages.json")
 JOURNAL = os.path.join(DOSSIER, "journal.jsonl")
@@ -668,7 +669,8 @@ class Requete(BaseHTTPRequestHandler):
         return self.repondre(404, {"erreur": "inconnu"})
 
     def do_POST(self):
-        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + JETON):
+        recu = self.headers.get("Authorization", "").encode()
+        if not any(hmac.compare_digest(recu, ("Bearer " + j).encode()) for j in JETONS):
             return self.repondre(401, {"erreur": "jeton"})
         action = self.path.strip("/")
         n = int(self.headers.get("Content-Length") or 0)

@@ -724,6 +724,7 @@ class Requete(BaseHTTPRequestHandler):
         """Ajouter (vierge ou copie), renommer ou supprimer un navigateur ou un téléphone en plus."""
         if chemin == "/api/copies/ajouter":
             g, mode = str(d.get("genre") or ""), str(d.get("mode") or "vierge")
+            qui = L.nom_valide(d.get("qui")) or ""
             with VERROU:
                 if CREATION.get("en_cours"):
                     return self.repondre(409, {"erreur": "creation_en_cours", **resume()})

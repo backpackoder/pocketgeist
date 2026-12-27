@@ -12,6 +12,7 @@ Tout ce qui est créé porte les étiquettes du kit (pocketgeist.cloud=1, même 
 Rien n'est publié sur la machine (aucun port) : tout passe par Mon cloud, avec le jeton.
 """
 import json
+import os
 import re
 import time
 
@@ -47,12 +48,19 @@ def compagnon(app):
     return "distant-" + app if genre_de(app) == "navigateur" else None
 
 
-def _volume_donnees(inspect, cible):
-    """Le volume Docker monté sur `cible` dans le conteneur inspecté (nom), ou None."""
+def _source_donnees(inspect, cible):
+    """Ce qui est monté sur `cible` dans le conteneur inspecté : le nom du volume Docker, ou le dossier de la machine
+    (chez qui garde le profil dans un dossier à lui, 27/12/2026) ; None s'il n'y a rien."""
     for m in inspect.get("Mounts") or []:
-        if m.get("Destination") == cible and m.get("Type") == "volume":
-            return m.get("Name")
+        if m.get("Destination") == cible:
+            return m.get("Name") if m.get("Type") == "volume" else m.get("Source")
     return None
+
+
+def proprietaire(user):
+    """« 1001:100 » → « uid=1001,gid=100 » : l'utilisateur du programme, pour son dossier en mémoire (1000 par défaut)."""
+    m = re.fullmatch(r"(\d+)(?::(\d+))?", user or "")
+    return f"uid={m[1]},gid={m[2] or m[1]}" if m else "uid=1000,gid=1000"
 
 
 def env_remplace(env, valeurs):
@@ -76,7 +84,7 @@ def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, m
                    env=None):
     """Le corps de POST /containers/create d'une copie, tiré de l'inspection du conteneur de base.
 
-    remplacements : {volume de base : volume neuf} ; sans_binds : dossiers de la machine à ne pas remonter (par cible) ;
+    remplacements : {volume ou dossier de base : volume neuf} ; sans_binds : dossiers de la machine à ne pas remonter (par cible) ;
     tmpfs : {cible : options} à ajouter ; mode_reseau : « container:<id> » (Distant partage le réseau de son navigateur).
     """
     cfg, hc = inspect.get("Config") or {}, dict(inspect.get("HostConfig") or {})
@@ -95,8 +103,10 @@ def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, m
         if m.get("Target") in sans_binds:
             continue
         m = dict(m)
-        if m.get("Type") == "volume" and m.get("Source") in remplacements:
+        if m.get("Source") in remplacements:   # un volume neuf, ou un dossier neuf
             m["Source"] = remplacements[m["Source"]]
+            m["Type"] = "bind" if m["Source"].startswith("/") else "volume"
+            m.pop("BindOptions", None)
         mounts.append(m)
     # les volumes de compose apparaissent aussi (souvent seulement) dans « Mounts » de l'inspection : on les reprend
     deja = {m.get("Target") for m in mounts} | {b.split(":")[1] for b in binds if b.count(":") >= 1}
@@ -160,22 +170,35 @@ class Copies:
             raise RuntimeError(f"création refusée ({code}) {d if isinstance(d, str) else (d or {}).get('message', '')}")
         return d["Id"]
 
-    def _recopier(self, source, cible, projet):
-        """Recopie un volume dans un autre, par un conteneur éphémère fait de l'image de Mon cloud (cp -a, puis les
-        verrous de profil du navigateur effacés : sinon la copie se croirait déjà ouverte ailleurs)."""
+    def _executer(self, commande, binds, projet, quoi):
+        """Une commande sur des dossiers ou volumes, par un conteneur éphémère fait de l'image de Mon cloud."""
         moi = self.d.requete("GET", "/containers/" + __import__("socket").gethostname() + "/json")[1] or {}
         image = (moi.get("Config") or {}).get("Image")
-        corps = {"Image": image, "User": "0", "Cmd": ["sh", "-c", "cp -a /de/. /vers/ && find /vers -name 'Singleton*' -delete; true"],
+        corps = {"Image": image, "User": "0", "Cmd": ["sh", "-c", commande],
                  "Labels": {L.ETIQUETTE: "1", L.ETIQUETTE_PROJET: projet, L.ETIQUETTE_SERVICE: "copie-temporaire"},
-                 "HostConfig": {"Binds": [f"{source}:/de:ro", f"{cible}:/vers"], "NetworkMode": "none", "AutoRemove": False}}
-        cid = self._creer(corps, f"{projet}-copie-{int(time.time())}")
+                 "HostConfig": {"Binds": binds, "NetworkMode": "none", "AutoRemove": False}}
+        cid = self._creer(corps, f"{projet}-copie-{int(time.time() * 1000)}")
         try:
             self.d.requete("POST", f"/containers/{cid}/start")
             code, r = self.d.requete("POST", f"/containers/{cid}/wait", delai=1800)
             if code != 200 or (r or {}).get("StatusCode") != 0:
-                raise RuntimeError("la copie a échoué")
+                raise RuntimeError(quoi)
         finally:
             self.d.requete("DELETE", f"/containers/{cid}?force=1")
+
+    def _recopier(self, source, cible, projet):
+        """Recopie les données d'un appareil (cp -a, puis les verrous de profil du navigateur effacés : sinon la copie
+        se croirait déjà ouverte ailleurs)."""
+        self._executer("cp -a /de/. /vers/ && find /vers -name 'Singleton*' -delete; true",
+                       [f"{source}:/de:ro", f"{cible}:/vers"], projet, "la copie a échoué")
+
+    def _effacer_donnees(self, donnees, projet, app):
+        """Les données d'une copie : son volume, ou son dossier « seances/<appareil> » et jamais un autre."""
+        if not donnees.startswith("/"):
+            return self.d.requete("DELETE", f"/volumes/{donnees}")
+        parent, nom = os.path.split(donnees)
+        if id_valide(app) and nom == app and os.path.basename(parent) == "seances":
+            self._executer(f"rm -rf /seances/{app}", [f"{parent}:/seances"], projet, "effacement refusé")
 
     def ajouter(self, genre, mode, nom, telephone_multiple, base_allumee):
         """Crée un navigateur ou un téléphone en plus (éteint). Renvoie son identifiant."""
@@ -190,13 +213,19 @@ class Copies:
         projet = self.d.trouver_projet()
         base = self._inspect(genre)
         app = nouvel_id(genre, set(self.ids()))
-        vol_base = _volume_donnees(base, DONNEES[genre])
+        vol_base = _source_donnees(base, DONNEES[genre])
         if not vol_base:
             raise RuntimeError("volume introuvable")
-        vol = f"{projet}_{app}"
+        # données dans un dossier de la machine : la copie va dans un dossier voisin, sur le même disque (chiffré s'il
+        # l'est), jamais dans un volume Docker rangé ailleurs
+        vol = os.path.join(os.path.dirname(vol_base), "seances", app) if vol_base.startswith("/") else f"{projet}_{app}"
         crees = []
         try:
-            self._volume(vol, projet)
+            if vol.startswith("/"):
+                self._effacer_donnees(vol, projet, app)   # restes d'un essai raté
+                self._executer("true", [f"{vol}:/neuf"], projet, "dossier refusé")   # Docker crée le dossier
+            else:
+                self._volume(vol, projet)
             if mode == "copie":
                 self._recopier(vol_base, vol, projet)
             reseau = next(iter((base.get("NetworkSettings") or {}).get("Networks") or {}), None)
@@ -206,16 +235,16 @@ class Copies:
                 # son Pocketgeist Distant : dans le réseau de ce navigateur, données de travail en mémoire seulement
                 d = self._inspect("distant")
                 crees.append(self._creer(corps_creation(d, projet, compagnon(app), {}, mode_reseau=f"container:{cid}",
-                                                        sans_binds=("/donnees",), tmpfs={"/donnees": "rw,size=64m,uid=1000,gid=1000"},
+                                                        sans_binds=("/donnees",), tmpfs={"/donnees": "rw,size=64m," + proprietaire((d.get("Config") or {}).get("User"))},
                                                         env=env_distant((d.get("Config") or {}).get("Env"), app, str(nom or "")[:40])),
                                          f"{projet}-{compagnon(app)}-1"))
         except Exception:
             # rien à moitié : ce qui a été créé pour cet appareil est retiré
             for c in crees:
                 self.d.requete("DELETE", f"/containers/{c}?force=1")
-            self.d.requete("DELETE", f"/volumes/{vol}")
+            self._effacer_donnees(vol, projet, app)
             raise
-        self.e["extras"].append({"id": app, "genre": genre, "nom": str(nom or "")[:40], "mode": mode, "cree": int(time.time())})
+        self.e["extras"].append({"id": app, "genre": genre, "nom": str(nom or "")[:40], "mode": mode, "cree": int(time.time()), "donnees": vol})
         self.journal("copies : créé", app, mode)
         return app
 
@@ -238,7 +267,7 @@ class Copies:
                 code, d = self.d.requete("GET", f"/containers/{c['Id']}/json")
                 if code == 200 and L.autorise(d, projet) and L.etiquettes(d).get("pocketgeist.copie") == "1":
                     self.d.requete("DELETE", f"/containers/{c['Id']}?force=1", delai=60)
-        self.d.requete("DELETE", f"/volumes/{projet}_{app}")
+        self._effacer_donnees(next((x.get("donnees") for x in self.e["extras"] if x["id"] == app), None) or f"{projet}_{app}", projet, app)
         self.e["extras"] = [x for x in self.e["extras"] if x["id"] != app]
         self.journal("copies : supprimé", app)
         return True

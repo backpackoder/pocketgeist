@@ -63,7 +63,7 @@ class TestCompte(unittest.TestCase):
         return o.call_args[0][0]
 
     def test_ouvrir_montre_l_ecran_demande(self):
-        self.assertIn("?pgt=billet&vue=telephone&theme=", self.ouvrir("telephone"))
+        self.assertIn("?pgt=billet&vue=telephone&seul=1&theme=", self.ouvrir("telephone"))
         self.assertTrue(self.ouvrir("").endswith("?pgt=billet"))
         self.assertTrue(self.ouvrir("&x=1").endswith("?pgt=billet"))
 
