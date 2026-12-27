@@ -17,7 +17,8 @@ New-Item -ItemType Directory -Force -Path "$Travail\contenu", $Sortie | Out-Null
 & $Uv build --wheel --out-dir "$Travail\contenu" $Depot 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
 # Dépendances figées (relecture de sécurité, lot 2, 01/12/2026) : chez la personne, uv installe exactement les versions de
 # uv.lock, pas les dernières de PyPI. --locked : arrêt si uv.lock ne correspond plus à pyproject.toml (lancer « uv lock »).
-& $Uv export --project $Depot --locked --no-dev --format requirements-txt --no-emit-project --quiet `
+# --no-header : l'en-tête écrirait le nom du compte Windows dans l'installateur (27/12/2026)
+& $Uv export --project $Depot --locked --no-dev --format requirements-txt --no-emit-project --no-header --quiet `
     -o "$Travail\contenu\contraintes.txt" 2>&1 | ForEach-Object { "$_" }
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$Travail\contenu\contraintes.txt")) {
     "ARRÊT : uv.lock n'est pas à jour (uv lock), contraintes.txt pas fabriqué"; exit 1

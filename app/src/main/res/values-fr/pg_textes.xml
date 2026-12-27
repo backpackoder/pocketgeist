@@ -214,7 +214,7 @@
     <string name="pg_tuto_titre">Découvrir Pocketgeist</string>
     <string name="pg_tuto_detail">Deux minutes pour essayer la bulle, l\'accord, le texte, la pause et l\'arrêt, comme si une IA pilotait le téléphone.</string>
     <string name="pg_tuto_lancer">Lancer le tutoriel</string>
-    <string name="pg_tuto_proposer">Veux-tu découvrir Pocketgeist en deux minutes ? Pocketgeist te guide lui-même, étape par étape, par le texte sous la bulle. Tu pourras le refaire depuis l\'accueil.</string>
+    <string name="pg_tuto_proposer">Veux-tu découvrir Pocketgeist en deux minutes ? Pocketgeist te guide lui-même, étape par étape, par le texte sous la bulle. Tu pourras le refaire depuis les Réglages.</string>
     <string name="pg_tuto_plus_tard">Plus tard</string>
     <string name="pg_tuto_a11y">Active d\'abord l\'accessibilité de Pocketgeist.</string>
     <string name="pg_tuto_nom">Pocketgeist</string>

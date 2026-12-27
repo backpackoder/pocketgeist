@@ -76,6 +76,9 @@ print(etiquette)
 PY
 )"
 echo "release : $ETIQUETTE"
+# aucune trace personnelle, ni dans l'historique ni dans les fichiers
+python3 -I "$ICI/controle-anonymat.py" git "$ICI/.."
+python3 -I "$ICI/controle-anonymat.py" fichiers "$FICHIERS"/pocketgeist.apk "$FICHIERS"/Pocketgeist-Desktop-Setup.exe "$FICHIERS"/pocketgeist-extension.zip "$FICHIERS"/pocketgeist-linux.zip "$SITE"/*
 [ "$ESSAI" = 1 ] && { echo "essai : rien de publié ($TRAVAIL)"; exit 0; }
 # ce qui est publié vient exactement du commit publié : aucun changement local non enregistré (licence AGPL : le code
 # source correspond aux fichiers ; 01/12/2026)

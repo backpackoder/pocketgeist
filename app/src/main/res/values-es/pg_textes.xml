@@ -214,7 +214,7 @@
     <string name="pg_tuto_titre">Descubrir Pocketgeist</string>
     <string name="pg_tuto_detail">Dos minutos para probar la burbuja, el permiso, el texto, la pausa y la parada, como si una IA controlara el teléfono.</string>
     <string name="pg_tuto_lancer">Iniciar el tutorial</string>
-    <string name="pg_tuto_proposer">¿Quieres descubrir Pocketgeist en dos minutos? Pocketgeist te guía él mismo, paso a paso, con el texto bajo la burbuja. Podrás repetirlo desde el inicio.</string>
+    <string name="pg_tuto_proposer">¿Quieres descubrir Pocketgeist en dos minutos? Pocketgeist te guía él mismo, paso a paso, con el texto bajo la burbuja. Podrás repetirlo desde Ajustes.</string>
     <string name="pg_tuto_plus_tard">Más tarde</string>
     <string name="pg_tuto_a11y">Activa primero la accesibilidad de Pocketgeist.</string>
     <string name="pg_tuto_nom">Pocketgeist</string>

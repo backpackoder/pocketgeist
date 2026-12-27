@@ -210,7 +210,7 @@
     <string name="pg_tuto_titre">Discover Pocketgeist</string>
     <string name="pg_tuto_detail">Two minutes to try the bubble, permission, the text, pause and stop, as if an AI were controlling the phone.</string>
     <string name="pg_tuto_lancer">Start the tutorial</string>
-    <string name="pg_tuto_proposer">Want to discover Pocketgeist in two minutes? Pocketgeist guides you itself, step by step, with the text under the bubble. You can replay it from the home screen.</string>
+    <string name="pg_tuto_proposer">Want to discover Pocketgeist in two minutes? Pocketgeist guides you itself, step by step, with the text under the bubble. You can replay it from Settings.</string>
     <string name="pg_tuto_plus_tard">Later</string>
     <string name="pg_tuto_a11y">First turn on Pocketgeist accessibility.</string>
     <string name="pg_tuto_nom">Pocketgeist</string>
