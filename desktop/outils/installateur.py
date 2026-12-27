@@ -220,7 +220,7 @@ def desinstaller(etape) -> None:
     etape(t("Suppression du programme…", "Removing the program…", "Eliminando el programa…"), 60)
     menu = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / (NOM + ".lnk")
     menu.unlink(missing_ok=True)
-    for d in ("outils", "bin", "python", "cache"):
+    for d in ("outils", "bin", "python", "cache", "extension-chrome"):
         shutil.rmtree(BASE / d, ignore_errors=True)
     (BASE / "uv.exe").unlink(missing_ok=True)
     for cle in (CLE_DESINSTALLER, r"Software\Classes\pocketgeist\shell\open\command", r"Software\Classes\pocketgeist\shell\open",
