@@ -213,6 +213,16 @@ class Jeton(unittest.TestCase):
         self.assertEqual(appel("POST", "/api/main/prendre", {"qui": "x"})[0], 401)
         self.assertEqual(appel("GET", "/api/etat", entetes={"Authorization": "Bearer " + "f" * 64})[0], 401)
 
+    def test_un_second_jeton_ouvre_aussi(self):
+        autre = "second-jeton-pour-les-essais-0123456789"
+        self.assertEqual(appel("POST", "/api/connexion", {"jeton": autre})[0], 401)
+        S.JETONS.append(autre)
+        try:
+            self.assertEqual(appel("POST", "/api/connexion", {"jeton": autre})[0], 200)
+            self.assertEqual(appel("POST", "/api/connexion", {"jeton": JETON})[0], 200)
+        finally:
+            S.JETONS.remove(autre)
+
     def test_avec_jeton(self):
         code, d, _ = appel("GET", "/api/etat", entetes=BEARER)
         self.assertEqual(code, 200)

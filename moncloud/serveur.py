@@ -32,6 +32,7 @@ import copies as CP
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 JETON = os.environ.get("JETON", "")
+JETONS = [j for j in (JETON, os.environ.get("JETON_EN_PLUS", "")) if j]   # un second jeton accepté, facultatif, comme Pocketgeist Distant
 PORT = int(os.environ.get("PORT", "8045"))
 DOSSIER = os.environ.get("DOSSIER", "/donnees")
 DOSSIER_DISTANT = os.environ.get("DOSSIER_DISTANT", "/distant")    # les données de Pocketgeist Distant, en lecture seule
@@ -557,8 +558,8 @@ class Requete(BaseHTTPRequestHandler):
         """Jeton en en-tête (applis), ou session du navigateur ; pour une session, une requête qui change quelque chose
         (ou un WebSocket) doit venir de cette page même (Origin)."""
         if self.headers.get("Authorization"):
-            return L.jeton_ok(self.headers["Authorization"], JETON)
-        if not L.session_ok(self.session(), JETON):
+            return any(L.jeton_ok(self.headers["Authorization"], j) for j in JETONS)
+        if not any(L.session_ok(self.session(), j) for j in JETONS):
             return False
         return not changement or L.origine_ok(self.headers.get("Origin"), self.headers.get("Host"))
 
@@ -628,12 +629,12 @@ class Requete(BaseHTTPRequestHandler):
             jeton = str(d.get("jeton") or "").strip()
             if not jeton and self.headers.get("Authorization", "").startswith("Bearer "):
                 jeton = self.headers["Authorization"][7:]
-            if not (L.jeton_ok("Bearer " + jeton, JETON) and L.origine_ok(self.headers.get("Origin"), self.headers.get("Host"))):
+            if not (any(L.jeton_ok("Bearer " + jeton, j) for j in JETONS) and L.origine_ok(self.headers.get("Origin"), self.headers.get("Host"))):
                 time.sleep(1)   # ralentit les essais au hasard (le jeton fait 64 caractères)
                 return self.repondre(401, {"erreur": "jeton"})
             return self.repondre(200, {"ok": True}, entetes=[self.cookie_session()])
         if chemin == "/api/lien-connexion":  # seulement avec le jeton (une appli), jamais avec une session de navigateur
-            if not L.jeton_ok(self.headers.get("Authorization", ""), JETON):
+            if not any(L.jeton_ok(self.headers.get("Authorization", ""), j) for j in JETONS):
                 return self.repondre(401, {"erreur": "jeton"})
             d = self.corps()
             with VERROU:

@@ -91,6 +91,9 @@ def a_toi(texte):
             cv.wait(1)
         if S["pause"] == "a_toi":
             return {"reponse": "PAUSE: pas encore de ▶. Rappelle le même outil pour attendre encore."}
+        if S["arret"] or S["etat"] != "accepte":   # ■ n'est pas « j'ai fini » (27/12/2026)
+            S["arret"] = 0.0
+            raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
     return {"reponse": "La personne a appuyé sur ▶. Regarde la page : si ce n'est pas fait, redemande-le ; sinon continue."}
 
 
