@@ -23,7 +23,7 @@ Python 3.12 sans dépendance. Commande : `python serveur.py` (le serveur) ou `py
 import http.client, json, os, re, socket, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
-from urllib.parse import urlparse, parse_qs, quote
+from urllib.parse import urlparse, parse_qs, quote, unquote
 
 import logique as L
 import compte as C
@@ -389,6 +389,21 @@ def redemarrer(appareil, qui):
         relire_marche()
 
 
+def changer_format(appareil, fmt, qui):
+    """Ordinateur ou téléphone : rangé avec les données de la session, qui redémarre si elle est allumée."""
+    allume = MARCHE.get(appareil) in ("allume", "demarrage")
+    try:
+        COPIES.regler_format(appareil, fmt)
+    except Exception as ex:
+        journal("format", appareil, ":", repr(ex))
+        return False, str(ex)[:120]
+    with VERROU:
+        A.info(appareil)["format"] = fmt
+        noter(appareil, qui, "format_" + fmt)
+        sauver()
+    return redemarrer(appareil, qui) if allume else (True, "")
+
+
 def relier_ecran(appareil):
     """L'écran des téléphones (ws-scrcpy) est partagé : un téléphone en plus y est relié par adb, écran allumé s'il le faut."""
     if (D.conteneurs().get("ecran-telephone") or {}).get("State") != "running":
@@ -407,7 +422,7 @@ def relier_ecran(appareil):
         relire_marche()
 
 
-def creer_copie(g, mode, nom, base_allumee, qui=""):
+def creer_copie(g, mode, nom, base_allumee, qui="", fmt="ordinateur"):
     """[g] : navigateur ou telephone. Une copie se fait appareil éteint : allumé et libre, il s'éteint le temps de la
     copie puis se rallume tout seul (27/12/2026 : la personne n'a pas à y penser) ; quelqu'un d'autre s'en sert : refus."""
     arrete = False
@@ -422,9 +437,10 @@ def creer_copie(g, mode, nom, base_allumee, qui=""):
                 raise RuntimeError(msg or "base_allumee")
             arrete, base_allumee = True, False
             OCCUPE[g] = "copie"   # « toujours allumé » ne le rallume pas pendant la copie
-        app = COPIES.ajouter(g, mode, nom, telephone_multiple(), base_allumee)
+        app = COPIES.ajouter(g, mode, nom, telephone_multiple(), base_allumee, fmt)
         with VERROU:
             connaitre(app)
+            A.info(app)["format"] = fmt
             sauver()
         CREATION.clear()
     except Exception as ex:
@@ -482,8 +498,9 @@ def surveiller():
 
 def vue_appareil(appareil):
     a = A.info(appareil)
-    marche = "demarrage" if OCCUPE[appareil] == "allumer" else MARCHE[appareil]
-    return {"id": appareil, "genre": genre(appareil), "nom": COPIES.nom(appareil) if COPIES else "", "etat": marche, "occupe": OCCUPE[appareil], "main": a.get("main"), "demande": a.get("demande"),
+    marche = "demarrage" if OCCUPE[appareil] in ("allumer", "redemarrer") else MARCHE[appareil]
+    return {"id": appareil, "genre": genre(appareil), "nom": COPIES.nom(appareil) if COPIES else "", "etat": marche, "occupe": OCCUPE[appareil], "main": a.get("main"),
+            "ensemble": bool(a.get("ensemble")), "format": a.get("format") or "ordinateur", "demande": a.get("demande"),
             "spectateurs": sorted(a.get("spectateurs", {})),
             "eteint_dans_min": A.eteint_dans_min(appareil, marche, usage_ailleurs(appareil))}
 
@@ -602,7 +619,8 @@ class Requete(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if chemin == "/api/etat":
             with VERROU:
-                return self.repondre(200, resume())
+                qui = A.e.get("clients", {}).get(L.cle_valide(self.headers.get("X-Pg-Cle")), {}).get("nom")
+                return self.repondre(200, {**resume(), **({"toi": qui} if qui else {})})
         if chemin == "/api/compte":   # le compte Pocketgeist de ce cloud, ses appareils, et l'état du tunnel
             return self.repondre(200, {**COMPTE.appareils(), "tunnel": TUNNEL.etat if TUNNEL else "arrete"})
         if chemin == "/api/historique":
@@ -615,6 +633,15 @@ class Requete(BaseHTTPRequestHandler):
                 lignes = [l for l in lignes if l.get("appareil") == q["appareil"]]
             return self.repondre(200, {"lignes": lignes})
         self.repondre(404, {"erreur": "introuvable"})
+
+    def client(self, d):
+        """Le nom de l'appareil qui parle. Avec sa clé : un nom à lui seul, choisi dans la page, sinon celui du compte
+        (donné par le connecteur, pour qui passe par le tunnel), sinon son type. Sans clé (IA, appli) : le nom donné."""
+        donne, cle = L.nom_valide(d.get("qui")), L.cle_valide(d.get("cle"))
+        if not cle:
+            return donne
+        compte = L.nom_valide(unquote(self.headers.get("X-Pg-Appareil") or ""))
+        return A.nom_pour(cle, (donne if d.get("choisi") is True else compte) or donne or "?")
 
     # --- POST ---
     def do_POST(self):
@@ -655,7 +682,8 @@ class Requete(BaseHTTPRequestHandler):
             return self.repondre(200, r()) if r else self.repondre(404, {"erreur": "introuvable"})
         if chemin.startswith("/api/copies/"):   # navigateurs et téléphones en plus (16/12/2026)
             return self.copies(chemin, d)
-        qui = L.nom_valide(d.get("qui")) or "?"
+        with VERROU:
+            qui = self.client(d) or "?"
         page = d.get("page") is True
         tache = str(d.get("tache") or "")[:200]
         app = d.get("appareil") or NAV   # l'appareil visé : un navigateur (par défaut le principal) ou un téléphone
@@ -700,6 +728,9 @@ class Requete(BaseHTTPRequestHandler):
             with VERROU:
                 ok = A.lacher(app, qui)
                 sauver()
+        elif chemin == "/api/moi":            # la page s'ouvre : seulement connaître son nom (« toi »)
+            with VERROU:
+                sauver()
         elif chemin == "/api/vivant":         # la page est ouverte : je regarde (et c'est un usage)
             with VERROU:
                 A.regarder(app, qui, page)
@@ -708,6 +739,21 @@ class Requete(BaseHTTPRequestHandler):
             with VERROU:
                 A.partir(app, qui)
                 sauver()
+        elif chemin == "/api/session":        # une session : un appareil à la fois ou plusieurs ensemble ; son format
+            fmt = d.get("format")
+            if fmt is not None and (fmt not in CP.FORMATS or genre(app) != "navigateur"):
+                return self.repondre(400, {"erreur": "demande"})
+            with VERROU:
+                m = A.info(app).get("main")
+                if m and m["qui"] != qui:
+                    return self.repondre(409, {"erreur": "occupe", "qui": m["qui"], **resume()})
+                if isinstance(d.get("ensemble"), bool):
+                    A.regler_ensemble(app, qui, d["ensemble"])
+                    if not d["ensemble"] and page:   # celui qui revient à un seul garde la main
+                        A.prendre(app, qui, "", True)
+                    sauver()
+            if fmt and fmt != (A.info(app).get("format") or "ordinateur"):
+                ok, msg = changer_format(app, fmt, qui)
         elif chemin == "/api/reglages":
             with VERROU:
                 L.appliquer_reglages(A.e["reglages"], d)
@@ -716,7 +762,7 @@ class Requete(BaseHTTPRequestHandler):
         else:
             return self.repondre(404, {"erreur": "introuvable"})
         with VERROU:
-            rep = resume()
+            rep = {**resume(), "toi": qui}
         if not ok:
             rep["erreur"] = msg or "refuse"
         self.repondre(200 if ok else 409, rep)
@@ -725,7 +771,9 @@ class Requete(BaseHTTPRequestHandler):
         """Ajouter (vierge ou copie), renommer ou supprimer un navigateur ou un téléphone en plus."""
         if chemin == "/api/copies/ajouter":
             g, mode = str(d.get("genre") or ""), str(d.get("mode") or "vierge")
-            qui = L.nom_valide(d.get("qui")) or ""
+            fmt = d.get("format") if d.get("format") in CP.FORMATS and g == NAV else "ordinateur"
+            with VERROU:
+                qui = self.client(d) or ""
             with VERROU:
                 if CREATION.get("en_cours"):
                     return self.repondre(409, {"erreur": "creation_en_cours", **resume()})
@@ -733,7 +781,7 @@ class Requete(BaseHTTPRequestHandler):
                     return self.repondre(409, {"erreur": "telephone_unique", **resume()})
                 CREATION.clear(); CREATION.update({"en_cours": True, "genre": g, "mode": mode, "depuis": int(time.time())})
             base_allumee = MARCHE.get(g) in ("allume", "demarrage")
-            threading.Thread(target=creer_copie, args=(g, mode, d.get("nom", ""), base_allumee, qui), daemon=True).start()
+            threading.Thread(target=creer_copie, args=(g, mode, d.get("nom", ""), base_allumee, qui, fmt), daemon=True).start()
             with VERROU:
                 return self.repondre(202, resume())
         app = str(d.get("id") or "")
@@ -746,7 +794,7 @@ class Requete(BaseHTTPRequestHandler):
                 return self.repondre(200, resume())
         if chemin == "/api/copies/supprimer":
             if MARCHE.get(app) in ("allume", "demarrage"):
-                eteindre(app, L.nom_valide(d.get("qui")) or "?")
+                eteindre(app, self.client(d) or "?")
             try:
                 COPIES.supprimer(app)
             except Exception as ex:
@@ -790,6 +838,9 @@ class Requete(BaseHTTPRequestHandler):
     def ecran(self, appareil):
         distant = appareil.startswith("distant:")
         prefixe, hote, port = DISTANTS[appareil[8:]] if distant else ECRANS[appareil]
+        cle = ""
+        if not distant:
+            self.path, cle = L.sans_cle(self.path, prefixe)
         ws = self.headers.get("Upgrade", "").lower() == "websocket"
         if not self.autorise(ws or self.command not in ("GET", "HEAD")):
             # une page ouverte directement (appli, onglet) : la page de connexion, puis retour ici
@@ -800,15 +851,19 @@ class Requete(BaseHTTPRequestHandler):
             return self.repondre(404, {"erreur": "telephone_indisponible"})
         url = urlparse(self.path)
         if url.path == prefixe:   # les adresses relatives (Selkies, ws-scrcpy) veulent la barre finale
-            return self.repondre(301, "", entetes=[("Location", prefixe + "/" + ("?" + url.query if url.query else ""))])
+            return self.repondre(301, "", entetes=[("Location", prefixe + ("/~" + cle if cle else "") + "/" + ("?" + url.query if url.query else ""))])
         chemin = self.path[len(prefixe):]
         # vers un Distant, le jeton passe (c'est le sien, le même que celui du kit) ; vers un écran, jamais
         retires = ("content-length",) if distant else ("authorization", "content-length")
         entetes = [(k, v) for k, v in self.headers.items() if k.lower() not in SAUT and k.lower() not in retires]
         entetes = [(k, sans_notre_cookie(v) if k.lower() == "cookie" else v) for k, v in entetes]
         entetes = [(k, v) for k, v in entetes if v]
+        # celui qui regarde ne touche pas : ses gestes, et ses envois de fichiers, s'arrêtent ici
+        filtre = None if distant else L.FiltreGestes(genre(appareil), lambda: A.peut_toucher(self.regarde(appareil), cle))
         if ws:
-            return self.ecran_ws(chemin, entetes, hote, port)
+            return self.ecran_ws(chemin, entetes, hote, port, filtre)
+        if filtre and self.command not in ("GET", "HEAD") and not filtre.peut():
+            return self.repondre(409, {"erreur": "occupe"})
         n = int(self.headers.get("Content-Length") or 0)
         corps = self.rfile.read(n) if n else None
         try:
@@ -838,7 +893,7 @@ class Requete(BaseHTTPRequestHandler):
                 if kl in SAUT or kl in ("content-length", "server", "date"):
                     continue
                 if kl == "location" and v.startswith("/"):
-                    v = prefixe + v
+                    v = prefixe + ("/~" + cle if cle else "") + v
                 self.send_header(k, v)
             if not any(k.lower() == "content-security-policy" for k, _ in r.getheaders()):
                 self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
@@ -860,13 +915,22 @@ class Requete(BaseHTTPRequestHandler):
             c.close()
             self.close_connection = True
 
-    def ecran_ws(self, chemin, entetes, hote, port):
+    def regarde(self, appareil):
+        """L'écran des téléphones est partagé : le téléphone visé est dans l'adresse (udid=telephone-2:5555)."""
+        if appareil != TEL:
+            return appareil
+        app = (parse_qs(urlparse(self.path).query).get("udid") or [""])[0].partition(":")[0]
+        return app if app in appareils_geres() and genre(app) == "telephone" else TEL
+
+    def ecran_ws(self, chemin, entetes, hote, port, filtre=None):
         """WebSocket : la demande de passage est renvoyée telle quelle à l'écran, puis les octets passent dans les deux sens."""
         try:
             amont = socket.create_connection((hote, port), timeout=10)
         except OSError:
             return self.repondre(502, {"erreur": "ecran_eteint"})
         amont.settimeout(None)
+        if filtre:   # sans compression, les messages se lisent au passage (l'image est déjà compressée)
+            entetes = [(k, v) for k, v in entetes if k.lower() != "sec-websocket-extensions"]
         tete = f"{self.command} {chemin} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in entetes)
         tete += "Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
         self.close_connection = True
@@ -897,7 +961,9 @@ class Requete(BaseHTTPRequestHandler):
                 b = self.rfile.read1(65536)
                 if not b:
                     break
-                amont.sendall(b)
+                b = filtre.lire(b) if filtre else b
+                if b:
+                    amont.sendall(b)
         except (OSError, ValueError):
             pass
         finally:

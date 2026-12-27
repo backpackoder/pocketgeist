@@ -19,6 +19,8 @@ object Distant {
     private var aToiVu = ""
     /** Ce que la personne doit toucher dans le navigateur du cloud, en pixels de son écran (1280 × 800) ; null : inconnu. */
     @Volatile var zoneAToi: android.graphics.Rect? = null
+    /** L'écran suivi : largeur, hauteur (en points), échelle ; 824 × 1648 à 1,6 pour une session au format téléphone. */
+    @Volatile var ecran = floatArrayOf(1280f, 800f, 1f)
     private var enSeance = false
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -269,6 +271,8 @@ object Distant {
                 val t = r.optString("a_toi"); val cleAToi = "${r.optInt("a_toi_num")}|$t" // redemandé avec le même texte : un nouveau « À toi »
                 if (r.optString("pause") == "a_toi" && cleAToi != aToiVu) { aToiVu = cleAToi; Pilotage.aToiOuvert = false; Pilotage.aToi(t) } // mon tour : le ▶ de la bulle m'emmène dans l'écran
                 if (r.isNull("pause") || r.optString("pause") != "a_toi") { if (aToiVu.isNotEmpty()) Pilotage.aToiFiniAilleurs(); aToiVu = "" }
+                r.optJSONArray("ecran")?.takeIf { it.length() == 3 && it.optDouble(0) > 0 && it.optDouble(1) > 0 && it.optDouble(2) > 0 }
+                    ?.let { e -> ecran = FloatArray(3) { i -> e.optDouble(i).toFloat() } }
                 zoneAToi = r.optJSONArray("a_toi_zone")?.takeIf { it.length() == 4 && r.optString("pause") == "a_toi" }
                     ?.let { z -> android.graphics.Rect(z.optInt(0), z.optInt(1), z.optInt(2), z.optInt(3)) }
                 Pilotage.pauseDistante(r.optString("pause") == "manuelle") // pause faite sur le PC : la bulle d'ici la montre

@@ -63,7 +63,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   main { flex:1; min-height:0; display:flex; padding:2px 0 4px; overflow:hidden; position:relative; }
   .piste { flex:1; display:flex; justify-content:center; overflow:hidden; padding:0 calc((100% - var(--l, 300px)) / 2); }
   .diapo { flex:0 0 var(--l, 300px); display:flex; align-items:center; justify-content:center; }
-  .ecran { position:relative; width:100%; aspect-ratio:1280/800;   /* le navigateur ; le téléphone : 1080 × 2400 */
+  .ecran { position:relative; width:100%; aspect-ratio:var(--rapport, 1.6);   /* largeur / hauteur : voir rapportDe() */
            background:#111; border-radius:14px; overflow:hidden; box-shadow:0 10px 32px rgba(0,0,0,.18);
            border:3px solid #1b1b1b; transition:border-radius .25s; }
   .ecran iframe { position:absolute; inset:0; width:100%; height:100%; border:0; opacity:0; transition:opacity .4s; }
@@ -81,7 +81,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
            background:var(--vert); color:var(--sur-vert); font:600 17px system-ui,sans-serif; transition:transform .12s; }
   .grand:active { transform:scale(.95); }
   .grand svg { width:22px; height:22px; }
-  body.vue-telephone .ecran { aspect-ratio:1080/2400; border-radius:22px; }
+  body.vue-telephone .ecran { border-radius:22px; }
   .eteint .grand { display:inline-flex; }
   .eteint .roue, .allume .roue, .absent .roue { display:none; }
   .demarrage .roue { display:block; }
@@ -132,8 +132,52 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   body.plein .piste { padding:0; }
   body.plein .ecran { border-radius:0; border:0; box-shadow:none; }
   body.seul .message { color:#d8d3ca; }
-  body:not(.seul) #bouton-sessions { display:none; }
-  @media (max-width:430px) { body.seul #barre-bas { gap:6px; } body.seul #barre-zoom { gap:0; } body.seul #barre-zoom b { min-width:48px; font-size:14px; } }
+  body:not(.seul) #bouton-sessions { display:none; } #barre-bas [hidden] { display:none !important; } body.clavier #barre-bas { display:none !important; }
+  body.seul:not(.liste) { background:#000; }
+  /* Ouvert seul (Pocketgeist, 27/12/2026) : d'abord la page des sessions ; puis l'écran, et sous lui, jamais dessus, une
+     barre où chaque bouton porte son nom, « Sessions » toujours en bas à gauche comme dans le navigateur du téléphone */
+  #page-sessions { display:none; position:fixed; inset:0; z-index:4; background:var(--fond); overflow-y:auto;
+                   padding:calc(20px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); animation:arriver .22s ease-out; }
+  @keyframes arriver { from { opacity:0; transform:translateY(10px); } }
+  body.liste #page-sessions { display:block; }
+  #page-sessions > div { max-width:560px; margin:0 auto; }
+  .tete { display:flex; align-items:center; gap:12px; margin-bottom:20px; min-height:44px; }
+  .tete button { width:42px; height:42px; flex:none; display:grid; place-items:center; border-radius:14px; border:1px solid var(--trait); background:var(--carte); color:var(--doux); cursor:pointer; }
+  .tete button svg { width:22px; height:22px; }
+  .tete h1 { margin:0; font-size:23px; line-height:1.2; } .tete small { color:var(--doux); font-size:13.5px; }
+  .menu { background:var(--carte); border:1px solid var(--trait); border-radius:20px; overflow:hidden; margin-bottom:14px; }
+  .menu .session { padding:0 4px 0 12px; } .menu .session:last-child { border-bottom:0; }
+  .session small.libre { color:var(--vert); } .session small.pris { color:var(--orange); }
+  .session button { transition:background .15s; } @media (hover:hover) { .session button:hover:not(:disabled) { background:var(--fond); } }
+  .deux { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .carte-choix { display:flex; align-items:center; gap:12px; width:100%; text-align:left; border:2px solid var(--trait); border-radius:16px; background:var(--fond); padding:12px 13px;
+                 cursor:pointer; transition:border-color .15s, background .15s, transform .12s; }
+  .carte-choix:active { transform:scale(.98); }
+  .carte-choix svg { width:24px; height:24px; color:var(--bouton); } .carte-choix span { min-width:0; } .carte-choix b { font-weight:500; font-size:15px; }
+  .carte-choix small { display:block; color:var(--doux); font-size:13px; line-height:1.3; }
+  .carte-choix.choisi { border-color:var(--bouton); background:color-mix(in srgb, var(--bouton) 13%, var(--carte)); } .carte-choix.choisi b { font-weight:650; }
+  .deux .carte-choix { flex-direction:column; gap:6px; text-align:center; }
+  .sous-titre { margin:8px 4px -2px; font-size:14px; font-weight:600; color:var(--doux); }
+  #bouton-clavier, #bouton-zoom, body.seul.liste #barre-bas, body.seul.liste main { display:none; }
+  @media not all and (min-width:900px) and (hover:hover) {
+    body.seul #barre-bas { position:relative; background:var(--carte); border-top:1px solid var(--trait); padding:6px 8px calc(6px + env(safe-area-inset-bottom)); gap:4px; }
+    body.seul #barre-bas > .rond { flex:1 1 0; min-width:0; width:auto; height:56px; border:0; border-radius:14px; background:none; color:var(--doux); flex-direction:column; gap:3px; }
+    body.seul #barre-bas > .rond svg { width:23px; height:23px; }
+    body.seul #barre-bas > .rond .etiquette { display:block; font-size:12px; line-height:1.2; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    body.seul #barre-bas > #bouton-sessions { order:0; background:color-mix(in srgb, var(--bouton) 13%, var(--carte)); color:var(--bouton); font-weight:600; }
+    body.seul #barre-bas > #bouton-clavier { order:1; display:inline-flex; } body.seul #barre-bas > #bouton-main { order:2; }
+    body.seul #barre-bas > #bouton-main.fort { color:var(--bouton); } body.seul #barre-bas > #bouton-main.moi { color:var(--vert); }
+    body.seul #barre-bas > #bouton-zoom { order:3; display:inline-flex; } body.seul #barre-bas > #bouton-plein { order:4; }
+    body.seul.vue-telephone #barre-bas > #bouton-clavier, body.seul.sans-zoom #barre-bas > #bouton-zoom,
+    body.seul:not(.allume) #barre-bas > #bouton-clavier, body.seul:not(.allume) #barre-bas > #bouton-zoom { display:none; }
+    body.seul #barre-zoom { position:absolute; right:12px; bottom:calc(100% + 10px); flex:none; padding:4px; border-radius:999px; background:var(--carte); border:1px solid var(--trait);
+                            box-shadow:0 6px 20px rgba(0,0,0,.3); opacity:0; transform:translateY(8px); pointer-events:none; transition:opacity .18s, transform .18s; }
+    body.seul.zoome #barre-zoom { bottom:calc(100% + 54px); }   /* au-dessus de la barre de défilement */
+    body.seul .toast { bottom:calc(92px + env(safe-area-inset-bottom)); }
+    body.seul.zoom-ouvert #barre-zoom { opacity:1; transform:none; pointer-events:auto; }
+    body.seul #barre-bas #barre-zoom .rond { width:46px; height:46px; background:none; border:0; color:var(--texte); } body.seul #barre-zoom b { color:var(--texte); }
+    body.seul #defilement { position:relative; left:auto; right:auto; bottom:auto; margin:6px 12px; }
+  }
   /* les sessions : toucher la ligne l'ouvre */
   .session { display:flex; align-items:center; border-bottom:1px solid var(--trait); }
   .session:last-of-type { border-bottom:0; }
@@ -141,7 +185,6 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   .session button:active { background:var(--fond); } .session button:disabled { opacity:.45; }
   .session .aller { flex:1; min-width:0; display:flex; align-items:center; gap:14px; padding:8px 4px; text-align:left; }
   .session .aller svg { width:22px; height:22px; flex:none; color:var(--bouton); }
-  body.seul #f-appareils h2 svg { display:none; }
   .session .aller span { min-width:0; } .session b { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .session small { display:block; color:var(--doux); font-size:13px; line-height:1.3; }
   .session .geste { width:44px; flex:none; display:grid; place-items:center; color:var(--doux); } .session .geste svg { width:19px; height:19px; }
@@ -297,7 +340,8 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
     #barre-bas .rond:active { transform:scale(.96); }
     #bouton-main:hover, #bouton-main.moi:hover { filter:brightness(1.08); }
     .etiquette { display:inline; white-space:nowrap; }
-    #bouton-main { order:1; } #bouton-plein { order:2; }
+    #bouton-sessions { order:0; } #bouton-main { order:1; } #bouton-plein { order:2; }
+    body.seul #bouton-main.commun { display:none; }
     body.eteint #bouton-main, body.absent #bouton-main { display:none; }   /* éteint : pas de main à prendre */
     #barre-zoom { order:3; flex:none; gap:0; height:40px; border:1px solid var(--trait); border-radius:11px; background:var(--carte); padding-left:13px; }
     #barre-zoom .etiquette { display:inline-flex; align-items:center; gap:8px; font-size:14.5px; font-weight:600; padding-right:6px; }
@@ -364,6 +408,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   <button class="ligne-reglage" id="p-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg><span class="l-plus"></span></button>
   <div class="actions" id="p-actions">
     <button class="ligne-reglage" id="p-main"></button>
+    <button class="ligne-reglage" id="p-options"></button>
     <button class="ligne-reglage" id="p-marche"></button>
     <button class="ligne-reglage" id="p-redemarrer"></button>
   </div>
@@ -397,6 +442,8 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   <button class="petit clair" id="bandeau-options"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span data-t="options"></span></button>
 </div>
 
+<div id="page-sessions"><div><div class="tete" id="tete-sessions"></div><div id="corps-sessions"></div></div></div>
+
 <div class="scene" id="scene">
 <main id="zone"><div class="piste" id="piste"><div class="diapo">
   <div class="ecran" id="ecran">
@@ -415,6 +462,8 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
 <nav id="barre-bas">
   <button class="rond" id="bouton-plein"></button>
   <button class="rond" id="bouton-sessions"></button>
+  <button class="rond" id="bouton-clavier"></button>
+  <button class="rond" id="bouton-zoom"></button>
   <div id="barre-zoom">
     <span class="etiquette"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span data-t="zoom"></span></span>
     <button class="rond" id="zoom-moins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-4-4"/></svg></button>
@@ -434,6 +483,11 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
 <div class="feuille-boite" id="f-info">
   <div class="voile"></div>
   <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button><h2 id="i-titre"></h2><div class="fiche" id="i-fiche"></div><div id="i-boutons" style="display:flex;flex-direction:column;gap:8px"></div></div>
+</div>
+
+<div class="feuille-boite" id="f-nouvelle">
+  <div class="voile"></div>
+  <div class="feuille"><button class="fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-t="fermer"></span></button><h2 id="n-titre"></h2><div id="n-corps" style="display:flex;flex-direction:column;gap:10px"></div></div>
 </div>
 
 <div class="feuille-boite" id="f-reglages">
@@ -567,7 +621,7 @@ const T = {
     ton_nom: 'Ton nom, vu par les autres', langue: 'Langue', deconnexion: 'Se déconnecter de cette page',
     unites: ['min', 'heures', 'jours'], jour: 'jour', jours: 'jours', regle: d => 'Réglé sur ' + d, vu_comme: q => 'Les autres te voient comme « ' + q + ' »',
     rien: 'Rien depuis 14 jours.', mon_cloud: 'Mon cloud',
-    h: { main_prise: 'main prise', main_demandee: d => 'main demandée à ' + d, main_cedee: d => 'main cédée à ' + d,
+    h: { ensemble: 'à plusieurs', un_seul: 'un appareil à la fois', format_ordinateur: 'format ordinateur', format_telephone: 'format téléphone', main_prise: 'main prise', main_demandee: d => 'main demandée à ' + d, main_cedee: d => 'main cédée à ' + d,
          demande_refusee: d => 'demande de ' + d + ' refusée', demande_annulee: 'demande annulée', main_lachee: 'main lâchée',
          main_liberee_page_quittee: 'main libérée (page quittée)', main_liberee_page_fermee: 'main libérée (page fermée)',
          main_liberee_inactivite: d => 'main libérée faute d\'activité (' + d + ' min)', main_cedee_office: d => 'main cédée d\'office à ' + d + ' (plus de signe de vie)',
@@ -638,7 +692,7 @@ const T = {
     ton_nom: 'Your name, seen by others', langue: 'Language', deconnexion: 'Sign out of this page',
     unites: ['min', 'hours', 'days'], jour: 'day', jours: 'days', regle: d => 'Set to ' + d, vu_comme: q => 'Others see you as “' + q + '”',
     rien: 'Nothing in the last 14 days.', mon_cloud: 'My cloud',
-    h: { main_prise: 'took control', main_demandee: d => 'asked ' + d + ' for control', main_cedee: d => 'gave control to ' + d,
+    h: { ensemble: 'shared', un_seul: 'one device at a time', format_ordinateur: 'computer format', format_telephone: 'phone format', main_prise: 'took control', main_demandee: d => 'asked ' + d + ' for control', main_cedee: d => 'gave control to ' + d,
          demande_refusee: d => 'declined ' + d + '\'s request', demande_annulee: 'cancelled the request', main_lachee: 'released control',
          main_liberee_page_quittee: 'control released (page left)', main_liberee_page_fermee: 'control released (page closed)',
          main_liberee_inactivite: d => 'control released after ' + d + ' min idle', main_cedee_office: d => 'control handed to ' + d + ' (no sign of life)',
@@ -709,7 +763,7 @@ const T = {
     ton_nom: 'Tu nombre, visto por los demás', langue: 'Idioma', deconnexion: 'Cerrar sesión en esta página',
     unites: ['min', 'horas', 'días'], jour: 'día', jours: 'días', regle: d => 'Ajustado a ' + d, vu_comme: q => 'Los demás te ven como «' + q + '»',
     rien: 'Nada en los últimos 14 días.', mon_cloud: 'Mi nube',
-    h: { main_prise: 'tomó el control', main_demandee: d => 'pidió el control a ' + d, main_cedee: d => 'cedió el control a ' + d,
+    h: { ensemble: 'compartida', un_seul: 'un dispositivo a la vez', format_ordinateur: 'formato ordenador', format_telephone: 'formato teléfono', main_prise: 'tomó el control', main_demandee: d => 'pidió el control a ' + d, main_cedee: d => 'cedió el control a ' + d,
          demande_refusee: d => 'rechazó la solicitud de ' + d, demande_annulee: 'canceló la solicitud', main_lachee: 'soltó el control',
          main_liberee_page_quittee: 'control liberado (página abandonada)', main_liberee_page_fermee: 'control liberado (página cerrada)',
          main_liberee_inactivite: d => 'control liberado tras ' + d + ' min sin actividad', main_cedee_office: d => 'control cedido a ' + d + ' (sin señales de vida)',
@@ -751,7 +805,15 @@ function traduire() {
 const $ = id => document.getElementById(id);
 const appareilDefaut = () => /Android/i.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone'
   : /Windows/i.test(navigator.userAgent) ? 'Windows' : /Mac/i.test(navigator.userAgent) ? 'Mac' : 'Linux';
-let qui = localStorage.getItem('qui') || appareilDefaut();
+const TYPE = appareilDefaut();   // lu une fois : le nom ne change pas en cours de page
+let qui = localStorage.getItem('qui') || TYPE;
+// la clé de cet appareil, tirée au hasard et gardée ici : deux téléphones Android ne passent plus pour le même. Le serveur
+// répond avec le nom sous lequel les autres le voient (celui du compte Pocketgeist, ou « Android 2 »).
+const CLE = (() => {
+  const neuve = () => [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
+  try { let c = localStorage.getItem('pg-cle'); if (!/^[a-z0-9]{12,40}$/.test(c || '')) localStorage.setItem('pg-cle', c = neuve()); return c; } catch (_) { return neuve(); }
+})();
+const moiMeme = () => ({ cle: CLE, choisi: !!localStorage.getItem('qui'), qui: localStorage.getItem('qui') || TYPE });
 let etat = null, occupe = null, vueChargee = null;   // vueChargee : l'appareil dont l'écran est dans le cadre
 const OPTIONS = new URLSearchParams(location.search);
 // l'appareil regardé : Navigateur ou Téléphone (gardé sur cet appareil ; ?vue=telephone l'impose)
@@ -765,6 +827,12 @@ const estTel = id => String(id).startsWith('telephone');   // un téléphone (le
 const SUITE = new URLSearchParams(location.search).get('suite');   // revenir à l'écran ouvert directement (appli) après la connexion
 const duree = m => m < 60 ? m + ' min' : m < 1440 ? (Math.round(m / 6) / 10) + ' h' : (Math.round(m / 144) / 10) + ' ' + (m < 2880 ? t('jour') : t('jours'));
 const ICONES = {
+  gens: '<rect x="2.500" y="5" width="13" height="9" rx="1.500"/><path d="M5 18h7"/><rect x="16" y="9" width="6" height="11" rx="1.500"/>',
+  ordinateur: '<rect x="3" y="5" width="18" height="11" rx="1.500"/><path d="M1.500 19.500h21"/>',
+  clavier: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
+  loupe: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', retour: '<path d="M15 5l-7 7 7 7"/>',
+  globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
+  copie: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   main: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/>',
   libre: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
   verrou: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -783,6 +851,7 @@ function toast(x) { const e = $('toast'); e.textContent = x; e.classList.add('vu
 function erreur(d) {   // les erreurs de l'API sont des codes, traduits ici (sinon le message tel quel)
   if (!d || !d.erreur) return;
   if (d.erreur === 'binder_disparu') return;   // la feuille qui explique s'ouvre (marcheArret)
+  if (((TA[langue] || TA.en).e || {})[d.erreur]) { toast(TA[langue].e[d.erreur]); return; }
   toast(d.erreur === 'occupe' ? t('occupe', d.qui || (d[vue] && d[vue].main && d[vue].main.qui))
     : ['action_en_cours', 'telephone_indisponible'].includes(d.erreur) ? t(d.erreur) : d.erreur);
 }
@@ -795,9 +864,9 @@ function changerVue(url) {
 }
 
 async function api(chemin, corps) {
-  const r = await fetch('api/' + chemin, corps === undefined ? { credentials: 'same-origin' } :
+  const r = await fetch('api/' + chemin, corps === undefined ? { credentials: 'same-origin', headers: { 'X-Pg-Cle': CLE } } :
     { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ qui, appareil: vue, page: true, ...corps }) });
+      body: JSON.stringify({ ...moiMeme(), appareil: vue, page: true, ...corps }) });
   if (r.status === 401) { deconnecte(); throw new Error('jeton'); }
   const d = await r.json();
   erreur(d);
@@ -806,12 +875,18 @@ async function api(chemin, corps) {
 
 // ----- taille de l'écran : le plus grand possible dans la zone -----
 let tailleActuelle = 0;
-// largeur / hauteur de l'écran : navigateur 1280 × 800, téléphone 1080 × 2400
-let RAPPORT = 1280 / 800;
+// largeur / hauteur de l'écran : téléphone 1080 × 2400, session du navigateur au format ordinateur ou téléphone (copies.py)
+const rapportDe = id => estTel(id) ? 1080 / 2400 : (ap(id) || {}).format === 'telephone' ? 824 / 1648 : 1280 / 800;
+let RAPPORT = 1280 / 800, hauteurPleine = 0;
 // ordinateur : au moins 900 px de large et une souris (la même condition que le @media du style)
 const PC = matchMedia('(min-width: 900px) and (hover: hover)');
 function taille() {
-  RAPPORT = estTel(vue) ? 1080 / 2400 : 1280 / 800;
+  const rapport = rapportDe(vue);
+  if (rapport !== RAPPORT) { RAPPORT = rapport; tailleActuelle = 0; }
+  $('ecran').style.setProperty('--rapport', RAPPORT);
+  // le clavier du téléphone est ouvert : sa place est prise sur la barre plutôt que sur l'écran
+  if (innerHeight > hauteurPleine || innerWidth > innerHeight) hauteurPleine = innerHeight;
+  document.body.classList.toggle('clavier', SEUL && !PC.matches && innerHeight < hauteurPleine * .75);
   const z = $('zone'), plein = document.body.classList.contains('plein');
   const h = $('piste').clientHeight - (plein || PC.matches ? 0 : 10);
   const l = Math.floor(Math.min(h * RAPPORT, z.clientWidth - (plein ? 0 : PC.matches ? 56 : 28)));
@@ -831,7 +906,7 @@ window.addEventListener('resize', taille);
 new ResizeObserver(taille).observe($('piste'));
 PC.addEventListener('change', () => { tailleActuelle = 0; taille(); });
 // spectateur : un toucher sur l'écran explique pourquoi rien ne se passe
-$('vitre').onclick = () => { const a = dev(); toast(a && a.main ? t('vitre_autre', a.main.qui) : td('vitre_libre')); };
+$('vitre').onclick = () => { const a = dev(); if (a && a.etat === 'allume') toast(a && a.main ? t('vitre_autre', a.main.qui) : td('vitre_libre')); };
 
 // un appareil par son identifiant : le navigateur, le téléphone, ou un en plus (navigateur-2, telephone-2…)
 const ap = id => etat && (etat[id] && etat[id].etat !== undefined ? etat[id] : (etat.extras || []).find(x => x.id === id));
@@ -840,8 +915,9 @@ const telOk = () => !!(etat && etat.telephone && etat.telephone.disponible);
 
 // l'adresse de l'écran dans le cadre : celui du navigateur (Selkies), ou celui du téléphone (ws-scrcpy, même origine)
 function adresseEcran() {
-  if (!estTel(vue)) return vue === 'navigateur' ? 'ecran/' : 'ecran-' + vue + '/';
-  const base = new URL('ecran-telephone', location.href).href, udid = (ap(vue) || etat.telephone).udid;
+  // la clé de cet appareil est dans l'adresse : le serveur sait de qui viennent les gestes
+  if (!estTel(vue)) return (vue === 'navigateur' ? 'ecran' : 'ecran-' + vue) + '/~' + CLE + '/';
+  const base = new URL('ecran-telephone/~' + CLE, location.href).href, udid = (ap(vue) || etat.telephone).udid;
   const ws = base.replace(/^http/, 'ws') + '/?action=proxy-adb&remote=' + encodeURIComponent('tcp:8886') + '&udid=' + encodeURIComponent(udid);
   const lecteur = OPTIONS.get('lecteur') || (window.VideoDecoder ? 'webcodecs' : 'mse');
   return base + '/#!action=stream&udid=' + encodeURIComponent(udid) + '&player=' + lecteur + '&ws=' + encodeURIComponent(ws);
@@ -860,6 +936,7 @@ function texteEtat(id) {
 // qui a la main sur un appareil, vu de cette page
 function texteMain(id) {
   const a = ap(id);
+  if (a.ensemble) return ta('ensemble_court');
   if (a.main && a.main.qui === qui) return a.demande ? t('demande_la', a.demande.qui) : t('tu_as');
   if (a.main) return a.demande && a.demande.qui === qui ? t('envoyee', a.main.qui) : t('a_la_main', a.main.qui);
   return t('libre');
@@ -867,6 +944,7 @@ function texteMain(id) {
 // le geste de la main possible sur l'appareil regardé : prendre, demander, annuler sa demande, lâcher
 // (court : le bandeau du téléphone ; long : le panneau et la barre de l'ordinateur)
 function actionMain(a) {
+  if (a.ensemble) return { icone: 'gens', court: ta('ensemble_court'), long: ta('ensemble_court'), fort: false, commun: true, fn: ouvrirInfo };
   if (a.main && a.main.qui === qui) return { icone: 'libre', court: t('lacher'), long: t('lacher_main'), fort: false, fn: confirmerLacher };
   if (a.main && a.demande && a.demande.qui === qui)
     return { icone: 'non', court: t('annuler'), long: t('annuler_demande'), fort: false, fn: async () => afficher(await api('main/annuler', {})) };
@@ -882,6 +960,7 @@ function afficher(e) {
   if (versionPage && e.version && e.version !== versionPage) { location.reload(); return; }
   versionPage = versionPage || e.version;
   etat = e;
+  if (e.toi) qui = e.toi;
   document.body.classList.remove('deconnecte');
   if (SEUL && estTel(vue) && !telOk()) { document.body.classList.remove('allume', 'demarrage', 'eteint'); document.body.classList.add('absent'); $('texte-message').textContent = t('tel_impossible'); return; }
   if ((estTel(vue) && !telOk()) || !ap(vue)) { choisirVue('navigateur'); return; }   // plus possible (ou supprimé) : retour au navigateur
@@ -893,7 +972,12 @@ function afficher(e) {
   const vu = occupe === 'allumer' ? 'demarrage' : a.etat;
   ['eteint', 'demarrage', 'allume', 'absent'].forEach(c => document.body.classList.toggle(c, c === vu));
   const moi = !!(a.main && a.main.qui === qui);
-  document.body.classList.toggle('spectateur', !moi);
+  document.body.classList.toggle('spectateur', !moi && !a.ensemble);
+  if (rapportDe(vue) !== RAPPORT) taille();
+  if (surListe === null) commencer();
+  document.body.classList.toggle('liste', !!surListe);
+  if (SEUL && window.PocketgeistAppli && window.PocketgeistAppli.barres) window.PocketgeistAppli.barres(!!surListe);
+  if (surListe) dessinerListe();
   $('etat').textContent = texteEtat(vue);
   // bandeau : qui a la main
   const nom = nomAppareil(vue) + (e.nom ? ' · ' + e.nom : '');
@@ -906,7 +990,7 @@ function afficher(e) {
   // ordinateur : le panneau de gauche (les deux appareils en cartes, les actions de celui qu'on regarde)
   $('p-nom').textContent = e.nom || '';
   dessinerCartesPlus(e);
-  if (((e.copies || {}).creation || {}).en_cours || $('f-appareils').classList.contains('ouverte')) { if (!$('appareils-corps').querySelector('input')) dessinerAppareils(); }
+  if (!SEUL && $('f-appareils').classList.contains('ouverte')) dessinerAppareils();
   for (const id of ['navigateur', 'telephone'].concat((e.extras || []).map(x => x.id))) {
     const c = $('carte-' + id), x = ap(id) || e[id], possible = !estTel(id) || telOk();
     if (!c || !x) continue;
@@ -925,6 +1009,7 @@ function afficher(e) {
   const pm = $('p-main');
   boutonAvec(pm, am.icone, am.long); pm.className = 'ligne-reglage' + (moi ? ' vert' : am.fort ? ' fort' : ''); pm.onclick = am.fn;
   pm.hidden = vu === 'absent' || vu === 'eteint';
+  const po = $('p-options'); po.hidden = vu === 'absent'; boutonAvec(po, 'point', t('options')); po.firstChild.outerHTML = ICONE_POINTS; po.onclick = ouvrirInfo;
   const pa = $('p-marche');
   pa.hidden = vu === 'absent';
   boutonAvec(pa, 'marche', vu === 'eteint' ? td('b_allumer') : occupe === 'eteindre' || a.occupe === 'eteindre' ? t('arret') : td('b_eteindre'));
@@ -934,7 +1019,7 @@ function afficher(e) {
   pr.hidden = !(vu === 'allume' || vu === 'demarrage');
   boutonAvec(pr, 'redemarrer', td('b_redemarrer'));
   // quelqu'un me demande la main
-  if (moi && a.demande && demandeVue !== a.demande.depuis && !$('f-question').classList.contains('ouverte')) {
+  if (moi && !surListe && a.demande && demandeVue !== a.demande.depuis && !$('f-question').classList.contains('ouverte')) {
     demandeVue = a.demande.depuis; repondreDemande(a);
   }
   // réglages
@@ -954,12 +1039,12 @@ function afficher(e) {
   remplirChoix($('choix-langue'), Object.keys(LANGUES), langue, l => LANGUES[l], null, l => { langue = l; localStorage.setItem('langue', l); traduire(); });
   // la main : bouton de la barre du bas (comme celui du bandeau ; son texte ne se voit que sur ordinateur)
   const bm = $('bouton-main');
-  bm.innerHTML = svg(moi ? 'libre' : 'main') + '<span class="etiquette"></span>'; bm.lastChild.textContent = am.long;
-  bm.classList.toggle('moi', moi);
+  bm.innerHTML = svg(am.icone) + '<span class="etiquette"></span>'; bm.lastChild.textContent = SEUL && !PC.matches ? am.court : am.long;
+  bm.classList.toggle('moi', moi); bm.classList.toggle('fort', am.fort); bm.classList.toggle('commun', !!am.commun);
   bm.title = bm.ariaLabel = am.long;
   // écran
   const ecran = $('ecran');
-  if (vu === 'allume') {
+  if (vu === 'allume' && !surListe) {
     if (vueChargee !== vue) { changerVue(adresseEcran()); vueChargee = vue; }
     ecran.classList.add('visible');
   } else {
@@ -1012,7 +1097,7 @@ function remplirChoix(boite, valeurs, actuel, texte, corps, action) {
 }
 
 // ----- feuilles du bas -----
-const FEUILLES = ['f-question', 'f-info', 'f-historique', 'f-reglages', 'f-compte', 'f-appareils'];
+const FEUILLES = ['f-question', 'f-nouvelle', 'f-info', 'f-historique', 'f-reglages', 'f-compte', 'f-appareils'];
 function ouvrir(id) { $(id).classList.add('ouverte'); history.pushState({ feuille: id }, ''); }
 function fermer(id) { $(id).classList.remove('ouverte'); }
 function fermerFeuille() {   // ferme la feuille du dessus, avec le bouton retour d'Android si elle y est
@@ -1023,7 +1108,8 @@ document.querySelectorAll('.feuille-boite .voile').forEach(v => v.onclick = ferm
 window.addEventListener('popstate', () => {
   const ouverte = FEUILLES.find(id => $(id).classList.contains('ouverte'));
   if (ouverte) fermer(ouverte);
-  else if (!SEUL && document.body.classList.contains('plein')) quitterPlein();
+  else if (SEUL) { if (!surListe && !(history.state && history.state.session) && plusieursPossibles()) allerListe(); }
+  else if (document.body.classList.contains('plein')) quitterPlein();
 });
 function question(titre, texte, boutons) {
   $('q-titre').textContent = titre; $('q-texte').textContent = texte;
@@ -1039,12 +1125,12 @@ function question(titre, texte, boutons) {
 function apres(f) { fermerFeuille(); setTimeout(f, 300); }   // ouvrir une feuille après avoir fermé celle-ci
 
 function depuis(s) { const m = Math.round((Date.now() / 1000 - s) / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
-function ouvrirInfo() {   // feuille « Options » de l'appareil regardé
+function ouvrirInfo() {   // feuille « Options » de l'appareil (ou de la session) regardé
   const a = dev(); if (!a) return;
   const moi = !!(a.main && a.main.qui === qui);
-  $('i-titre').textContent = $('bandeau-titre').textContent;
+  $('i-titre').textContent = SEUL ? nomAppareil(vue) : $('bandeau-titre').textContent;
   const lignes = [];
-  lignes.push(['main', t('la_main'), a.main ? (moi ? t('toi') : a.main.qui) + (a.main.tache ? ' — ' + a.main.tache : '') + t('depuis', depuis(a.main.depuis)) : t('personne')]);
+  if (!a.ensemble) lignes.push(['main', t('la_main'), a.main ? (moi ? t('toi') : a.main.qui) + (a.main.tache ? ' — ' + a.main.tache : '') + t('depuis', depuis(a.main.depuis)) : t('personne')]);
   if (a.demande) lignes.push(['verrou', t('demande'), a.demande.qui + (a.demande.tache ? ' — ' + a.demande.tache : '')]);
   const vus = a.spectateurs.filter(x => !(a.main && x === a.main.qui));
   lignes.push(['oeil', t('regardent'), vus.length ? vus.map(x => x === qui ? t('toi_min') : x).join(', ') : t('personne_min')]);
@@ -1057,8 +1143,27 @@ function ouvrirInfo() {   // feuille « Options » de l'appareil regardé
     e.innerHTML = svg(ic) + '<span></span>'; e.querySelector('span').textContent = x;
     e.onclick = () => apres(fn); b.appendChild(e);
   };
-  if (a.etat === 'allume' || a.etat === 'demarrage') bouton('redemarrer', td('b_redemarrer'), '', confirmerRedemarrer);
-  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? td('b_allumer') : td('b_eteindre'), '', marcheArret);
+  // qui peut toucher, et le format : le choix s'applique tout de suite (changer de format redémarre la session : on demande)
+  const regler = async corps => { const d = await api('session', corps); afficher(d); return d; };
+  const cartes = (titre, choix, actuel, action, classe) => {
+    b.appendChild(el('div', 'sous-titre', titre)); const g = el('div', classe || ''); g.style.cssText = classe ? '' : 'display:flex;flex-direction:column;gap:8px'; b.appendChild(g);
+    choix.forEach(([v, ic, x, sous]) => g.appendChild(carteChoix(ic, x, sous, v === actuel, c => { if (v === actuel) return; action(v, c); })));
+  };
+  if (a.etat !== 'absent') cartes(ta('qui_touche'), [[false, 'main', ta('un_seul'), ta('d_un_seul')], [true, 'gens', ta('ensemble'), ta('d_ensemble')]], a.ensemble, async v => {
+    const d = await regler({ ensemble: v }); if (!d.erreur) { fermerFeuille(); toast(ta(v ? 'ensemble' : 'un_seul')); } });
+  if (a.etat !== 'absent' && !estTel(vue)) cartes(ta('format'), [['ordinateur', 'ordinateur', ta('f_ordinateur')], ['telephone', 'telephone', ta('f_telephone')]], a.format, v => {
+    const go = async () => {
+      if (a.etat !== 'eteint') { occupe = 'allumer'; toast(ta('format_change')); afficher(etat); }   // « Démarrage… » plutôt que l'écran coupé
+      try { const d = await api('session', { format: v }); occupe = null; afficher(d); } catch (_) {} finally { occupe = null; }
+    };
+    if (a.etat === 'eteint') { fermerFeuille(); go(); }
+    else apres(() => question(ta('q_format', ta('f_' + v)), ta('t_format'), [['redemarrer', ta('changer'), 'fort', go], ['non', t('annuler')]]));
+  }, 'deux');
+  if (a.etat !== 'absent') b.appendChild(el('div', 'sous-titre', ta('session')));
+  if (vue.includes('-')) bouton('crayon', ta('renommer'), '', () => renommerAppareil(vue));
+  if (a.etat === 'allume' || a.etat === 'demarrage') bouton('redemarrer', t('redemarrer'), '', confirmerRedemarrer);
+  if (a.etat !== 'absent') bouton('marche', a.etat === 'eteint' ? t('allumer') : t('eteindre'), '', marcheArret);
+  if (vue.includes('-')) bouton('corbeille', ta('supprimer'), 'danger', () => supprimerAppareil(vue));
   ouvrir('f-info');
 }
 $('bandeau').querySelector('.txt').onclick = ouvrirInfo;
@@ -1083,14 +1188,14 @@ function repondreDemande(a) {
 }
 function confirmerRedemarrer() {
   question(td('q_redemarrer'), td('t_redemarrer'),
-    [['redemarrer', t('redemarrer'), 'fort', async () => { toast(td('redemarrage')); vueChargee = null; afficher(await api('redemarrer', {})); }], ['non', t('annuler')]]);
+    [['redemarrer', t('redemarrer'), 'fort', async () => { toast(td('redemarrage')); occupe = 'allumer'; afficher(etat); try { const d = await api('redemarrer', {}); occupe = null; afficher(d); } catch (_) {} finally { occupe = null; } }], ['non', t('annuler')]]);
 }
 
 // ----- Navigateur ou Téléphone -----
 function choisirVue(v) {
   if (!/^(navigateur|telephone)(-[0-9]{1,2})?$/.test(v)) v = 'navigateur';
   if (v === vue) return;
-  if (etat) partir();   // on ne regarde plus cet appareil (il pourra s'éteindre, la main se lâchera)
+  if (etat && !surListe) partir();   // on ne regarde plus cet appareil (il pourra s'éteindre, la main se lâchera)
   vue = v; localStorage.setItem('vue', v);
   changerVue('about:blank'); vueChargee = null; tailleActuelle = 0; zoom = 1;
   document.body.classList.toggle('vue-telephone', estTel(v));
@@ -1119,12 +1224,16 @@ document.addEventListener('keydown', ev => {   // Échap ferme la fenêtre ouver
 });
 $('bouton-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { toujours: !etat.reglages.toujours, appareil: 'navigateur' })); };
 $('bouton-tel-toujours').onclick = async () => { if (etat) afficher(await api('reglages', { tel_toujours: !etat.reglages.tel_toujours, appareil: 'telephone' })); };
-$('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { partir(); qui = v; localStorage.setItem('qui', qui); toast(t('vu_comme', qui)); envoyerVivant(); } };
+$('champ-nom').onchange = () => { const v = $('champ-nom').value.trim(); if (v) { qui = v; localStorage.setItem('qui', v); toast(t('vu_comme', v)); envoyerVivant(); } };
 $('r-deconnexion').onclick = async () => { partir(); await fetch('api/deconnexion', { method: 'POST', credentials: 'same-origin' }); fermerFeuille(); deconnecte(); };
 $('r-historique').onclick = () => apres(ouvrirHistorique);
 // ----- plusieurs navigateurs et téléphones (16/12/2026) : chacun avec ses connexions, ou une copie du principal -----
 const TA = {
-  fr: { s_allume: 'Allumée', s_eteint: 'Éteinte', seances: 'Sessions', principale: 'Session principale', titre: 'Appareils de ce cloud', plus: 'Appareils', ajouter: 'Ajouter', nav_vierge: 'Nouvelle session vierge', nav_copie: 'Nouvelle, avec les mêmes comptes',
+  fr: { ensemble_court: 'À plusieurs', qui_touche: 'Qui peut toucher', un_seul: 'Un appareil à la fois', d_un_seul: 'Les autres regardent et demandent la main.',
+    ensemble: 'Plusieurs appareils ensemble', d_ensemble: 'Le curseur et le clavier sont communs.', format: 'Format', f_ordinateur: 'Ordinateur', f_telephone: 'Téléphone',
+    q_format: f => 'Passer au format ' + f.toLowerCase() + ' ?', t_format: 'La session redémarre : les pages ouvertes se rechargent, les comptes restent connectés.', changer: 'Changer', format_change: 'Changement de format…',
+    nouvelle: 'Nouvelle session', nouveau_tel: 'Nouveau téléphone', comptes: 'Comptes', c_aucun: 'Aucun compte connecté', c_memes: 'Ceux de la session principale', donnees: 'Contenu', tel_neuf: 'Android neuf', tel_memes: 'Applis et comptes du premier téléphone',
+    creer: 'Créer', clavier: 'Clavier', zoom: 'Zoom', session: 'Session', s_allume: 'Allumée', s_eteint: 'Éteinte', seances: 'Sessions', principale: 'Session principale', titre: 'Appareils de ce cloud', plus: 'Appareils', ajouter: 'Ajouter', nav_vierge: 'Nouvelle session vierge', nav_copie: 'Nouvelle, avec les mêmes comptes',
     tel_vierge: 'Téléphone vierge', tel_copie: 'Copie du téléphone', voir: 'Ouvrir', renommer: 'Renommer', supprimer: 'Supprimer',
     nav_n: n => 'Session ' + n, tel_n: n => 'Téléphone ' + n, creation: 'Création en cours…',
     d_vierge: 'Aucun compte connecté.', d_copie: 'La session principale se ferme quelques secondes, le temps de la copie.',
@@ -1133,8 +1242,12 @@ const TA = {
     q_supprimer: n => 'Supprimer « ' + n + ' » ? Ses données (connexions aux sites, ou applis et comptes) sont effacées ; les téléchargements partagés restent.',
     nom: 'Nom', enregistrer: 'Enregistrer', oui: 'Supprimer', non: 'Annuler',
     e: { base_allumee: 'Quelqu\'un se sert de la session principale : elle ne se copie pas pendant ce temps.', trop: 'Huit au plus par genre.',
-         telephone_unique: 'Un seul téléphone sur ce serveur.', creation_en_cours: 'Une création est déjà en cours.' } },
-  en: { s_allume: 'On', s_eteint: 'Off', seances: 'Sessions', principale: 'Main session', titre: 'Devices of this cloud', plus: 'Devices', ajouter: 'Add', nav_vierge: 'New blank session', nav_copie: 'New, with the same accounts',
+         format_ancien_kit: 'Le format demande la dernière version du kit sur ton serveur.', telephone_unique: 'Un seul téléphone sur ce serveur.', creation_en_cours: 'Une création est déjà en cours.' } },
+  en: { ensemble_court: 'Shared', qui_touche: 'Who can touch', un_seul: 'One device at a time', d_un_seul: 'The others watch and ask for control.',
+    ensemble: 'Several devices together', d_ensemble: 'The pointer and the keyboard are shared.', format: 'Format', f_ordinateur: 'Computer', f_telephone: 'Phone',
+    q_format: f => 'Switch to ' + f.toLowerCase() + ' format?', t_format: 'The session restarts: open pages reload, accounts stay signed in.', changer: 'Switch', format_change: 'Changing format…',
+    nouvelle: 'New session', nouveau_tel: 'New phone', comptes: 'Accounts', c_aucun: 'No account signed in', c_memes: 'Those of the main session', donnees: 'Content', tel_neuf: 'Brand-new Android', tel_memes: 'Apps and accounts of the first phone',
+    creer: 'Create', clavier: 'Keyboard', zoom: 'Zoom', session: 'Session', s_allume: 'On', s_eteint: 'Off', seances: 'Sessions', principale: 'Main session', titre: 'Devices of this cloud', plus: 'Devices', ajouter: 'Add', nav_vierge: 'New blank session', nav_copie: 'New, with the same accounts',
     tel_vierge: 'Blank phone', tel_copie: 'Copy of the phone', voir: 'Open', renommer: 'Rename', supprimer: 'Delete',
     nav_n: n => 'Session ' + n, tel_n: n => 'Phone ' + n, creation: 'Creating…',
     d_vierge: 'No account signed in.', d_copie: 'The main session closes for a few seconds during the copy.',
@@ -1143,8 +1256,12 @@ const TA = {
     q_supprimer: n => 'Delete “' + n + '”? Its data (sign-ins to websites, or apps and accounts) is erased; shared downloads stay.',
     nom: 'Name', enregistrer: 'Save', oui: 'Delete', non: 'Cancel',
     e: { base_allumee: 'Someone is using the main session: it cannot be copied meanwhile.', trop: 'Eight at most of each kind.',
-         telephone_unique: 'Only one phone on this server.', creation_en_cours: 'A creation is already in progress.' } },
-  es: { s_allume: 'Encendida', s_eteint: 'Apagada', seances: 'Sesiones', principale: 'Sesión principal', titre: 'Dispositivos de esta nube', plus: 'Dispositivos', ajouter: 'Añadir', nav_vierge: 'Nueva sesión en blanco', nav_copie: 'Nueva, con las mismas cuentas',
+         format_ancien_kit: 'The format needs the latest version of the kit on your server.', telephone_unique: 'Only one phone on this server.', creation_en_cours: 'A creation is already in progress.' } },
+  es: { ensemble_court: 'Compartida', qui_touche: 'Quién puede tocar', un_seul: 'Un dispositivo a la vez', d_un_seul: 'Los demás miran y piden el control.',
+    ensemble: 'Varios dispositivos juntos', d_ensemble: 'El cursor y el teclado son comunes.', format: 'Formato', f_ordinateur: 'Ordenador', f_telephone: 'Teléfono',
+    q_format: f => '¿Pasar al formato ' + f.toLowerCase() + '?', t_format: 'La sesión se reinicia: las páginas abiertas se recargan, las cuentas siguen conectadas.', changer: 'Cambiar', format_change: 'Cambiando el formato…',
+    nouvelle: 'Nueva sesión', nouveau_tel: 'Nuevo teléfono', comptes: 'Cuentas', c_aucun: 'Ninguna cuenta conectada', c_memes: 'Las de la sesión principal', donnees: 'Contenido', tel_neuf: 'Android nuevo', tel_memes: 'Apps y cuentas del primer teléfono',
+    creer: 'Crear', clavier: 'Teclado', zoom: 'Zoom', session: 'Sesión', s_allume: 'Encendida', s_eteint: 'Apagada', seances: 'Sesiones', principale: 'Sesión principal', titre: 'Dispositivos de esta nube', plus: 'Dispositivos', ajouter: 'Añadir', nav_vierge: 'Nueva sesión en blanco', nav_copie: 'Nueva, con las mismas cuentas',
     tel_vierge: 'Teléfono en blanco', tel_copie: 'Copia del teléfono', voir: 'Abrir', renommer: 'Renombrar', supprimer: 'Eliminar',
     nav_n: n => 'Sesión ' + n, tel_n: n => 'Teléfono ' + n, creation: 'Creando…',
     d_vierge: 'Ninguna cuenta conectada.', d_copie: 'La sesión principal se cierra unos segundos durante la copia.',
@@ -1153,11 +1270,11 @@ const TA = {
     q_supprimer: n => '¿Eliminar «' + n + '»? Se borran sus datos (sesiones, o apps y cuentas); las descargas compartidas se quedan.',
     nom: 'Nombre', enregistrer: 'Guardar', oui: 'Eliminar', non: 'Cancelar',
     e: { base_allumee: 'Alguien usa la sesión principal: no se puede copiar mientras tanto.', trop: 'Ocho como máximo de cada tipo.',
-         telephone_unique: 'Un solo teléfono en este servidor.', creation_en_cours: 'Ya hay una creación en curso.' } },
+         format_ancien_kit: 'El formato necesita la última versión del kit en tu servidor.', telephone_unique: 'Un solo teléfono en este servidor.', creation_en_cours: 'Ya hay una creación en curso.' } },
 };
 const ta = (k, ...a) => { const x = (TA[langue] || TA.en)[k]; return typeof x === 'function' ? x(...a) : x; };
 function nomAppareil(id) {
-  if (id === 'navigateur' || id === 'telephone') return SEUL && $('f-appareils').classList.contains('ouverte') ? ta('principale') : t(id);
+  if (id === 'navigateur' || id === 'telephone') return SEUL ? ta('principale') : t(id);
   const x = ap(id), n = id.split('-')[1];
   return (x && x.nom) || ta(estTel(id) ? 'tel_n' : 'nav_n', n);
 }
@@ -1179,20 +1296,19 @@ function dessinerCartesPlus(e) {
   }
   document.querySelectorAll('.l-plus').forEach(x => x.textContent = ta('plus'));
 }
-function ouvrirAppareils() { $('appareils-titre').textContent = ta(SEUL ? 'seances' : 'titre'); ouvrir('f-appareils'); dessinerAppareils(); }
+function ouvrirAppareils() { if (SEUL) return montrerListe(); $('appareils-titre').textContent = ta('titre'); ouvrir('f-appareils'); dessinerAppareils(); }
 function dessinerAppareils(err) {
   if (!etat || !$('f-appareils').classList.contains('ouverte')) return;
   const c = $('appareils-corps'); c.innerHTML = '';
-  if (SEUL) return dessinerSessions(c, err);
-  const ids = ['navigateur'].concat(telOk() ? ['telephone'] : []).concat((etat.extras || []).map(x => x.id)).filter(id => !SEUL || estTel(id) === estTel(vue));
+  const ids = ['navigateur'].concat(telOk() ? ['telephone'] : []).concat((etat.extras || []).map(x => x.id));
   for (const id of ids) {
     const l = el('div', 'appareil-l'), x = ap(id);
     l.append((() => { const i = el('span', 'ic-e'); i.innerHTML = estTel(id) ? SVG_TEL : SVG_NAV; return i; })());
     const tt = el('div', 't'); tt.append(el('b', null, nomAppareil(id)), el('small', x && x.etat === 'allume' ? 'en-ligne' : '', x ? texteEtat(id) : '')); l.append(tt);
     const v = el('button', null, ta('voir')); v.onclick = () => { fermerFeuille(); choisirVue(id); }; l.append(v);
     if (id.includes('-')) {
-      const r = el('button'); r.innerHTML = svg('crayon'); r.title = ta('renommer'); r.onclick = () => renommerAppareil(id); l.append(r);
-      const s = el('button'); s.innerHTML = svg('corbeille'); s.title = ta('supprimer'); s.onclick = () => supprimerAppareil(id); l.append(s);
+      const r = el('button'); r.innerHTML = svg('crayon'); r.title = ta('renommer'); r.onclick = () => apres(() => renommerAppareil(id)); l.append(r);
+      const s = el('button'); s.innerHTML = svg('corbeille'); s.title = ta('supprimer'); s.onclick = () => apres(() => supprimerAppareil(id)); l.append(s);
     }
     c.appendChild(l);
   }
@@ -1200,41 +1316,85 @@ function dessinerAppareils(err) {
   if (cr.en_cours) c.appendChild(el('p', 'compte-texte', ta('creation')));
   const e2 = err || (cr.erreur ? ((TA[langue] || TA.en).e[cr.erreur] || cr.erreur) : '');
   c.appendChild(el('div', 'compte-err', e2));
-  const ajout = (genre, mode, texte, detail) => { const b = boutonC('＋  ' + texte, () => ajouterAppareil(genre, mode)); b.title = detail;
-    b.disabled = !!cr.en_cours; const d = el('small', 'aide-ajout', detail); c.append(b, d); };
-  if (!SEUL || !estTel(vue)) { ajout('navigateur', 'vierge', ta('nav_vierge'), ta('d_vierge'));
-  ajout('navigateur', 'copie', ta('nav_copie'), ta('d_copie')); }
-  if (telOk() && (!SEUL || estTel(vue))) {
-    if ((etat.copies || {}).telephone_multiple) { ajout('telephone', 'vierge', ta('tel_vierge'), ta('d_tel_vierge')); ajout('telephone', 'copie', ta('tel_copie'), ta('d_tel_copie')); }
-    else c.appendChild(el('p', 'compte-texte', ta('tel_unique')));
-  }
+  const ajout = (genre, texte) => { const b = el('button', 'ligne-reglage'); boutonAvec(b, 'plus', texte); b.disabled = !!cr.en_cours; b.onclick = () => apres(() => nouvelleSession(genre)); c.append(b); };
+  ajout('navigateur', ta('nouvelle'));
+  if (telOk()) { if ((etat.copies || {}).telephone_multiple) ajout('telephone', ta('nouveau_tel')); else c.appendChild(el('p', 'compte-texte', ta('tel_unique'))); }
 }
-// ouvert seul : les sessions de cet écran, une ligne chacune ; la toucher l'ouvre (et l'allume si elle est éteinte)
-function dessinerSessions(c, err) {
-  const cr = (etat.copies || {}).creation || {};
-  const ligne = (icone, nom, sous, agir, inactif) => {
-    const l = el('div', 'session'), b = el('button', 'aller'); b.innerHTML = icone; b.disabled = !!inactif; b.onclick = agir;
-    const x = el('span'); x.append(el('b', null, nom)); if (sous) x.append(el('small', null, sous)); b.append(x); l.append(b); c.append(l); return l;
+
+// ----- ouvert seul : la page des sessions (27/12/2026), avant l'écran ; la même liste derrière le bouton « Sessions » -----
+let surListe = SEUL ? null : false;   // null : pas encore décidé (il faut l'état du cloud)
+const idsSessions = () => [estTel(vue) ? 'telephone' : 'navigateur'].concat((etat.extras || []).map(x => x.id).filter(x => estTel(x) === estTel(vue)));
+const plusieursPossibles = () => !estTel(vue) || !!(etat.copies || {}).telephone_multiple || idsSessions().length > 1;
+function commencer() {
+  const gardee = history.state && history.state.session && sessionStorage.getItem('pg-session');   // la page s'est rechargée en pleine session
+  if (gardee && gardee !== vue && ap(gardee)) { surListe = false; vue = gardee; document.body.classList.toggle('vue-telephone', estTel(vue)); setTimeout(() => { taille(); afficher(etat); }, 0); return; }
+  surListe = !gardee && !vue.includes('-') && plusieursPossibles();
+  $('bouton-sessions').hidden = !plusieursPossibles();
+  if (!surListe) setTimeout(entrer, 0);
+}
+function montrerListe() {   // le retour d'Android fait la même chose que le bouton
+  if (history.state && history.state.session) return history.back();
+  allerListe();
+}
+function allerListe() { if (surListe) return; partir(); surListe = true; document.body.classList.remove('zoom-ouvert'); if (etat) afficher(etat); rafraichir(); }
+let listeDessinee = '';
+function dessinerListe() {
+  const cr = (etat.copies || {}).creation || {}, ids = idsSessions(), pont = window.PocketgeistAppli;
+  const signe = JSON.stringify([langue, qui, etat.nom, cr, occupe, ids.map(id => { const a = ap(id); return [id, nomAppareil(id), a.etat, a.occupe, a.main && a.main.qui, a.demande && a.demande.qui, a.ensemble, a.format]; })]);
+  if (signe === listeDessinee) return;   // redessinée seulement quand quelque chose a changé (sinon un toucher se perdrait)
+  listeDessinee = signe;
+  const tete = $('tete-sessions'); tete.innerHTML = '';
+  if (pont && pont.fermer) { const b = el('button'); b.innerHTML = svg('retour'); b.title = b.ariaLabel = t('fermer'); b.onclick = () => pont.fermer(); tete.append(b); }
+  const x = el('div'); x.append(el('h1', null, t(estTel(vue) ? 'telephone' : 'navigateur')), el('small', null, etat.nom || '')); tete.append(x);
+  const c = $('corps-sessions'); c.innerHTML = '';
+  const ligne = (boite, icone, nom, sous, classe, agir, inactif) => {
+    const l = el('div', 'session'), b = el('button', 'aller'); b.innerHTML = svg(icone); b.disabled = !!inactif; b.onclick = agir;
+    const z = el('span'); z.append(el('b', null, nom)); if (sous) z.append(el('small', classe, sous)); b.append(z); l.append(b); boite.append(l); return l;
   };
-  for (const id of [estTel(vue) ? 'telephone' : 'navigateur'].concat((etat.extras || []).map(x => x.id).filter(x => estTel(x) === estTel(vue)))) {
-    const l = ligne(id === vue ? svg('ok') : estTel(id) ? SVG_TEL : SVG_NAV, nomAppareil(id), texteEtat(id), () => ouvrirSession(id));
-    if (id.includes('-')) for (const [ic, titre, f] of [['crayon', 'renommer', renommerAppareil], ['corbeille', 'supprimer', supprimerAppareil]]) {
-      const g = el('button', 'geste'); g.innerHTML = svg(ic); g.title = g.ariaLabel = ta(titre) + ' : ' + nomAppareil(id); g.onclick = () => f(id); l.append(g);
-    }
+  const m = el('div', 'menu');
+  for (const id of ids) {
+    const a = ap(id), allumee = a.etat === 'allume', moi = a.main && a.main.qui === qui;
+    const sous = a.occupe === 'eteindre' ? t('arret') : a.etat === 'eteint' ? ta('s_eteint') : !allumee ? t(a.etat) : texteMain(id);
+    const l = ligne(m, estTel(id) || a.format === 'telephone' ? 'telephone' : 'ordinateur', nomAppareil(id), sous, !allumee ? '' : a.main && !moi ? 'pris' : 'libre', () => ouvrirSession(id), a.etat === 'absent');
+    const g = el('button', 'geste'); g.innerHTML = ICONE_POINTS; g.title = g.ariaLabel = t('options') + ' : ' + nomAppareil(id); g.onclick = () => { choisirVue(id); ouvrirInfo(); }; l.append(g);
   }
-  const genre = estTel(vue) ? 'telephone' : 'navigateur', court = estTel(vue) ? 'tel' : 'nav';
-  if (genre === 'navigateur' || (etat.copies || {}).telephone_multiple) for (const mode of ['vierge', 'copie'])
-    ligne(svg('plus'), ta(court + '_' + mode), ta('d_' + (court === 'tel' ? 'tel_' : '') + mode), () => ajouterAppareil(genre, mode), cr.en_cours);
-  else c.append(el('p', 'compte-texte', ta('tel_unique')));
-  if (cr.en_cours) c.append(el('p', 'compte-texte', ta('creation')));
-  const e2 = err || (cr.erreur ? ((TA[langue] || TA.en).e[cr.erreur] || cr.erreur) : '');
-  if (e2) c.append(el('div', 'compte-err', e2));
+  if (cr.en_cours) ligne(m, 'plus', ta('creation'), '', '', null, true);
+  c.append(m);
+  const genre = estTel(vue) ? 'telephone' : 'navigateur';
+  if (genre === 'navigateur' || (etat.copies || {}).telephone_multiple) { const n = el('div', 'menu'); ligne(n, 'plus', ta(genre === 'navigateur' ? 'nouvelle' : 'nouveau_tel'), '', '', () => nouvelleSession(genre), cr.en_cours); c.append(n); }
+  if (cr.erreur) c.append(el('div', 'compte-err', (TA[langue] || TA.en).e[cr.erreur] || cr.erreur));
+}
+function carteChoix(icone, texte, sous, choisi, agir) {
+  const b = el('button', 'carte-choix' + (choisi ? ' choisi' : '')); b.innerHTML = svg(icone); b.setAttribute('aria-pressed', !!choisi);
+  const x = el('span'); x.append(el('b', null, texte)); if (sous) x.append(el('small', null, sous)); b.append(x); b.onclick = () => agir(b); return b;
+}
+function nouvelleSession(genre) {
+  const nav = genre === 'navigateur', choix = { format: PC.matches ? 'ordinateur' : 'telephone', mode: 'vierge' }, c = $('n-corps');
+  const dessiner = () => {
+    c.innerHTML = '';
+    const groupe = (titre, cle, valeurs, classe) => {
+      c.append(el('div', 'sous-titre', titre)); const g = el('div', classe || ''); if (!classe) g.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+      valeurs.forEach(([v, ic, x, sous]) => g.append(carteChoix(ic, x, choix[cle] === v ? sous : '', choix[cle] === v, () => { choix[cle] = v; dessiner(); }))); c.append(g);
+    };
+    if (nav) groupe(ta('format'), 'format', [['ordinateur', 'ordinateur', ta('f_ordinateur')], ['telephone', 'telephone', ta('f_telephone')]], 'deux');
+    groupe(ta(nav ? 'comptes' : 'donnees'), 'mode', nav ? [['vierge', 'globe', ta('c_aucun')], ['copie', 'copie', ta('c_memes'), ta('d_copie')]] : [['vierge', 'telephone', ta('tel_neuf')], ['copie', 'copie', ta('tel_memes')]]);
+    const b = el('button', 'ligne-reglage fort'); boutonAvec(b, 'plus', ta('creer')); b.style.marginTop = '6px';
+    b.onclick = () => { fermerFeuille(); setTimeout(() => ajouterAppareil(genre, choix.mode, nav ? choix.format : undefined), 250); }; c.append(b);
+  };
+  $('n-titre').textContent = ta(nav ? 'nouvelle' : 'nouveau_tel'); dessiner(); ouvrir('f-nouvelle');
 }
 async function ouvrirSession(id) {
-  if ($('f-appareils').classList.contains('ouverte')) fermerFeuille();
   choisirVue(id);
-  if (dev() && dev().etat === 'eteint') await marcheArret();
-  else if (dev() && !dev().main) try { afficher(await api('main/essayer', {})); } catch (_) {}
+  if (SEUL && surListe) { surListe = false; history.pushState({ session: 1 }, ''); }
+  sessionStorage.setItem('pg-session', id);
+  tailleActuelle = 0; afficher(etat); taille();
+  await entrer(); envoyerVivant();
+}
+// on arrive dans une session pour s'en servir : allumée s'il le faut, et la main si personne ne l'a (jamais prise à quelqu'un)
+async function entrer() {
+  const a = dev(); if (!a) return;
+  if (a.etat === 'eteint') await marcheArret();
+  else if (!a.main && !a.ensemble) try { afficher(await api('main/essayer', {})); } catch (_) {}
 }
 let sessionsAvant = null;   // une session vient d'être demandée : dès qu'elle est prête, elle s'ouvre
 function ouvrirNouvelle() {
@@ -1246,31 +1406,33 @@ function ouvrirNouvelle() {
 }
 async function apiCopies(chemin, corps) {
   try {
-    const r = await fetch('api/copies/' + chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qui, ...corps }) });
+    const r = await fetch('api/copies/' + chemin, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...moiMeme(), ...corps }) });
     if (r.status === 401) { deconnecte(); return {}; }
     return await r.json();
   } catch (x) { return { erreur: 'reseau' }; }
 }
-async function ajouterAppareil(genre, mode) {
+async function ajouterAppareil(genre, mode, format) {
   const avant = (etat.extras || []).map(x => x.id);
-  const r = await apiCopies('ajouter', { genre, mode });
+  const r = await apiCopies('ajouter', { genre, mode, format });
   if (SEUL && !r.erreur) sessionsAvant = avant;
   if (r.navigateur) afficher(r);
-  dessinerAppareils(r.erreur ? ((TA[langue] || TA.en).e[r.erreur] || r.erreur) : '');
+  if (r.erreur) toast((TA[langue] || TA.en).e[r.erreur] || r.erreur);
 }
 function renommerAppareil(id) {
-  const c = $('appareils-corps'); c.innerHTML = '';
+  const c = $('n-corps'); c.innerHTML = ''; $('n-titre').textContent = ta('renommer');
   const champ = el('input', 'champ'); champ.value = nomAppareil(id); champ.maxLength = 40; champ.placeholder = ta('nom');
-  const ok = boutonC('💾  ' + ta('enregistrer'), async () => { const r = await apiCopies('renommer', { id, nom: champ.value.trim() }); if (r.navigateur) afficher(r); dessinerAppareils(); }, 'vert');
+  const ok = el('button', 'ligne-reglage fort'); boutonAvec(ok, 'ok', ta('enregistrer'));
+  ok.onclick = async () => { fermerFeuille(); const r = await apiCopies('renommer', { id, nom: champ.value.trim() }); if (r.navigateur) afficher(r); };
   champ.onkeydown = ev => { if (ev.key === 'Enter') ok.click(); };
-  c.append(champ, ok, boutonC(ta('non'), () => dessinerAppareils()));
-  setTimeout(() => champ.focus(), 200);
+  c.append(champ, ok); ouvrir('f-nouvelle');
+  setTimeout(() => { champ.focus(); champ.select(); }, 250);
 }
 function supprimerAppareil(id) {
-  const c = $('appareils-corps'); c.innerHTML = '';
-  c.appendChild(el('p', 'compte-texte', ta('q_supprimer', nomAppareil(id))));
-  c.append(boutonC('🗑  ' + ta('oui'), async () => { if (vue === id) choisirVue('navigateur'); const r = await apiCopies('supprimer', { id }); if (r.navigateur) afficher(r); dessinerAppareils(); }, 'danger'),
-           boutonC(ta('non'), () => dessinerAppareils()));
+  question(ta('supprimer'), ta('q_supprimer', nomAppareil(id)), [['corbeille', ta('oui'), 'danger', async () => {
+    if (SEUL && !surListe) montrerListe();
+    if (vue === id) choisirVue(estTel(id) ? 'telephone' : 'navigateur');
+    const r = await apiCopies('supprimer', { id }); if (r.navigateur) afficher(r); else erreur(r);
+  }], ['non', ta('non')]]);
 }
 $('vue-plus').onclick = ouvrirAppareils;
 $('p-plus').onclick = ouvrirAppareils;
@@ -1407,7 +1569,7 @@ async function ouvrirHistorique() {
 // l'écran montre la partie vue, on fait glisser son pouce (ou on touche la barre) pour voir plus à gauche ou à droite -----
 let zoom = 1, decalage = 0;
 // (plein écran du téléphone : 150 px pour la barre posée sur l'écran ; sur ordinateur, la barre est sous l'écran)
-function hauteurDispo() { return $('zone').clientHeight - (document.body.classList.contains('plein') && !PC.matches ? 150 : 0); }
+function hauteurDispo() { return $('zone').clientHeight - (document.body.classList.contains('plein') && !SEUL && !PC.matches ? 150 : 0); }
 function zoomMax() { return Math.max(1, Math.min(4, hauteurDispo() * RAPPORT / (tailleActuelle || 1))); }
 function appliquerZoom() {
   const ecran = $('ecran');
@@ -1497,12 +1659,12 @@ $('form-connexion').onsubmit = async ev => {
     if (!r.ok) { $('connexion-erreur').textContent = code ? t(d.erreur || 'code_faux') : t('jeton_refuse'); return; }
     $('champ-jeton').value = '';
     if (SUITE && SUITE.startsWith('/ecran')) { location.replace(SUITE); return; }   // seulement l'écran : jamais une autre adresse
-    await rafraichir(); envoyerVivant();
+    await arriver(); envoyerVivant();
   } catch (_) { $('connexion-erreur').textContent = t('hors_ligne'); }
 };
 
 async function rafraichir() { try { afficher(await api('etat')); } catch (_) {} }
-function envoyerVivant() { if (!document.hidden && etat) api('vivant', {}).then(afficher).catch(() => {}); }
+function envoyerVivant() { if (!document.hidden && etat && !surListe) api('vivant', {}).then(afficher).catch(() => {}); }
 
 // ----- plein écran -----
 async function entrerPlein() {
@@ -1524,11 +1686,19 @@ const ICONE_PLEIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICONE_SORTIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
 const ICONE_POINTS = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
 function iconePlein() {
-  if (SEUL) { const o = $('bouton-plein'); if (!o.dataset.o) { o.dataset.o = 1; o.innerHTML = ICONE_POINTS + '<span class="etiquette"></span>'; o.title = o.ariaLabel = o.lastChild.textContent = t('options'); const x = $('bouton-sessions'); x.title = x.ariaLabel = ta('seances'); } return; }
+  if (SEUL) { const o = $('bouton-plein'); if (o.dataset.o !== langue) { o.dataset.o = langue; o.innerHTML = ICONE_POINTS + '<span class="etiquette"></span>';
+    for (const [b, x] of [[o, t('options')], [$('bouton-sessions'), ta('seances')], [$('bouton-clavier'), ta('clavier')], [$('bouton-zoom'), ta('zoom')]]) b.title = b.ariaLabel = b.lastChild.textContent = x; } return; }
   const p = document.body.classList.contains('plein'), b = $('bouton-plein');
   b.innerHTML = (p ? ICONE_SORTIR : ICONE_PLEIN) + '<span class="etiquette"></span>';   // le texte : sur ordinateur seulement
   b.title = b.ariaLabel = b.lastChild.textContent = p ? t('sortir_plein') : t('plein'); }
-$('bouton-sessions').innerHTML = svg('seances');
+$('bouton-sessions').innerHTML = svg('seances') + '<span class="etiquette"></span>';
+$('bouton-clavier').innerHTML = svg('clavier') + '<span class="etiquette"></span>'; $('bouton-zoom').innerHTML = svg('loupe') + '<span class="etiquette"></span>';
+// le clavier du téléphone s'ouvre sur le champ caché de l'écran partagé (Selkies), dans la même page
+$('bouton-clavier').onclick = () => { if (document.body.classList.contains('spectateur')) { $('vitre').onclick(); return; } try { $('vue').contentWindow.focus(); $('vue').contentWindow.postMessage({ type: 'showVirtualKeyboard' }, location.origin); } catch (_) {} };
+// ni la barre ni les boutons du bureau à distance : la page a les siens (dans Selkies, ils sont tous sous #dashboard-root)
+$('vue').addEventListener('load', () => { try { const d = $('vue').contentDocument, st = d.createElement('style'); if (!d.getElementById('root')) return;
+  st.textContent = '#dashboard-root{display:none!important}'; d.head.appendChild(st); } catch (_) {} });
+$('bouton-zoom').onclick = () => document.body.classList.toggle('zoom-ouvert');
 $('bouton-sessions').onclick = ouvrirAppareils;
 $('bouton-plein').onclick = () => SEUL ? ouvrirInfo() : document.body.classList.contains('plein')
   ? ((history.state && history.state.plein) ? history.back() : quitterPlein()) : entrerPlein();
@@ -1537,14 +1707,13 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 
 traduire();
 taille();
-rafraichir().then(envoyerVivant).then(async () => {
-  const a = SEUL && etat && dev();   // ouvert pour s'en servir : la main, si personne ne l'a (jamais prise à quelqu'un)
-  if (a && !a.main && a.etat === 'allume') try { afficher(await api('main/essayer', {})); } catch (_) {}
-});
+// d'abord dire qui est là : la réponse donne le nom de cet appareil, sans quoi la liste le confondrait avec un autre du même genre
+const arriver = async () => { try { afficher(await api('moi', {})); } catch (_) {} };
+arriver().then(envoyerVivant);
 setInterval(() => { if (!document.hidden && etat) rafraichir(); }, 3000);
 setInterval(envoyerVivant, 30000);   // page ouverte = je regarde (spectateur ou main) ; sert aussi au délai d'arrêt
 // page quittée (autre appli, écran éteint, appli fermée) : le serveur lâchera la main si on ne revient pas vite
-function partir() { if (etat) navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ qui, appareil: vue, page: true })], { type: 'application/json' })); }
+function partir() { if (etat && !surListe) navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ ...moiMeme(), appareil: vue, page: true })], { type: 'application/json' })); }
 
 // ----- écran du téléphone : le recharger après une coupure du flux vidéo (message de pocketgeist.js, même origine),
 // au retour sur la page et au passage en plein écran (au plus une fois toutes les 4 s) -----

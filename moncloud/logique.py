@@ -1,6 +1,7 @@
 """Mon cloud : la logique pure (sans réseau ni Docker), testée par tests/.
 
-- les mains : une seule main à la fois par appareil ; les autres regardent ; demander, céder, refuser, lâcher ;
+- les mains : une seule main à la fois par appareil (ou plusieurs ensemble, au choix de chaque session) ; les autres
+  regardent, et le serveur retire leurs gestes ; demander, céder, refuser, lâcher ;
   main oubliée libérée seule (page quittée, page fermée, IA silencieuse) ;
 - l'allumage et l'arrêt automatiques (toujours allumé, ou éteint après un délai sans usage) ;
 - le jeton (en-tête Authorization) et la session du navigateur (cookie signé avec le jeton) ;
@@ -8,7 +9,7 @@
 - le filtre des conteneurs : Mon cloud ne touche qu'aux conteneurs de son propre kit ;
 - le téléphone virtuel : ce serveur peut-il le faire tourner (binder du noyau), est-il démarré (Android prêt).
 """
-import hashlib, hmac, json, os, secrets, time
+import hashlib, hmac, json, os, re, secrets, time, zlib
 from urllib.parse import urlparse
 
 # ---------- réglages ----------
@@ -35,6 +36,7 @@ def marche_reglages(reglages, appareil):
     toujours = bool(reglages.get(t, REGLAGES_DEFAUT[t])) and "-" not in str(appareil)
     return toujours, int(reglages.get(d, REGLAGES_DEFAUT[d]))
 PAGE_SILENCE = 120          # main prise depuis la page : libérée après 2 min sans signe de vie (appli tuée sans prévenir)
+CLIENT_OUBLIE = 60 * 86400   # un appareil plus revu depuis 60 jours : son nom redevient libre
 ABSENT_DEMANDE_PAGE = 60    # une demande est accordée d'office si celui qui a la main ne donne plus signe de vie
 ABSENT_DEMANDE_IA = 3 * 60
 SPECTATEUR_VU = 150         # un spectateur sans signe de vie depuis 2 min 30 ne regarde plus
@@ -59,6 +61,99 @@ def nom_valide(q):
     """Le nom de celui qui agit (vu par les autres) : 60 caractères au plus, jamais vide."""
     q = " ".join(str(q or "").split())[:60]
     return q or None
+
+
+# ---------- les gestes envoyés à un écran ----------
+# Celui qui regarde ne touche pas : la page le bloque, et le serveur aussi (27/12/2026). Les messages d'un client vers
+# l'écran sont lus un par un ; ceux qui agissent (clavier, souris, presse-papiers, fichiers, commandes) ne passent que
+# si [peut] le dit à cet instant. Le reste (image, son, accusés de réception) passe toujours.
+GESTES_NAVIGATEUR = {"kd", "ku", "kh", "kr", "m", "m2", "co", "cws", "cbs", "cwd", "cbd", "cwe", "cbe", "cw", "cb", "cr",
+                     "sf", "sfe", "js", "r", "s", "cmd", "REQUEST_CLIPBOARD"}
+
+
+def est_un_geste(genre, opcode, debut):
+    """[debut] : le début du message (tout le message s'il est compressé, premier octet 5)."""
+    if genre == "telephone":   # ws-scrcpy : le type du message est son premier octet ; 101 règle seulement la vidéo
+        return opcode == 2 and debut[:1] != bytes([101])
+    if opcode == 2:
+        if debut[:1] != b"\x05":
+            return True   # micro, caméra, fichier
+        try:
+            debut = zlib.decompressobj(31).decompress(debut[1:], 64)
+        except zlib.error:
+            return True
+    return debut[:32].split(b",")[0].decode("latin-1") in GESTES_NAVIGATEUR
+
+
+class FiltreGestes:
+    """Relit les trames WebSocket d'un client (masquées, RFC 6455) et retire les gestes non permis, sans rien garder des
+    longs messages : la décision se prend sur leur début."""
+    ENTIER_MAX = 1 << 20   # un message compressé est lu en entier pour savoir ce que c'est ; au-delà : retiré
+
+    def __init__(self, genre, peut):
+        self.genre, self.peut = genre, peut
+        self.tampon = b""
+        self.reste, self.passe = 0, True   # la trame en cours : octets encore attendus, et si elle passe
+        self.message_passe = True          # la décision vaut pour tout le message, même en plusieurs trames
+
+    def lire(self, octets):
+        self.tampon += octets
+        sortie = []
+        while self.tampon:
+            if self.reste:
+                bout, self.tampon = self.tampon[:self.reste], self.tampon[self.reste:]
+                self.reste -= len(bout)
+                if self.passe:
+                    sortie.append(bout)
+                continue
+            b = self.tampon
+            if len(b) < 2:
+                break
+            opcode, n, i = b[0] & 0x0F, b[1] & 0x7F, 2
+            if n == 126:
+                if len(b) < 4:
+                    break
+                n, i = int.from_bytes(b[2:4], "big"), 4
+            elif n == 127:
+                if len(b) < 10:
+                    break
+                n, i = int.from_bytes(b[2:10], "big"), 10
+            masque = b""
+            if b[1] & 0x80:
+                if len(b) < i + 4:
+                    break
+                masque, i = b[i:i + 4], i + 4
+            if opcode in (1, 2):
+                clair = lambda k: bytes(x ^ masque[j % 4] for j, x in enumerate(b[i:i + k])) if masque else b[i:i + k]
+                if len(b) < i + min(n, 32):
+                    break
+                debut = clair(min(n, 32))
+                if opcode == 2 and debut[:1] == b"\x05" and self.genre != "telephone" and n <= self.ENTIER_MAX:
+                    if len(b) < i + n:
+                        break
+                    debut = clair(n)
+                self.message_passe = not est_un_geste(self.genre, opcode, debut) or self.peut()
+                self.passe = self.message_passe
+            else:
+                self.passe = self.message_passe if opcode == 0 else True   # la suite d'un message ; ping, pong, fermeture
+            if self.passe:
+                sortie.append(b[:i])
+            self.tampon, self.reste = b[i:], n
+        return b"".join(sortie)
+
+
+CLE = re.compile(r"[a-z0-9]{12,40}")
+
+
+def cle_valide(v):
+    return v if isinstance(v, str) and CLE.fullmatch(v) else ""
+
+
+def sans_cle(chemin, prefixe):
+    """« /ecran/~<clé>/x » → (« /ecran/x », clé) : la clé de l'appareil est dans l'adresse de l'écran, parce que la page
+    de l'écran ouvre elle-même sa liaison, à une adresse relative (et le tunnel ne porte pas les cookies)."""
+    m = re.match(re.escape(prefixe) + r"/~([a-z0-9]{12,40})(?=/|$)", chemin)
+    return (prefixe + chemin[m.end():], m.group(1)) if m else (chemin, "")
 
 
 # ---------- les mains ----------
@@ -104,8 +199,53 @@ class Appareils:
         if m and m["qui"] == qui:
             m["parti"] = self.maintenant()
 
+    def nom_pour(self, cle, nom):
+        """Le nom sous lequel les autres voient cet appareil (27/12/2026). La page donne une clé tirée au hasard, gardée
+        sur l'appareil : deux téléphones du même nom ne passent plus pour le même (le second devient « Android 2 »)."""
+        clients, t = self.e.setdefault("clients", {}), self.maintenant()
+        for k in [k for k, c in clients.items() if t - c["vu"] > CLIENT_OUBLIE and k != cle]:
+            del clients[k]
+        moi = clients.get(cle)
+        if not moi or moi["demande"] != nom:
+            pris, n, i = {c["nom"] for k, c in clients.items() if k != cle}, nom, 2
+            while n in pris:
+                n, i = f"{nom[:36]} {i}", i + 1
+            if moi:   # renommé : la main et les demandes suivent
+                for a in self.e["appareils"].values():
+                    for x in (a.get("main"), a.get("demande")):
+                        if x and x["qui"] == moi["nom"]:
+                            x["qui"] = n
+            moi = clients[cle] = {"nom": n, "demande": nom, "vu": t}
+        moi["vu"] = t
+        return moi["nom"]
+
+    def peut_toucher(self, appareil, cle):
+        """Les gestes de cet appareil passent-ils ? À plusieurs : oui ; sinon seulement ceux de celui qui a la main. Un
+        écran ouvert sans clé (une ancienne page) : seulement si personne n'a la main."""
+        a = self.info(appareil)
+        if a.get("ensemble"):
+            return True
+        m = a.get("main")
+        if not cle:
+            return not m
+        c = self.e.get("clients", {}).get(cle)
+        return bool(m and c and m["qui"] == c["nom"])
+
+    def regler_ensemble(self, appareil, qui, oui):
+        """Un appareil à la fois, ou plusieurs ensemble (la main n'a alors plus de sens : elle tombe)."""
+        a = self.info(appareil)
+        if bool(a.get("ensemble")) == oui:
+            return
+        a["ensemble"] = oui
+        a["main"] = None
+        a.pop("demande", None)
+        self.noter(appareil, qui, "ensemble" if oui else "un_seul", "")
+
     def prendre(self, appareil, qui, tache="", page=False):
         a = self.info(appareil)
+        if a.get("ensemble"):
+            self.activite(appareil, qui, page)
+            return True, ""
         m = a.get("main")
         if m and m["qui"] != qui:
             return False, "occupe"

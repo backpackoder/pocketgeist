@@ -20,6 +20,10 @@ services:
       SELKIES_MANUAL_WIDTH: "1280"
       SELKIES_MANUAL_HEIGHT: "800"
       SELKIES_SCALING_DPI: "96"
+      # le format choisi dans Mon cloud (ordinateur ou téléphone) : relu dans ces fichiers au démarrage, s'ils existent
+      FILE__SELKIES_MANUAL_WIDTH: /config/.pocketgeist/largeur
+      FILE__SELKIES_MANUAL_HEIGHT: /config/.pocketgeist/hauteur
+      FILE__BRAVE_CLI: /config/.pocketgeist/options
     volumes:
       - profil:/config   # le profil du navigateur (sessions connectées) : volume Docker, gardé d'une mise à jour à l'autre
       - telechargements:/config/Downloads

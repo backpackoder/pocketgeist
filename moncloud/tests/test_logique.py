@@ -454,6 +454,42 @@ class Conteneurs(unittest.TestCase):
         self.assertFalse(L.autorise({}, "pg"))
 
 
+class Gestes(unittest.TestCase):
+    @staticmethod
+    def trame(b, opcode=1, fin=True, m=b"\x09\x08\x07\x06"):
+        n = bytes([0x80 | len(b)]) if len(b) < 126 else bytes([0xFE]) + len(b).to_bytes(2, "big") if len(b) < 65536 else bytes([0xFF]) + len(b).to_bytes(8, "big")
+        return bytes([(0x80 if fin else 0) | opcode]) + n + m + bytes(x ^ m[i % 4] for i, x in enumerate(b))
+
+    def test_filtre(self):
+        import gzip
+        T = self.trame
+        garde = [T(b"SETTINGS,{}"), T(b"START_VIDEO"), T(b"CLIENT_FRAME_ACK 12"), T(b"", 9), T(b"_gz,1"), T(b"\x05" + gzip.compress(b"SETTINGS,{}"), 2), T(b"\x03\xe8", 8)]
+        retire = [T(b"kd,65"), T(b"m,1,2,0,0"), T(b"cw,YQ=="), T(b"cmd,ls"), T(b"REQUEST_CLIPBOARD"), T(b"\x01" + b"f" * 70000, 2), T(b"\x05" + gzip.compress(b"cw," + b"a" * 9000), 2),
+                  T(b"cws,", 1, False) + T(b"kdsuite", 0)]
+        flux = b"".join(x for paire in zip(garde, retire + [b""] * 9) for x in paire) + retire[-1]
+        for pas in (1, 7, 5000, len(flux)):
+            f = L.FiltreGestes("navigateur", lambda: False)
+            self.assertEqual(b"".join(f.lire(flux[i:i + pas]) for i in range(0, len(flux), pas)), b"".join(garde), pas)
+            f = L.FiltreGestes("navigateur", lambda: True)
+            self.assertEqual(b"".join(f.lire(flux[i:i + pas]) for i in range(0, len(flux), pas)), flux, pas)
+
+    def test_adresse_avec_cle(self):
+        self.assertEqual(L.sans_cle("/ecran/~" + "a" * 16 + "/x?y=1", "/ecran"), ("/ecran/x?y=1", "a" * 16))
+        self.assertEqual(L.sans_cle("/ecran/x", "/ecran"), ("/ecran/x", ""))
+        self.assertEqual(L.sans_cle("/ecran/~court/x", "/ecran"), ("/ecran/~court/x", ""))
+
+    def test_noms(self):
+        t = [1000]
+        a = L.Appareils({}, lambda *x: None, horloge=lambda: t[0])
+        self.assertEqual([a.nom_pour("c1", "Android"), a.nom_pour("c2", "Android"), a.nom_pour("c1", "Android")], ["Android", "Android 2", "Android"])
+        a.prendre("navigateur", "Android 2", page=True)
+        self.assertEqual(a.nom_pour("c2", "Salon"), "Salon")
+        self.assertEqual(a.info("navigateur")["main"]["qui"], "Salon", "la main suit le nouveau nom")
+        self.assertTrue(a.peut_toucher("navigateur", "c2")); self.assertFalse(a.peut_toucher("navigateur", "c1"))
+        t[0] += L.CLIENT_OUBLIE + 1
+        self.assertEqual(a.nom_pour("c3", "Salon"), "Salon", "un nom oublié redevient libre")
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -124,10 +124,33 @@ class TestAjouter(unittest.TestCase):
         self.assertEqual(aide["HostConfig"]["Binds"], ["kit_profil:/de:ro", "kit_navigateur-2:/vers"], "le profil principal recopié")
         self.assertIn("Singleton", aide["Cmd"][-1], "les verrous du profil sont effacés")
         self.assertTrue(any(m == "DELETE" and ch.startswith("/containers/c") for m, ch, _ in d.appels), "le conteneur de copie est retiré")
-        self.assertEqual(creations[1]["Labels"]["com.docker.compose.service"], "navigateur-2")
-        self.assertEqual(creations[2]["Labels"]["com.docker.compose.service"], "distant-navigateur-2")
-        self.assertTrue(creations[2]["HostConfig"]["NetworkMode"].startswith("container:"))
+        self.assertIn("rm -f /session/.pocketgeist/largeur", creations[1]["Cmd"][-1], "une copie n'emporte pas le format du principal")
+        self.assertEqual(creations[2]["Labels"]["com.docker.compose.service"], "navigateur-2")
+        self.assertEqual(creations[3]["Labels"]["com.docker.compose.service"], "distant-navigateur-2")
+        self.assertTrue(creations[3]["HostConfig"]["NetworkMode"].startswith("container:"))
         self.assertEqual(etat["extras"][0]["nom"], "Pro")
+
+    def test_session_au_format_telephone(self):
+        base = dict(BASE, Config=dict(BASE["Config"], Env=["SELKIES_MANUAL_WIDTH=1280", "BRAVE_CLI=--a --b='c d'"]))
+        d = DockerFactice(base, self.distant())
+        CP.Copies(d, {}, lambda *a: None).ajouter("navigateur", "vierge", "", False, False, "telephone")
+        creations = [c for m, ch, c in d.appels if ch == "/containers/create"]
+        self.assertEqual(creations[0]["HostConfig"]["Binds"], ["kit_navigateur-2:/session"])
+        self.assertIn("printf %s 824 > /session/.pocketgeist/largeur", creations[0]["Cmd"][-1])
+        self.assertIn("--force-device-scale-factor=1.6", creations[0]["Cmd"][-1])
+        self.assertIn("FILE__SELKIES_MANUAL_WIDTH=/config/.pocketgeist/largeur", creations[1]["Env"])
+        self.assertIn("SELKIES_MANUAL_WIDTH=1280", creations[1]["Env"], "sans fichier, l'ordinateur")
+
+    def test_changer_de_format(self):
+        d = DockerFactice(BASE, self.distant())
+        c = CP.Copies(d, {}, lambda *a: None)
+        with self.assertRaisesRegex(RuntimeError, "format_ancien_kit"):
+            c.regler_format("navigateur", "telephone")
+        d.base = dict(BASE, Config=dict(BASE["Config"], Env=CP.env_format(["BRAVE_CLI=--x"])))
+        c.regler_format("navigateur", "telephone")
+        self.assertIn("'--x --force-device-scale-factor=1.6'", [x for m, ch, x in d.appels if ch == "/containers/create"][-1]["Cmd"][-1])
+        with self.assertRaises(ValueError):
+            c.regler_format("navigateur", "tablette")
 
     def test_refus(self):
         d = DockerFactice(BASE, self.distant())

@@ -282,16 +282,26 @@ class Ecran(unittest.TestCase):
         code, _, r = appel("GET", "/ecran?v=main", entetes=BEARER)
         self.assertEqual((code, r.getheader("Location")), (301, "/ecran/?v=main"))
 
-    def ws(self, entetes, chemin="/ecran/api/websockets"):
+    @staticmethod
+    def trame(texte, opcode=1):
+        b, m = texte if isinstance(texte, bytes) else texte.encode(), b"\x01\x02\x03\x04"
+        n = bytes([0x80 | len(b)]) if len(b) < 126 else bytes([0x80 | 126]) + len(b).to_bytes(2, "big")
+        return bytes([0x80 | opcode]) + n + m + bytes(x ^ m[i % 4] for i, x in enumerate(b))
+
+    BONJOUR = None
+
+    def ws(self, entetes, chemin="/ecran/api/websockets", avant=b""):
+        """[avant] : des trames envoyées avant le « bonjour » (qui n'est pas un geste) ; l'écran d'essai renvoie tout."""
+        bonjour = self.BONJOUR or self.trame("bonjour")
         s = socket.create_connection(("127.0.0.1", mc.server_address[1]), timeout=10)
         h = {"Host": HOTE, "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": "x", "Sec-WebSocket-Version": "13", **entetes}
         s.sendall((f"GET {chemin} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items()) + "\r\n").encode())
         r = s.recv(4096)
         if r.startswith(b"HTTP/1.1 101"):
-            s.sendall(b"bonjour")
+            s.sendall(avant + bonjour)
             fin = time.time() + 5
             recu = b""
-            while b"bonjour" not in recu and time.time() < fin:
+            while bonjour not in recu and time.time() < fin:
                 recu += s.recv(100)
             r += b"|" + recu
         s.close()
@@ -301,16 +311,56 @@ class Ecran(unittest.TestCase):
         c = cookie()
         r = self.ws({"Cookie": c, "Origin": "http://" + HOTE})
         self.assertTrue(r.startswith(b"HTTP/1.1 101"), r)
-        self.assertTrue(r.endswith(b"|bonjour"), r)
+        self.assertTrue(r.endswith(b"|" + self.trame("bonjour")), r)
         self.assertEqual(VU[-1][0], "/api/websockets")
         self.assertNotIn("pg_moncloud", VU[-1][1].get("Cookie", ""))
         # depuis un autre site, même avec le cookie : refusé
         self.assertEqual(self.ws({"Cookie": c, "Origin": "https://mechant.example"})[:12], b"HTTP/1.0 401")
 
 
+    def test_celui_qui_regarde_ne_touche_pas(self):
+        a, b, geste = "a" * 16, "b" * 16, self.trame("kd,65")
+        def fait(cle, **d):
+            return appel("POST", "/api/main/prendre" if not d else "/api/session", {"qui": "Android", "cle": cle, "page": True, "appareil": self.APP, **d}, BEARER)
+        def passe(cle):
+            chemin = self.CHEMIN.replace("~", "/~" + cle if cle else "")
+            r = self.ws(BEARER, chemin, self.GESTE)
+            self.assertTrue(r.startswith(b"HTTP/1.1 101"), r)
+            return self.GESTE in r
+        self.assertTrue(passe(""), "sans clé, personne n'a la main")
+        d = fait(a)[1]
+        self.assertEqual((d["toi"], self.vue(d)["main"]["qui"]), ("Android", "Android"))
+        d = fait(b)[1]   # le même genre d'appareil : un autre nom, donc une demande, pas la main
+        self.assertEqual((d["toi"], self.vue(d)["main"]["qui"], self.vue(d)["demande"]["qui"]), ("Android 2", "Android", "Android 2"))
+        self.assertEqual([passe(a), passe(b), passe("")], [True, False, False])
+        self.assertNotIn("~", VU[-2][0], "la clé ne va pas jusqu'à l'écran")
+        self.assertEqual(fait(b, ensemble=True)[0], 409, "seul celui qui a la main change la règle")
+        d = fait(a, ensemble=True)[1]
+        self.assertEqual((self.vue(d)["ensemble"], self.vue(d)["main"]), (True, None))
+        self.assertEqual([passe(a), passe(b)], [True, True])
+        d = fait(b, ensemble=False)[1]
+        self.assertEqual(self.vue(d)["main"]["qui"], "Android 2")
+        self.assertEqual([passe(a), passe(b)], [False, True])
+        appel("POST", "/api/main/lacher", {"cle": b, "appareil": self.APP, "qui": "Android"}, BEARER)
+
+    APP, CHEMIN = "navigateur", "/ecran~/api/websockets"
+    GESTE = property(lambda self: self.trame("kd,65"))
+
+    @staticmethod
+    def vue(d):
+        return d["navigateur"]
+
+
 class EcranTelephone(Ecran):
     """L'écran du téléphone (ws-scrcpy) : mêmes règles que celui du navigateur, sous /ecran-telephone/."""
     WS = "/ecran-telephone/?action=proxy-adb&remote=tcp%3A8886&udid=telephone%3A5555"
+    APP, CHEMIN = "telephone", "/ecran-telephone~/?action=proxy-adb&remote=tcp%3A8886&udid=telephone%3A5555"
+    GESTE = property(lambda self: self.trame(b"\x02toucher", 2))
+    BONJOUR = Ecran.trame(b"\x65bonjour", 2)   # 101 : le réglage de la vidéo, permis à tous
+
+    @staticmethod
+    def vue(d):
+        return d["telephone"]
 
     def test_ecran_ferme_sans_jeton(self):
         code, _, r = appel("GET", "/ecran-telephone/", entetes={"Accept": "text/html"})
@@ -339,7 +389,7 @@ class EcranTelephone(Ecran):
     def test_websocket(self):
         c = cookie()
         r = self.ws({"Cookie": c, "Origin": "http://" + HOTE}, self.WS)
-        self.assertTrue(r.startswith(b"HTTP/1.1 101") and r.endswith(b"|bonjour"), r)
+        self.assertTrue(r.startswith(b"HTTP/1.1 101") and r.endswith(b"|" + self.BONJOUR), r)
         self.assertEqual(VU[-1][0], "/?action=proxy-adb&remote=tcp%3A8886&udid=telephone%3A5555")
         self.assertEqual(self.ws({"Cookie": c, "Origin": "https://mechant.example"}, self.WS)[:12], b"HTTP/1.0 401")
 

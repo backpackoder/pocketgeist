@@ -74,12 +74,13 @@ class VoirActivity : Activity() {
 
     private fun defiler(ev: MotionEvent, dx: Float, dy: Float) {
         // le serveur du NAS fait défiler la page lui-même (le glissé à travers l'image n'arrivait pas : 15/11/2026)
-        // l'écran fixe (1280 × 800) est montré en entier, centré : on retrouve le point sous le doigt, moins la barre de Brave (~80)
-        val sf = minOf(page.width / 1280f, page.height / 800f)
+        // l'écran fixe est montré en entier, centré : on retrouve le point sous le doigt, moins la barre de Brave (~80)
+        val (l, h, k) = com.backpackoder.pocketgeist.pocketgeist.Distant.ecran
+        val sf = minOf(page.width / l, page.height / h)
         val px = (ev.x - page.translationX) / echelle; val py = (ev.y - page.translationY) / echelle
-        val x = ((px - (page.width - 1280f * sf) / 2) / sf).coerceIn(10f, 1270f)
-        val y = ((py - (page.height - 800f * sf) / 2) / sf - 80f).coerceIn(10f, 700f)
-        com.backpackoder.pocketgeist.pocketgeist.Distant.defiler(this, dy / echelle / sf * 1.2f, x, y)
+        val x = ((px - (page.width - l * sf) / 2) / sf / k).coerceIn(10f, l / k - 10f)
+        val y = ((py - (page.height - h * sf) / 2) / sf / k - 80f).coerceIn(10f, h / k - 100f)
+        com.backpackoder.pocketgeist.pocketgeist.Distant.defiler(this, dy / echelle / sf / k * 1.2f, x, y)
     }
 
 
@@ -115,7 +116,7 @@ class VoirActivity : Activity() {
         super.onCreate(savedInstanceState)
         courante = WeakReference(this)
         val ecran = resources.displayMetrics
-        // l'écran du NAS est fixe, format ordinateur (1280 × 800, réglé sur le NAS, 16/11/2026) : la vue le montre en entier ;
+        // l'écran du navigateur suivi est fixe (Distant.ecran) : la vue le montre en entier ;
         // pincer ou toucher deux fois zoome ma vue (jamais Brave)
         val agrandi = 1f
         page = WebView(this)
@@ -366,7 +367,8 @@ class VoirActivity : Activity() {
         fun ecran(x: Float, y: Float) = (coin[0] + x * echelle).toInt() to (coin[1] + y * echelle).toInt()
         val (a, b) = carteCode?.let { ecran(it[0] * page.width, it[1] * page.height) to ecran(it[2] * page.width, it[3] * page.height) }
             ?: com.backpackoder.pocketgeist.pocketgeist.Distant.zoneAToi?.let { z ->
-                val sf = minOf(page.width / 1280f, page.height / 800f); val dx = (page.width - 1280f * sf) / 2; val dy = (page.height - 800f * sf) / 2
+                val (l, h) = com.backpackoder.pocketgeist.pocketgeist.Distant.ecran; val sf = minOf(page.width / l, page.height / h)
+                val dx = (page.width - l * sf) / 2; val dy = (page.height - h * sf) / 2
                 ecran(dx + z.left * sf, dy + z.top * sf) to ecran(dx + z.right * sf, dy + z.bottom * sf)
             } ?: return null
         return android.graphics.Rect(a.first, a.second, b.first, b.second)

@@ -14,6 +14,7 @@ Rien n'est publié sur la machine (aucun port) : tout passe par Mon cloud, avec 
 import json
 import os
 import re
+import shlex
 import time
 
 import logique as L
@@ -134,6 +135,38 @@ def corps_creation(inspect, projet, service, remplacements, reseau_alias=None, m
     return corps
 
 
+# ----- le format d'une session du navigateur (27/12/2026) : un écran d'ordinateur, ou un écran de téléphone -----
+# L'image du navigateur (linuxserver) relit au démarrage les variables « FILE__X » dans un fichier : le format est donc
+# rangé avec les données de la session, et changer de format est un simple redémarrage. Sans ces fichiers : l'ordinateur,
+# comme dans docker-compose.yaml. Téléphone : 824 × 1648 points à l'échelle 1,6 (515 de large pour les sites, qui
+# passent alors en présentation mobile ; Brave refuse une fenêtre plus étroite que 500).
+FORMATS = {"ordinateur": None, "telephone": (824, 1648, 1.6)}
+DOSSIER_FORMAT = ".pocketgeist"
+FICHIERS_FORMAT = {"SELKIES_MANUAL_WIDTH": "largeur", "SELKIES_MANUAL_HEIGHT": "hauteur", "BRAVE_CLI": "options"}
+
+
+def env_format(env):
+    """L'environnement d'un navigateur, avec les fichiers où il relira son format (les kits d'avant ne les ont pas)."""
+    return env_remplace(env, {"FILE__" + v: f"/config/{DOSSIER_FORMAT}/{f}" for v, f in FICHIERS_FORMAT.items()})
+
+
+def format_possible(env):
+    noms = {str(x).partition("=")[0] for x in env or []}
+    return all("FILE__" + v in noms for v in FICHIERS_FORMAT)
+
+
+def commande_format(fmt, env):
+    """La commande (sh) qui range le format dans les données de la session, montées sur /session."""
+    d = f"/session/{DOSSIER_FORMAT}"
+    if FORMATS[fmt] is None:
+        return "rm -f " + " ".join(f"{d}/{f}" for f in FICHIERS_FORMAT.values())
+    largeur, hauteur, echelle = FORMATS[fmt]
+    options = next((str(x).partition("=")[2] for x in env or [] if str(x).startswith("BRAVE_CLI=")), "")
+    valeurs = {"largeur": str(largeur), "hauteur": str(hauteur), "options": f"{options} --force-device-scale-factor={echelle}".strip()}
+    return f"mkdir -p {d} && " + " && ".join(f"printf %s {shlex.quote(v)} > {d}/{f}" for f, v in valeurs.items()) + \
+        f" && chown -R $(stat -c %u:%g /session) {d}"
+
+
 class Copies:
     """Les appareils en plus : la liste (dans l'état de Mon cloud), leur création et leur suppression."""
 
@@ -200,7 +233,21 @@ class Copies:
         if id_valide(app) and nom == app and os.path.basename(parent) == "seances":
             self._executer(f"rm -rf /seances/{app}", [f"{parent}:/seances"], projet, "effacement refusé")
 
-    def ajouter(self, genre, mode, nom, telephone_multiple, base_allumee):
+    def donnees(self, app):
+        """Où sont les données d'un appareil : son volume ou son dossier."""
+        x = next((x for x in self.e["extras"] if x["id"] == app), None)
+        return (x or {}).get("donnees") or _source_donnees(self._inspect(app), DONNEES[genre_de(app)])
+
+    def regler_format(self, app, fmt):
+        """Range le format d'une session ; il compte à son prochain démarrage."""
+        env = (self._inspect(app).get("Config") or {}).get("Env")
+        if fmt not in FORMATS or genre_de(app) != "navigateur":
+            raise ValueError("demande")
+        if not format_possible(env):
+            raise RuntimeError("format_ancien_kit")
+        self._executer(commande_format(fmt, env), [f"{self.donnees(app)}:/session"], self.d.trouver_projet(), "format refusé")
+
+    def ajouter(self, genre, mode, nom, telephone_multiple, base_allumee, fmt="ordinateur"):
         """Crée un navigateur ou un téléphone en plus (éteint). Renvoie son identifiant."""
         if genre not in GENRES or mode not in ("vierge", "copie"):
             raise ValueError("demande")
@@ -229,7 +276,10 @@ class Copies:
             if mode == "copie":
                 self._recopier(vol_base, vol, projet)
             reseau = next(iter((base.get("NetworkSettings") or {}).get("Networks") or {}), None)
-            cid = self._creer(corps_creation(base, projet, app, {vol_base: vol}, (reseau, app) if reseau else None), f"{projet}-{app}-1")
+            env = env_format((base.get("Config") or {}).get("Env")) if genre == "navigateur" else None
+            if genre == "navigateur" and (mode == "copie" or fmt != "ordinateur"):   # une copie emporte le format du principal
+                self._executer(commande_format(fmt, env), [f"{vol}:/session"], projet, "format refusé")
+            cid = self._creer(corps_creation(base, projet, app, {vol_base: vol}, (reseau, app) if reseau else None, env=env), f"{projet}-{app}-1")
             crees.append(cid)
             if genre == "navigateur":
                 # son Pocketgeist Distant : dans le réseau de ce navigateur, données de travail en mémoire seulement

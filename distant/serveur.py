@@ -26,7 +26,7 @@ pw = None
 
 # La séance, suivie par la bulle du téléphone. C'est le téléphone qui vient ici (il est souvent derrière une box ou en 4G).
 cv = threading.Condition()
-S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "a_toi_zone": None, "a_toi_num": 0, "reponse": None,
+S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "a_toi_zone": None, "a_toi_num": 0, "ecran": [1280, 800, 1], "reponse": None,
      "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None,
      "reponse_ia": None}  # la réponse de l'IA à ce que la personne lui a écrit : {"num", "texte"} (18/12/2026)
 
@@ -101,6 +101,20 @@ TROUVER = """(noms) => {
   return null }"""
 
 
+def mesurer_ecran(c, p):
+    """L'échelle de l'écran (1 : ordinateur ; 1,6 : session au format téléphone), et sa taille en points pour qui montre
+    cet écran ailleurs. [c] : une liaison CDP vers la page [p] ; la fenêtre du navigateur remplit l'écran."""
+    m = c.send("Page.getLayoutMetrics")
+    css = m["cssLayoutViewport"]["clientWidth"]
+    echelle = round(m["layoutViewport"]["clientWidth"] / css, 2) if css else 1
+    f = c.send("Browser.getWindowForTarget")["bounds"]
+    if f.get("windowState") == "maximized":
+        e = [round(f["width"] * echelle), round(f["height"] * echelle), echelle]
+        if e != S["ecran"]:
+            changer(ecran=e)
+    return f, echelle
+
+
 def zone_du_geste(noms):
     """Où est cet élément sur l'écran du navigateur (gauche, haut, droite, bas) ; None s'il ne se voit pas. Ne change pas
     d'onglet : la personne est peut-être allée ailleurs."""
@@ -116,12 +130,12 @@ def zone_du_geste(noms):
         if r:
             # la fenêtre d'après le navigateur, jamais d'après la page : Brave donne aux pages de fausses tailles (anti-pistage)
             c = p.context.new_cdp_session(p)
-            f = c.send("Browser.getWindowForTarget")["bounds"]
+            f, k = mesurer_ecran(c, p)
             c.detach()
             large, haute = p.evaluate("[innerWidth, innerHeight]")
             x = max(0, f.get("left", 0)) + (f["width"] - large) / 2
             y = f.get("top", 0) + f["height"] - haute   # la page touche le bas de la fenêtre
-            return [round(x + r["x"]), round(y + r["y"]), round(x + r["x"] + r["width"]), round(y + r["y"] + r["height"])]
+            return [round(v * k) for v in (x + r["x"], y + r["y"], x + r["x"] + r["width"], y + r["y"] + r["height"])]
     return None
 
 
@@ -257,7 +271,7 @@ def suivre(depuis):
         while S["version"] == depuis and time.time() < fin:  # après un redémarrage du serveur, la version repart de 0 : on répond tout de suite
             cv.wait(1)
         S["vu"] = time.time()
-        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "a_toi_num", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
+        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "a_toi_num", "ecran", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
 
 
 # Playwright ne supporte qu'un fil : toutes les actions passent par celui-ci
@@ -286,6 +300,7 @@ def ouvrier():
                     w = c.send("Browser.getWindowForTarget")
                     if w["bounds"].get("windowState") != "maximized":
                         c.send("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {"windowState": "maximized"}})
+                    mesurer_ecran(c, q)
                     c.detach()
                 except Exception:
                     pass
@@ -766,6 +781,17 @@ TOUCHES = {"Enter", "Tab", "Shift+Tab", "Escape", "PageDown", "PageUp", "ArrowDo
 
 def capture(p):
     """Directement à Brave : Playwright rendait une image plus grande que la page (1440 pour 1080), d'où le blanc et les touchers à côté."""
+    # en points de la page, ceux de cliquer_ici : à l'échelle 1,6 (session au format téléphone), l'image est réduite d'autant
+    c = p.context.new_cdp_session(p)
+    try:
+        m = c.send("Page.getLayoutMetrics")
+        css = m["cssVisualViewport"]
+        k = m["layoutViewport"]["clientWidth"] / (m["cssLayoutViewport"]["clientWidth"] or 1)
+        if k > 1.05:
+            zone = {"x": css["pageX"], "y": css["pageY"], "width": css["clientWidth"], "height": css["clientHeight"], "scale": 1 / k}
+            return c.send("Page.captureScreenshot", {"format": "jpeg", "quality": 60, "clip": zone})["data"]
+    finally:
+        c.detach()
     return base64.b64encode(p.screenshot(type="jpeg", quality=55, timeout=8000)).decode()
 
 
