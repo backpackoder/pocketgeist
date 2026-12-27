@@ -137,7 +137,8 @@ object FournisseurIA {
         contexte.getSharedPreferences(FICHIER, Context.MODE_PRIVATE).edit().remove("cle").apply()
     }
 
-    class ErreurIA(message: String) : Exception(message)
+    /** [sansReponse] : le réseau ou le service, pas une erreur dite par l'IA (à montrer en mots, pas telle quelle). */
+    class ErreurIA(message: String, val sansReponse: Boolean = false) : Exception(message)
 
     /** Envoie une consigne système et un message, renvoie la réponse et sa consommation. Appel bloquant (hors fil principal). */
     fun demander(r: Reglages, systeme: String, message: String): ReponseIA {
@@ -180,7 +181,7 @@ object FournisseurIA {
     /** Test du relais sans lancer de tâche : GET /etat. */
     fun testerServeur(r: Reglages): String = if (etatServeur(r).optBoolean("libre", true)) "OK" else "OK (occupé)"
 
-    private fun etatServeur(r: Reglages): JSONObject {
+    internal fun etatServeur(r: Reglages): JSONObject {
         val adresse = r.adresse.trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
         val connexion = URL("$adresse/etat").openConnection() as HttpURLConnection
         try {
@@ -190,13 +191,13 @@ object FournisseurIA {
             val texte = (if (code in 200..299) connexion.inputStream else connexion.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) throw ErreurIA(try { JSONObject(texte).optString("erreur", "HTTP $code") } catch (_: Exception) { "HTTP $code" })
             return JSONObject(texte)
-        } catch (e: ErreurIA) { throw e } catch (e: Exception) { throw ErreurIA("${e.message ?: e.javaClass.simpleName}") }
+        } catch (e: ErreurIA) { throw e } catch (e: Exception) { throw ErreurIA("${e.message ?: e.javaClass.simpleName}", e is java.io.IOException) }
         finally { connexion.disconnect() }
     }
 
     /** Réponse du relais : compte rendu, statut (OK, ECHEC, QUESTION), session de l'IA côté serveur, modèle utilisé. */
     data class ReponseServeur(val texte: String, val statut: String, val session: String, val modele: String,
-                              val entree: Long = 0, val sortie: Long = 0, val cache: Long = 0, val coutUsd: Double = 0.0)
+                              val entree: Long = 0, val sortie: Long = 0, val cache: Long = 0, val coutUsd: Double = 0.0, val lieu: String = "")
 
     /**
      * Envoie la demande au relais Pocketgeist (ton serveur), qui la fait exécuter par ton IA.
@@ -204,7 +205,7 @@ object FournisseurIA {
      * contexte : résumé des sessions précédentes (seulement au début d'une session).
      */
     fun confierAuServeur(r: Reglages, but: String, limiteMinutes: Int, session: String = "", contexte: String = "",
-                         budgetUsd: Double = 0.0): ReponseServeur {
+                         budgetUsd: Double = 0.0, plus: JSONObject = JSONObject()): ReponseServeur {
         val adresse = r.adresse.trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
         val connexion = URL("$adresse/tache").openConnection() as HttpURLConnection
         try {
@@ -221,6 +222,7 @@ object FournisseurIA {
             if (limiteMinutes > 0) demande.put("limite_minutes", limiteMinutes)
             if (session.isNotBlank()) demande.put("session", session)
             if (contexte.isNotBlank()) demande.put("contexte", contexte)
+            for (k in plus.keys()) demande.put(k, plus.get(k))
             connexion.outputStream.use { it.write(demande.toString().toByteArray()) }
             val code = connexion.responseCode
             val texte = (if (code in 200..299) connexion.inputStream else connexion.errorStream)
@@ -229,11 +231,11 @@ object FournisseurIA {
             if (code !in 200..299) throw ErreurIA(json.optString("erreur", "HTTP $code"))
             return ReponseServeur(json.optString("resultat", texte), json.optString("statut", "OK"),
                 json.optString("session"), json.optString("modele"), json.optLong("tokens_entree"),
-                json.optLong("tokens_sortie"), json.optLong("tokens_cache"), json.optDouble("cout_usd", 0.0).let { if (it.isNaN()) 0.0 else it })
+                json.optLong("tokens_sortie"), json.optLong("tokens_cache"), json.optDouble("cout_usd", 0.0).let { if (it.isNaN()) 0.0 else it }, json.optString("lieu"))
         } catch (e: ErreurIA) {
             throw e
         } catch (e: Exception) {
-            throw ErreurIA("${e.message ?: e.javaClass.simpleName}")
+            throw ErreurIA("${e.message ?: e.javaClass.simpleName}", e is java.io.IOException)
         } finally {
             connexion.disconnect()
         }
@@ -307,7 +309,7 @@ object FournisseurIA {
         } catch (e: ErreurIA) {
             throw e
         } catch (e: Exception) {
-            throw ErreurIA("${e.message ?: e.javaClass.simpleName}")
+            throw ErreurIA("${e.message ?: e.javaClass.simpleName}", e is java.io.IOException)
         } finally {
             connexion.disconnect()
         }

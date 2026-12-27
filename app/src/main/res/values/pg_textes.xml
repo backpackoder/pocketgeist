@@ -568,4 +568,12 @@
     <string name="pg_conn_ou">Where to add it in %1$s</string>
     <string name="pg_conn_revoquer_titre">Unlink all the apps?</string>
     <string name="pg_conn_avance_detail">The address of the connector you host yourself. Empty: Pocketgeist\'s shared one.</string>
+    <string name="pg_lieu_auto">Automatic</string>
+    <string name="pg_lieu_auto_detail">The AI chooses based on your request.</string>
+    <string name="pg_lieu_titre">Where should the AI work?</string>
+    <string name="pg_lieu_ici">This phone</string>
+    <string name="pg_lieu_navigateur">Browser · %1$s</string>
+    <string name="pg_lieu_je_fais">I am doing it on: %1$s</string>
+    <string name="pg_lieu_changer">Change</string>
+    <string name="pg_agent_sans_reponse">%1$s is not answering. Check the connection, then try again.</string>
 </resources>

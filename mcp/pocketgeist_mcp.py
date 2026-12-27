@@ -620,6 +620,28 @@ def outil_navigateur(a):
     raise Erreur("quoi : « liste », « ouvrir » ou « nouvelle ».")
 
 
+def outil_cloud(a):
+    """Le navigateur du cloud de la personne, par son téléphone (qui y est déjà relié) ; l'accord et les pauses sont les siens."""
+    d = a.get("donnees")
+    d = dict(d) if isinstance(d, dict) else {}
+    if a.get("annonce"):
+        d.setdefault("annonce", str(a["annonce"])[:220])
+    corps = {"action": str(a["action"]), "donnees": json.dumps(d, ensure_ascii=False), "navigateur": str(a.get("navigateur") or "navigateur")}
+    debut = time.time()
+    while True:
+        r = appel_simple(a["telephone"], "POST", "/cloud/appel", corps, 270)
+        r = r.get("result", r) if isinstance(r, dict) else r
+        err = str(r.get("erreur") or "") if isinstance(r, dict) else ""
+        if not err.startswith("PAUSE") or time.time() - debut > 600:
+            break
+        time.sleep(2)   # la personne n'a pas encore répondu, ou a la main
+    if err:
+        raise Erreur(err)
+    if isinstance(r, dict) and r.get("jpeg"):
+        return {"image": r["jpeg"], "mime": "image/jpeg"}
+    return json.dumps(r, ensure_ascii=False)[:20000]
+
+
 def outil_api(a):
     donnees = a.get("donnees")
     res = appel(a["telephone"], a.get("methode", "GET").upper(), a["chemin"],
@@ -756,6 +778,15 @@ OUTILS = {
 }
 
 
+# Seulement pour l'assistant de l'appli (le relais le demande) : une IA reliée autrement a déjà le navigateur par le connecteur.
+if os.environ.get("POCKETGEIST_CLOUD") == "1":
+    OUTILS["telephone_cloud"] = (outil_cloud, "Le navigateur web du cloud de la personne (sur son serveur, avec ses comptes) : pour une tâche qui se fait sur un "
+                                 "site ; son téléphone reste libre. action : ouvrir {adresse}, lire {}, cliquer {n ou texte}, ecrire {n ou champ, texte}, "
+                                 "choisir {n, option}, touche {nom}, defiler {vers}, retour, onglets, attendre {jusqu_a}, capture, a_toi {texte} (un geste "
+                                 "réservé à la personne), aide (la liste complète), et terminer à la fin. Chaque action renvoie déjà la page relue.",
+                                 {"action": {"type": "string"}, "donnees": {"type": "object"}, "navigateur": {"type": "string", "description": "seulement si on te l'a donné"}}, ["action"])
+
+
 def definitions():
     return [{"name": nom, "description": desc,
              "inputSchema": {"type": "object",
@@ -773,7 +804,7 @@ def executer(nom, args):
     # répond sans bulle ni halo ; sans ce réglage, Pocketgeist demande l'accord comme pour le reste (14/12/2026)
     espace_seul = (nom == "telephone_fichiers" and str(args.get("quoi") or "").strip().lower() == "espace") or \
         (nom == "telephone_api" and str(args.get("chemin") or "").split("?")[0].rstrip("/") == "/fichiers/espace")
-    if nom not in ("telephone_appairer", "telephone_terminer") and not espace_seul:
+    if nom not in ("telephone_appairer", "telephone_terminer", "telephone_cloud") and not espace_seul:
         ouvrir_seance(args["telephone"])
         web = bool(args.pop("web", False))
         if args.get("annonce") or web:
@@ -788,6 +819,9 @@ def executer(nom, args):
     # un geste à la fois par téléphone (deux téléphones peuvent être pilotés en même temps)
     if nom in ("telephone_a_toi", "telephone_autoriser", "telephone_question"):  # longue attente sans geste : pas de verrou
         return [{"type": "text", "text": fonction(args)}]
+    if nom == "telephone_cloud":  # rien sur l'écran du téléphone : ni verrou ni note
+        res = fonction(args)
+        return [{"type": "image", "data": res["image"], "mimeType": res["mime"]}] if isinstance(res, dict) else [{"type": "text", "text": res}]
     nom_verrou = re.sub(r"[^A-Za-z0-9_.-]", "_", str(args.get("telephone") or "commun"))
     ATTENTES.clear()
     with open(f"{VERROU}-{nom_verrou}", "w") as v:

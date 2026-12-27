@@ -108,6 +108,10 @@ object Distant {
             val code = x.responseCode
             val texte = (if (code in 200..299) x.inputStream else x.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             return try { JSONObject(texte) } catch (_: Exception) { JSONObject().put("erreur", "Réponse illisible du navigateur (HTTP $code)") }
+        } catch (e: java.net.ConnectException) {
+            // le navigateur principal est éteint : Mon cloud l'allume, puis l'IA recommence (27/12/2026)
+            if (!copie && MonCloud.relie(c)) allumerCopie(c, "navigateur")?.let { return it }
+            return JSONObject().put("erreur", "PAUSE: le navigateur était éteint, il vient d'être allumé : recommence.")
         } catch (e: Exception) {
             return JSONObject().put("erreur", "Navigateur cloud injoignable : " + (e.message ?: e.javaClass.simpleName))
         } finally { x.disconnect() }
@@ -131,7 +135,7 @@ object Distant {
     }
 
     /** Les navigateurs du cloud que l'IA peut viser (le principal, puis ceux en plus), avec leur nom et leur état. */
-    private fun navigateursCloud(c: Context): JSONObject {
+    internal fun navigateursCloud(c: Context): JSONObject {
         val liste = org.json.JSONArray()
         if (!MonCloud.relie(c)) {
             if (adresse(c).isNotBlank()) liste.put(JSONObject().put("navigateur", "navigateur").put("nom", nom))
@@ -153,6 +157,7 @@ object Distant {
         return try {
             fun etat(): String? {
                 val e = monCloud(c, "/api/etat", null)
+                if (id == "navigateur") return e.optJSONObject("navigateur")?.optString("etat")
                 val extras = e.optJSONArray("extras") ?: return null
                 for (i in 0 until extras.length()) extras.optJSONObject(i)?.let { if (it.optString("id") == id) return it.optString("etat") }
                 return null

@@ -572,4 +572,12 @@
     <string name="pg_conn_ou">Dónde añadirlo en %1$s</string>
     <string name="pg_conn_revoquer_titre">¿Desvincular todas las apps?</string>
     <string name="pg_conn_avance_detail">La dirección del conector que alojas tú. Vacío: el de Pocketgeist, común a todos.</string>
+    <string name="pg_lieu_auto">Automático</string>
+    <string name="pg_lieu_auto_detail">La IA elige según tu petición.</string>
+    <string name="pg_lieu_titre">¿Dónde debe trabajar la IA?</string>
+    <string name="pg_lieu_ici">Este teléfono</string>
+    <string name="pg_lieu_navigateur">Navegador · %1$s</string>
+    <string name="pg_lieu_je_fais">Lo hago en: %1$s</string>
+    <string name="pg_lieu_changer">Cambiar</string>
+    <string name="pg_agent_sans_reponse">%1$s no responde. Comprueba la conexión y vuelve a intentarlo.</string>
 </resources>

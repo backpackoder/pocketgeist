@@ -17,10 +17,13 @@ donné, avec ce jeton (en-tête « Authorization: Bearer … »). Une tâche à 
                   "escalade": true, "budget_usd": 0, "limite_minutes": 10,
                   "session": "<id renvoyé la fois d'avant>", "contexte": "<sessions précédentes>"}
                  -> {"resultat": "…", "statut": "OK|ECHEC|QUESTION", "session": "<id>", "modele": "sonnet", …}
+                  "lieu": où travailler ("" = l'IA choisit, "telephone", "nav:<navigateur du cloud>", "pc:<nom>"),
+                  "navigateur": true si le téléphone est relié au navigateur du cloud, "reponse": true si c'est la réponse à une question
   POST /arreter  -> arrête la tâche en cours
 Les PC (Pocketgeist Desktop) déclarés dans --ordinateurs peuvent aussi envoyer des ordres : la tâche est alors faite
 sur ce PC par pc_faire.py (Claude Code avec seulement les outils de Pocketgeist Desktop, --pc-faire).
-  GET  /etat     -> {"libre": true|false}
+  GET  /etat     -> {"libre": true|false, "ia": "Claude", "lieu": "pc:<nom>" pendant une tâche faite sur un PC,
+                  "lieux": [{"id": "pc:<nom>", "nom": "…", "en_ligne": true}]}   (les PC de --ordinateurs, pour un téléphone)
 """
 import argparse
 import datetime
@@ -33,13 +36,15 @@ import signal
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CONSIGNE = (
     "{contexte}"
     "The owner of the phone \"{telephone}\" sent you this request from the Pocketgeist app on that phone:\n\n"
     "{but}\n\n"
-    "Do it on the phone with the telephone_* tools (parameter telephone=\"{telephone}\"). Be quick: read the screen "
+    "{ou}Use the telephone_* tools (parameter telephone=\"{telephone}\"). Be quick: read the screen "
     "(telephone_ecran) rather than taking screenshots; prefer telephone_raccourci (alarm, timer, web page, settings "
     "page…) and telephone_appuyer with the element's text; chain several sure actions with telephone_sequence; check "
     "the screen after anything uncertain. Fill the annonce parameter of each tool with one short sentence, in the owner's "
@@ -55,13 +60,25 @@ CONSIGNE = (
     "question) and call telephone_terminer so the owner sees you are done, then add a last line that is exactly STATUT: OK if the request is done, STATUT: QUESTION if you are "
     "waiting for the owner's answer, or STATUT: ECHEC if it failed."
 )
+# Où travailler : l'endroit choisi par la personne, ou à l'IA d'en juger.
+OU_ICI = "Do it on the phone itself.\n"
+OU_NAVIGATEUR = ("Do it only in the owner's cloud browser, with telephone_cloud (navigateur=\"{navigateur}\"), not on the phone's screen; "
+                 "call telephone_cloud with action terminer when you are done.\n")
+OU_LIBRE = "Choose where to work from the request. By default, the phone itself (its apps, its settings).{navigateur}{ordinateurs}\n"
+OU_LIBRE_NAVIGATEUR = (" If the whole request can be done on a website (search, compare, a form, an online account) and needs neither an app nor "
+                       "a setting of this phone, do it with telephone_cloud (the owner's browser on their server, with their accounts) and do not "
+                       "touch the phone's screen; call it with action terminer when you are done.")
+OU_LIBRE_ORDINATEURS = (" If the request is about the owner's computer (its files, its programs), use no tool at all and answer with this single line: "
+                        "LIEU: <computer>, where <computer> is one of: {noms}.")
 # Suite d'une session (l'IA a déjà les règles et tout ce qui s'est passé) : réponse du propriétaire ou nouvelle demande.
 SUITE = (
     "The owner of the phone \"{telephone}\" answers in the Pocketgeist app (same conversation, same rules):\n\n"
     "{but}\n\n"
-    "Read the screen again before acting. End with the STATUT line as before (OK, QUESTION or ECHEC)."
+    "{ou}Read the screen (or the page) again before acting. End with the STATUT line as before (OK, QUESTION or ECHEC)."
 )
 SESSION_VALIDE = re.compile(r"^[0-9a-fA-F-]{8,64}$")
+LIEU_VALIDE = re.compile(r"^(telephone|nav:navigateur(-[0-9]{1,2})?|pc:[\w.-]{1,40})$")
+SESSION_PC = re.compile(r"^pc:([\w.-]{1,40}):([0-9a-fA-F-]{0,64})$")
 MODELE_VALIDE = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,63}$")
 
 # Modes choisis dans l'appli (Réglages → Ton IA). Automatique : équilibré, puis le plus intelligent s'il échoue.
@@ -72,7 +89,7 @@ DOSSIER_ETAT = os.path.expanduser("~/.config/pocketgeist-relais")
 MCP_PAR_DEFAUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp", "pocketgeist_mcp.py")
 
 occupe = threading.Lock()
-en_cours = {"proc": None, "arrete": False}
+en_cours = {"proc": None, "arrete": False, "lieu": ""}
 
 
 def lire_telephones(chemin):
@@ -86,7 +103,7 @@ def lire_telephones(chemin):
 def preparer_claude(args):
     """Écrit la configuration minimale de Claude Code (outil téléphone seul, contexte réduit) et renvoie la commande."""
     os.makedirs(os.path.join(DOSSIER_ETAT, "travail"), exist_ok=True)
-    env = {"POCKETGEIST_TELEPHONES": os.path.abspath(os.path.expanduser(args.telephones))}
+    env = {"POCKETGEIST_CLOUD": "1", "POCKETGEIST_TELEPHONES": os.path.abspath(os.path.expanduser(args.telephones))}
     if args.mcp_dossier:
         env["POCKETGEIST_DOSSIER"] = os.path.abspath(os.path.expanduser(args.mcp_dossier))
     mcp = {"mcpServers": {"telephone": {"type": "stdio", "command": "python3",
@@ -174,12 +191,82 @@ def tuer(proc):
         pass
 
 
-def executer(args, telephone, but, mode, limite_minutes, session="", contexte="", modele_choisi="", escalade=True, budget=0.0):
+def ordinateurs_en_ligne(args, garde={"quand": 0.0, "liste": []}):
+    """Les PC que ce relais sait piloter, avec « en ligne » (leur serveur MCP répond) ; gardé 15 s."""
+    if not args.ordinateurs or not args.pc_faire:
+        return []
+    if time.time() - garde["quand"] < 15:
+        return garde["liste"]
+
+    def essayer(nom, o, sortie):
+        try:
+            urllib.request.urlopen(o["mcp"], timeout=4).close()
+            ok = True
+        except urllib.error.HTTPError:
+            ok = True    # il répond (il demande un jeton) : allumé
+        except Exception:
+            ok = False
+        sortie[nom] = {"id": "pc:" + nom, "nom": str(o.get("nom") or nom)[:40], "en_ligne": ok}
+
+    pcs = {n: o for n, o in lire_telephones(args.ordinateurs).items() if o.get("mcp")}
+    sortie = {}
+    fils = [threading.Thread(target=essayer, args=(n, o, sortie), daemon=True) for n, o in pcs.items()]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join(5)
+    garde.update(quand=time.time(), liste=[sortie.get(n) or {"id": "pc:" + n, "nom": n, "en_ligne": False} for n in pcs])
+    return garde["liste"]
+
+
+def ou_travailler(args, lieu, navigateur):
+    """La phrase qui dit à l'IA où travailler."""
+    if lieu == "telephone":
+        return OU_ICI
+    if lieu.startswith("nav:"):
+        return OU_NAVIGATEUR.format(navigateur=lieu[4:])
+    pcs = [o["id"][3:] for o in ordinateurs_en_ligne(args) if o["en_ligne"]]
+    return OU_LIBRE.format(navigateur=OU_LIBRE_NAVIGATEUR if navigateur else "",
+                           ordinateurs=OU_LIBRE_ORDINATEURS.format(noms=", ".join(pcs)) if pcs else "")
+
+
+def tache_telephone(args, telephone, but, d, limite, budget):
+    """Une demande écrite sur un téléphone : faite sur lui, dans le navigateur du cloud, ou sur un PC de la personne."""
+    lieu, session = str(d.get("lieu") or ""), str(d.get("session") or "")
+    if not LIEU_VALIDE.match(lieu):
+        lieu = ""
+    modele = str(d.get("modele") or "").strip().lower()
+    contexte = str(d.get("contexte") or "")
+
+    def sur_pc(nom, s=""):
+        en_cours["lieu"] = "pc:" + nom
+        demande = but if s or not contexte else "Context (earlier in this conversation):\n" + contexte[:4000] + "\n\nRequest: " + but
+        r = executer_pc(args, nom, demande, limite, s, modele)
+        r.update(session=f"pc:{nom}:{r.get('session') or ''}", lieu="pc:" + nom)
+        return r
+
+    # une session faite sur un PC : elle continue si c'est toujours là, ou si la personne répond à sa question
+    ancien = SESSION_PC.match(session)
+    if ancien:
+        if lieu == "pc:" + ancien[1] or (not lieu and d.get("reponse") is True):
+            return sur_pc(ancien[1], ancien[2])
+        session = ""
+    if lieu.startswith("pc:"):
+        return sur_pc(lieu[3:])
+    r = executer(args, telephone, but, str(d.get("mode") or "auto"), limite, session, contexte, modele,
+                 d.get("escalade", True) is not False, budget, ou_travailler(args, lieu, d.get("navigateur") is True))
+    m = re.fullmatch(r"\s*LIEU:\s*(\S+)\s*", r["resultat"]) if not lieu else None
+    if m and any(o["id"] == "pc:" + m[1] and o["en_ligne"] for o in ordinateurs_en_ligne(args)) and not en_cours["arrete"]:
+        return sur_pc(m[1])
+    return r
+
+
+def executer(args, telephone, but, mode, limite_minutes, session="", contexte="", modele_choisi="", escalade=True, budget=0.0, ou=OU_ICI):
     session = session if SESSION_VALIDE.match(session or "") else ""
     if contexte:
         contexte = "Context from the Pocketgeist app (earlier in this session and previous sessions):\n" + contexte[:6000] + "\n\n"
-    consigne = CONSIGNE.format(telephone=telephone, but=but, contexte=contexte)
-    suite = SUITE.format(telephone=telephone, but=but)
+    consigne = CONSIGNE.format(telephone=telephone, but=but, contexte=contexte, ou=ou)
+    suite = SUITE.format(telephone=telephone, but=but, ou=ou)
     mode = mode if mode in MODELES else "auto"
     delai = min(args.delai, limite_minutes * 60) if limite_minutes > 0 else args.delai
     debut = time.time()
@@ -312,8 +399,12 @@ def creer_gestionnaire(args):
         def do_GET(self):
             if self.path != "/etat":
                 self.repondre(404, {"erreur": "inconnu"}); return
-            if self.autorise():
-                self.repondre(200, {"libre": not occupe.locked(), "ia": nom_ia(args.commande)})
+            nom = self.autorise()
+            if nom:
+                r = {"libre": not occupe.locked(), "ia": nom_ia(args.commande)}
+                if not nom.startswith("pc:"):
+                    r.update(lieu=en_cours["lieu"], lieux=ordinateurs_en_ligne(args))
+                self.repondre(200, r)
 
         def do_POST(self):
             if self.path not in ("/tache", "/arreter"):
@@ -327,7 +418,7 @@ def creer_gestionnaire(args):
                 if proc:
                     tuer(proc)
                 self.repondre(200, {"arrete": bool(proc)}); return
-            longueur = min(int(self.headers.get("Content-Length", 0)), 8000)
+            longueur = min(int(self.headers.get("Content-Length", 0)), 200_000)   # avec le contexte de la conversation
             try:
                 demande = json.loads(self.rfile.read(longueur) or b"{}")
             except ValueError:
@@ -350,11 +441,9 @@ def creer_gestionnaire(args):
                     self.repondre(200, executer_pc(args, nom[3:], but, limite, str(demande.get("session") or ""),
                                                    str(demande.get("modele") or "").strip().lower()))
                     return
-                self.repondre(200, executer(args, nom, but, str(demande.get("mode") or "auto"), limite,
-                                            str(demande.get("session") or ""), str(demande.get("contexte") or ""),
-                                            str(demande.get("modele") or "").strip().lower(),
-                                            demande.get("escalade", True) is not False, budget))
+                self.repondre(200, tache_telephone(args, nom, but, demande, limite, budget))
             finally:
+                en_cours["lieu"] = ""
                 occupe.release()
 
     return Gestionnaire
@@ -378,7 +467,7 @@ def main():
     p.add_argument("--delai", type=int, default=3600, help="durée maximale d'une tâche, en secondes (plafond)")
     p.add_argument("--journal", help="fichier markdown où noter chaque tâche (date, durée, tokens, coût)")
     p.add_argument("--ordinateurs", help="PC (Pocketgeist Desktop) qui peuvent envoyer des ordres : fichier JSON "
-                                         "{\"nom\": {\"ip\": \"…\", \"mcp\": \"http://…/mcp\"}}")
+                                         "{\"nom\": {\"ip\": \"…\", \"mcp\": \"http://…/mcp\", \"nom\": \"nom affiché\"}}")
     p.add_argument("--pc-faire", help="chemin de pc_faire.py (dépôt Pocketgeist Desktop, outils/pc_faire.py)")
     args = p.parse_args()
     args.commande_par_defaut = not args.commande

@@ -27,7 +27,8 @@ object Sessions {
 
     /** details : ce que l'IA a fait (actions), non affiché, donné à l'IA pour le contexte et pour pouvoir annuler. */
     class Message(val role: String, val texte: String, val date: Long, val details: String = "")
-    class Session(val id: String, val debut: Long, var serveurId: String, var etat: String, val messages: MutableList<Message>) {
+    /** lieu : où l'IA travaille (Lieux), choisi par la personne pour cette conversation ; vide = l'IA choisit. */
+    class Session(val id: String, val debut: Long, var serveurId: String, var etat: String, val messages: MutableList<Message>, var lieu: String = "") {
         val titre: String get() = messages.firstOrNull { it.role == MOI }?.texte?.take(80) ?: ""
     }
 
@@ -49,7 +50,7 @@ object Sessions {
                 val msgs = ArrayList<Message>()
                 val m = s.optJSONArray("messages") ?: JSONArray()
                 for (j in 0 until m.length()) m.getJSONObject(j).let { msgs.add(Message(it.optString("role"), it.optString("texte"), it.optLong("date"), it.optString("details"))) }
-                liste.add(Session(s.optString("id"), s.optLong("debut"), s.optString("serveur"), s.optString("etat"), msgs))
+                liste.add(Session(s.optString("id"), s.optLong("debut"), s.optString("serveur"), s.optString("etat"), msgs, s.optString("lieu")))
             }
         } catch (_: Exception) { }
         cache = liste
@@ -64,7 +65,7 @@ object Sessions {
         liste.forEach { s ->
             val m = JSONArray()
             s.messages.forEach { m.put(JSONObject().put("role", it.role).put("texte", it.texte).put("date", it.date).put("details", it.details)) }
-            tab.put(JSONObject().put("id", s.id).put("debut", s.debut).put("serveur", s.serveurId).put("etat", s.etat).put("messages", m))
+            tab.put(JSONObject().put("id", s.id).put("debut", s.debut).put("serveur", s.serveurId).put("etat", s.etat).put("lieu", s.lieu).put("messages", m))
         }
         val f = File(c.filesDir, FICHIER)
         val tmp = File(c.filesDir, "$FICHIER.tmp")
@@ -76,7 +77,21 @@ object Sessions {
     fun courante(c: Context): Session? = toutes(c).firstOrNull { it.id == courante }
 
     @Synchronized
-    fun nouvelle(c: Context) { toutes(c); courante = null; enregistrer(c); surChangement?.invoke() }
+    fun nouvelle(c: Context) { toutes(c); courante = null; lieuSuivant = Lieux.AUTO; enregistrer(c); surChangement?.invoke() }
+
+    /** L'endroit choisi avant le premier message : il ira à la conversation que ce message commence. */
+    private var lieuSuivant = Lieux.AUTO
+
+    @Synchronized
+    fun lieu(c: Context): String = courante(c)?.lieu ?: lieuSuivant
+
+    /** Le choix vaut pour la conversation ; le serveur repart avec le contexte (l'IA d'un autre endroit a d'autres outils). */
+    @Synchronized
+    fun choisirLieu(c: Context, id: String, dans: Session? = null) {
+        val s = dans ?: courante(c)
+        if (s == null) lieuSuivant = id else if (s.lieu != id) { s.lieu = id; s.serveurId = ""; enregistrer(c) }
+        surChangement?.invoke()
+    }
 
     /** Efface une session de l'historique (si c'est la session ouverte, on repart sur une nouvelle). */
     @Synchronized
@@ -103,7 +118,8 @@ object Sessions {
         val liste = toutes(c)
         var s = dans ?: courante(c)
         if (s == null) {
-            s = Session(UUID.randomUUID().toString(), System.currentTimeMillis(), "", ETAT_EN_COURS, ArrayList())
+            s = Session(UUID.randomUUID().toString(), System.currentTimeMillis(), "", ETAT_EN_COURS, ArrayList(), lieuSuivant)
+            lieuSuivant = Lieux.AUTO
             liste.add(s)
             courante = s.id
         } else {

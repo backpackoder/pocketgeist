@@ -67,7 +67,10 @@ object Politique {
         "version" to T, "ping" to T, "journal" to T, "packages" to T,
         "session/start" to T, "session/end" to T, "session/etat" to T, "session/messages" to T, "session/annonce" to T,
         "session/a_toi" to T, "session/autoriser" to T, "session/droit_etat" to T, "session/question_etat" to T,
-        "session/question_retirer" to T, "connecteur/code" to T, "connecteur/resultat" to T,
+        "session/question_retirer" to T,
+        // le navigateur du cloud, pour l'assistant de l'appli : c'est lui qui demande son propre accord
+        "cloud/appel" to Regle(Categorie.TECHNIQUE, Liaisons.HTTP_SEUL),
+        "connecteur/code" to T, "connecteur/resultat" to T,
         // accord de la séance, rien à l'écran (session/question peut être la première demande d'une séance)
         "session/question" to A, "session/reponse" to A, "connecteur/demander" to A, "time" to A,
         "overlay/offset" to A, "overlay/set-visible" to A, "overlay/visible" to A, "socket_port" to R, // change le port du serveur de Pocketgeist : un réglage, jamais par l'IA (01/12/2026)

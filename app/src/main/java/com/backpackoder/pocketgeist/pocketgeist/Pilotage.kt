@@ -262,6 +262,10 @@ object Pilotage {
         setFicheVisible(c, true); setFicheDetaillee(c, false); Sons.demande(c)
         principal.post { majBoutonInfos(); majPastilles(); actualiserHalo() }
     }
+    /** L'assistant passe au navigateur du cloud pendant sa tâche : la séance ouverte sur ce téléphone se ferme, sinon elle
+     *  cacherait la demande d'accord du navigateur (27/12/2026). */
+    fun laisserPlaceAuDistant() { if (seanceOuverte && !distant) fermerSeance() }
+
     fun seanceDistante() {
         if (!distant) { distant = true; sessionPilote = "distant" }
         // accepté ici ou sur un autre appareil (le PC) : la demande disparaît partout
@@ -1132,6 +1136,7 @@ object Pilotage {
         return "PAUSE: la personne se sert de son écran : la bulle lui redemande la main ; tes outils attendent son ▶ (ne pas réessayer en boucle)"
     }
     fun signalerActionIA() {
+        if (AgentIA.parServeur) AgentIA.noterLieu(Lieux.ICI)
         signalerEcranLu()
         derniereActionIA = SystemClock.elapsedRealtime()
         signalerDemande()

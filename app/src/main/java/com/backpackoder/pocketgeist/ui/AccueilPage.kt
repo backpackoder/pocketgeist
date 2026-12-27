@@ -21,6 +21,7 @@ import com.backpackoder.pocketgeist.pocketgeist.Ecran
 import com.backpackoder.pocketgeist.pocketgeist.Etapes
 import com.backpackoder.pocketgeist.pocketgeist.Feuille
 import com.backpackoder.pocketgeist.pocketgeist.FournisseurIA
+import com.backpackoder.pocketgeist.pocketgeist.Lieux
 import com.backpackoder.pocketgeist.pocketgeist.Pilotage
 import com.backpackoder.pocketgeist.pocketgeist.Sessions
 import com.backpackoder.pocketgeist.ui.settings.SettingsActivity
@@ -48,13 +49,18 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
     private val champ = EditText(a)
     private val nomIA = TextView(a)
     private val envoi = ImageView(a)
+    private val nomLieu = TextView(a)
+    private val iconeLieu = ImageView(a)
+    private val choixLieu: LinearLayout
     private val saisie: LinearLayout
 
     init {
         vue.addView(barreHaut())
         vue.addView(defile, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
+        choixLieu = construireLieu()
+        vue.addView(choixLieu, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { topMargin = dp(8) })
         saisie = construireSaisie()
-        vue.addView(saisie, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        vue.addView(saisie, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
     // ---- en haut : l'état, l'historique, une nouvelle conversation ----
@@ -100,6 +106,53 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
     }
 
     // ---- en bas : le champ ----
+
+    /** Où l'IA travaille : montré seulement quand il y a le choix ; le nom de l'endroit, ou « Automatique ». */
+    private fun construireLieu() = LinearLayout(a).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(10), 0); isClickable = true; isFocusable = true
+        background = e.avecEffet(GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(c(R.color.pg_carte)); setStroke(dp(1), c(R.color.pg_bord)) })
+        setOnClickListener { choisirLieu() }
+        addView(iconeLieu.apply { imageTintList = android.content.res.ColorStateList.valueOf(c(R.color.pg_accent)) }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
+        addView(nomLieu.apply { textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(c(R.color.pg_texte)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = dp(230) })
+        addView(e.icone(R.drawable.ic_t_bas, c(R.color.pg_texte_doux)), LinearLayout.LayoutParams(dp(16), dp(16)).apply { leftMargin = dp(6) })
+    }
+
+    private fun majLieu() {
+        val id = Sessions.lieu(a); val x = Lieux.trouver(a, id)
+        nomLieu.text = if (id == Lieux.AUTO) s(R.string.pg_lieu_auto) else Lieux.nom(a, id)
+        iconeLieu.setImageResource(x?.icone ?: R.drawable.ic_t_ecran)
+        choixLieu.contentDescription = s(R.string.pg_lieu_titre) + " : " + nomLieu.text
+        choixLieu.visibility = if (saisie.visibility == View.VISIBLE && !AgentIA.enCours && (id != Lieux.AUTO || Lieux.liste(a).size > 1)) View.VISIBLE else View.GONE
+    }
+
+    /** Le choix vaut pour la conversation ; pendant une tâche, elle recommence à l'endroit choisi. */
+    private fun choisirLieu() {
+        val boite = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var f: Feuille.Ouverte
+        val actuel = if (AgentIA.enCours) AgentIA.lieu else Sessions.lieu(a)
+        fun remplir() {
+            boite.removeAllViews()
+            val m = e.menu(boite)
+            fun ligne(id: String, icone: Int, nom: String, sous: String?, actif: Boolean) {
+                val t = e.ligneMenu(m, if (id == actuel) R.drawable.ic_t_valider else icone, nom, sous = sous, fleche = false, action = if (!actif) null else ({
+                    f.fermer()
+                    if (id != actuel) { val agit = AgentIA.enCours; AgentIA.changerLieu(a, id); rafraichir(); if (agit && id == Lieux.ICI) a.moveTaskToBack(true) }
+                }))
+                if (!actif) (m.getChildAt(m.childCount - 1)).alpha = 0.45f
+                t.contentDescription = nom
+            }
+            if (!AgentIA.enCours) ligne(Lieux.AUTO, R.drawable.ic_t_ecran, s(R.string.pg_lieu_auto), s(R.string.pg_lieu_auto_detail), true)
+            for (x in Lieux.liste(a)) ligne(x.id, x.icone, x.nom, if (x.enLigne) null else s(R.string.pg_compte_hors_ligne), x.enLigne)
+        }
+        remplir()
+        f = Feuille.ouvrir(a, s(R.string.pg_lieu_titre), null, vue = Feuille.defilant(a, boite, 0.55), annuler = s(R.string.pg_feuille_fermer))
+        relireLieux { remplir() }
+    }
+
+    /** Ce qui est allumé, relu en fond : la dernière liste connue reste affichée en attendant. */
+    private fun relireLieux(change: () -> Unit) {
+        Thread { if (runCatching { Lieux.relire(a.applicationContext) }.getOrDefault(false)) a.runOnUiThread { if (!a.isDestroyed) { change(); majLieu() } } }.start()
+    }
 
     private fun construireSaisie(): LinearLayout {
         val boite = LinearLayout(a).apply {
@@ -159,8 +212,10 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         val texte = champ.text?.toString()?.trim().orEmpty()
         if (texte.isEmpty() || AgentIA.enCours) { champ.requestFocus(); return }
         AgentIA.lancer(a, texte) // la demande s'ajoute à la conversation ouverte : l'IA garde le contexte
-        champ.setText("")
-        a.moveTaskToBack(true) // laisse la place à l'appli que l'IA va piloter
+        champ.setText(""); champ.clearFocus()
+        a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(champ.windowToken, 0)
+        // l'IA va se servir de ce téléphone (ou peut le choisir) : la place est laissée ; ailleurs, on suit la conversation
+        if (Sessions.lieu(a).let { it == Lieux.AUTO || it == Lieux.ICI }) a.moveTaskToBack(true)
     }
 
     // ---- au milieu ----
@@ -176,7 +231,7 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         boutonsHaut.visibility = if (parler || Sessions.liste(a).isNotEmpty()) View.VISIBLE else View.INVISIBLE
         val m = FournisseurIA.lire(a)
         nomIA.text = if (configure) FournisseurIA.nomIA(a) + (if (ia.aDesModeles()) "  ·  " + ia.nomModele(m.modele) else "") else ""
-        majEnvoi()
+        majEnvoi(); majLieu()
         val session = Sessions.courante(a)
         champ.hint = s(if (session?.etat == Sessions.ETAT_QUESTION) R.string.pg_assistant_repondre else R.string.pg_assistant_indice)
         milieu.removeAllViews()
@@ -242,11 +297,22 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         for (x in liste) e.ligneMenu(m, R.drawable.ic_t_bulle, x.titre, quand(x.messages.last().date)) { Sessions.ouvrir(a, x.id); rafraichir() }
     }
 
+    /** Les « **mots** » d'une réponse de l'IA, en gras. */
+    private fun enGras(texte: String): CharSequence {
+        val b = android.text.SpannableStringBuilder(); var i = 0
+        for (m in Regex("\\*\\*(.+?)\\*\\*").findAll(texte)) {
+            b.append(texte, i, m.range.first)
+            b.append(m.groupValues[1], android.text.style.StyleSpan(Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            i = m.range.last + 1
+        }
+        return b.append(texte, i, texte.length)
+    }
+
     private fun montrerConversation(session: Sessions.Session) {
         vide(1f)
         val large = (a.resources.displayMetrics.widthPixels * 0.78).toInt()
         fun bulle(texte: String, moi: Boolean) = milieu.addView(TextView(a).apply {
-            text = texte; textSize = 15.5f; setLineSpacing(0f, 1.12f); setTextIsSelectable(true); maxWidth = large; setPadding(dp(14), dp(10), dp(14), dp(10))
+            text = if (moi) texte else enGras(texte); textSize = 15.5f; setLineSpacing(0f, 1.12f); setTextIsSelectable(true); maxWidth = large; setPadding(dp(14), dp(10), dp(14), dp(10))
             setTextColor(c(if (moi) R.color.pg_sur_bouton else R.color.pg_texte))
             val r = dp(18).toFloat(); val coin = dp(5).toFloat()
             background = GradientDrawable().apply {
@@ -258,14 +324,26 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         if (AgentIA.enCours) milieu.addView(TextView(a).apply {
             text = synchronized(AgentIA.journal) { AgentIA.journal.lastOrNull() } ?: s(R.string.pg_acc_travaille); textSize = 14f; setTextColor(c(R.color.pg_texte_doux)); setPadding(dp(6), dp(12), 0, dp(4))
         })
+        if (AgentIA.enCours && AgentIA.lieu != Lieux.AUTO && Lieux.liste(a).size > 1) ligneLieu()
         // « Annuler ce qui a été fait » : seulement sur le moment, pour la dernière action (pas pour une vieille conversation)
         val derniereIA = session.messages.lastOrNull { it.role == Sessions.IA }
         val surLeMoment = derniereIA != null && derniereIA.details.isNotBlank().or(FournisseurIA.lire(a).type == FournisseurIA.Type.SERVEUR) &&
             Sessions.liste(a).firstOrNull()?.id == session.id && System.currentTimeMillis() - derniereIA.date < 10 * 60_000L
-        if (!AgentIA.enCours && surLeMoment) e.bouton(milieu, "↩  " + s(R.string.pg_annuler)) {
+        // (une tâche faite sur un site ou un PC ne se défait pas depuis ce téléphone)
+        if (!AgentIA.enCours && surLeMoment && AgentIA.lieu.let { it == Lieux.AUTO || it == Lieux.ICI }) e.bouton(milieu, "↩  " + s(R.string.pg_annuler)) {
             Feuille.ouvrir(a, texte = s(R.string.pg_annuler_confirmer), actions = listOf(Feuille.Action("↩", s(R.string.pg_annuler), Feuille.Genre.DANGER) { AgentIA.annuler(a); a.moveTaskToBack(true) }))
         }
         defile.post { defile.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** « Je le fais sur … », et de quoi changer d'endroit. */
+    private fun ligneLieu() {
+        val l = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(4), 0, dp(4)) }
+        l.addView(TextView(a).apply { text = s(R.string.pg_lieu_je_fais, Lieux.nom(a, AgentIA.lieu)); textSize = 14.5f; setTextColor(c(R.color.pg_texte)) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val b = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        e.bouton(b, "🔄  " + s(R.string.pg_lieu_changer)) { choisirLieu() }
+        l.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(10) })
+        milieu.addView(l)
     }
 
     /** Toutes les conversations : en rouvrir une, en effacer une, ou tout effacer. */
@@ -296,11 +374,13 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
         val s = Sessions.courante(a)
         if (s != null && !AgentIA.enCours && s.etat != Sessions.ETAT_QUESTION && System.currentTimeMillis() - (s.messages.lastOrNull()?.date ?: 0) > 3_600_000L) Sessions.nouvelle(a)
         rafraichir()
+        relireLieux { }
         // les applis d'IA reliées ont pu changer (reliée ou retirée là-bas) : relues en fond
         if (Connecteur.actif(a)) Thread { val avant = Connecteur.ias(a); val l = runCatching { Connecteur.relireIas(a) }.getOrNull(); if (l != null && l != avant) a.runOnUiThread { if (!a.isDestroyed) rafraichir() } }.start()
     }
 
-    fun cacher() { AgentIA.surJournal = null; Sessions.surChangement = null }
+    /** Le champ perd le curseur : au retour, le clavier ne se rouvre pas tout seul. */
+    fun cacher() { AgentIA.surJournal = null; Sessions.surChangement = null; champ.clearFocus() }
 
     /** L'onglet touché de nouveau : une nouvelle conversation. */
     fun enHaut() { if (!AgentIA.enCours && Sessions.courante(a) != null) { Sessions.nouvelle(a); rafraichir() } }

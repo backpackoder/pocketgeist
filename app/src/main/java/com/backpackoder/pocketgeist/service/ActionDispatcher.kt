@@ -366,6 +366,15 @@ class ActionDispatcher(
                 if (c != null && com.backpackoder.pocketgeist.pocketgeist.Pilotage.repondreALaPersonne(c, params.optString("texte"))) ApiResponse.Success("ok")
                 else ApiResponse.Error("Pas de séance ouverte, ou texte vide.")
             }
+            // Pocketgeist : le navigateur du cloud de la personne, seulement pendant une tâche qu'elle a confiée à son serveur depuis
+            // l'appli ; l'accord, les pauses et les protections sont ceux du navigateur (Pocketgeist Distant)
+            "cloud/appel" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                val agent = com.backpackoder.pocketgeist.pocketgeist.AgentIA
+                if (!agent.enCours || !agent.parServeur) return ApiResponse.Error("REFUSED: seulement pendant une demande écrite dans Pocketgeist.")
+                val donnees = params.opt("donnees").let { d -> d as? JSONObject ?: runCatching { JSONObject(d.toString()) }.getOrDefault(JSONObject()) }
+                ApiResponse.RawObject(agent.navigateur(c, params.optString("action"), donnees, params.optString("navigateur").ifBlank { "navigateur" }))
+            }
             "session/question_retirer" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.retirerQuestion(); ApiResponse.Success("ok") }
             "session/etat" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.presenceIA(); ApiResponse.RawObject(org.json.JSONObject()
                 .put("pause", com.backpackoder.pocketgeist.pocketgeist.Pilotage.enPause())
