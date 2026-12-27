@@ -29,6 +29,7 @@ const RETOURS = [
 export function iaDuRetour(uri) { const u = String(uri || ""); return (RETOURS.find(([, re]) => re.test(u)) || [""])[0]; }
 const DUREE_DEMANDE = 300; // une demande de connexion attend la réponse du téléphone 5 minutes
 const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5;
+const APPELS_MINUTE = 240;
 const ECHECS_GLOBAL = 30, ECHECS_IP = 10, INSCRIPTIONS_IP = 30;
 // Comptes Pocketgeist (16/12/2026) : un e-mail et un code reçu par mail relient les appareils d'une même personne.
 // L'adresse n'est gardée qu'en empreinte (et une forme masquée « t•••@gmail.com » pour l'affichage) ; le code n'est
@@ -82,6 +83,10 @@ async function envoyerCode(env, adresse, code, lang) {
 }
 const registre = (env) => env.REGISTRE.get(env.REGISTRE.idFromName("registre"));
 const appareil = (env, id) => env.APPAREIL.get(env.APPAREIL.idFromName(id));
+/** Ferme les pages ouvertes chez ces appareils (écran, navigateur du cloud) : chacun les rouvre depuis Pocketgeist s'il est encore du compte. */
+async function fermerPages(env, appareils) {
+  await Promise.all((appareils || []).map((id) => rpc(tunnel(env, id), "/sessions_effacer", {}).catch(() => {})));
+}
 async function rpc(stub, chemin, corps) {
   const r = await stub.fetch("https://interne" + chemin, { method: "POST", body: JSON.stringify(corps || {}) });
   return r.json();
@@ -95,6 +100,7 @@ export default {
     const base = url.origin;
     BASE = base;
     const p = url.pathname;
+    if (env.SEULEMENT_CLOUDS && !p.startsWith("/c/")) return new Response("inconnu", { status: 404 });
     try {
       if (p === "/favicon.ico" || p === "/icon.png" || p === "/apple-touch-icon.png")
         return new Response(Uint8Array.from(atob(ICONE_PNG), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
@@ -109,7 +115,7 @@ export default {
       // --- côté téléphone
       if (p === "/appareil/inscription" && req.method === "POST") {
         let d = {}; try { d = (await req.json()) || {}; } catch {}
-        const r = await rpc(registre(env), "/inscrire", { genre: ["pc", "cloud"].includes(d.genre) ? d.genre : "telephone", nom: String(d.nom || "").slice(0, 40), ip: req.headers.get("cf-connecting-ip") || "" });
+        const r = await rpc(registre(env), "/inscrire", { genre: ["pc", "cloud"].includes(d.genre) ? d.genre : "telephone", nom: String(d.nom || "").slice(0, 40), ip: reseau(req) });
         return r.trop ? json({ erreur: "trop d'inscriptions depuis cette adresse : réessaie dans une heure" }, 429) : json(r);
       }
       if (p === "/appareil/ws") {
@@ -168,7 +174,7 @@ export default {
         const email = adresseNormale(d.email);
         if (!email) return json({ erreur: "adresse" }, 400);
         const r = await rpc(registre(env), "/compte_lier", { id, secret, email_h: await empreinte(email), masque: adresseMasquee(email),
-          code: String(d.code || "").replace(/\s/g, ""), ip: req.headers.get("cf-connecting-ip") || "" });
+          code: String(d.code || "").replace(/\s/g, ""), ip: reseau(req) });
         return r.ok ? json({ ok: true, compte: r.masque }) : json({ erreur: r.raison || "refusé" }, r.raison === "trop" ? 429 : 401);
       }
       if (p === "/compte/appareils" && req.method === "POST") {
@@ -189,6 +195,7 @@ export default {
         const [id, secret] = authAppareil(req, url);
         const d = await req.json().catch(() => ({}));
         const r = await rpc(registre(env), "/compte_retirer", { id, secret, autre: String(d.appareil || "") });
+        await fermerPages(env, r.appareils);
         return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
       }
       if (p === "/compte/renommer" && req.method === "POST") { // le nom d'un appareil du compte (sans « appareil » : celui qui demande)
@@ -215,6 +222,11 @@ export default {
       }
       const mc = p.match(/^\/c\/([A-Za-z0-9_-]{8,64})(\/.*)?$/);
       if (mc) {
+        // la page d'un cloud vient de chez quelqu'un : elle ne partage jamais l'adresse de la page de connexion (27/12/2026).
+        // CLOUDS : l'adresse du second Worker (wrangler.clouds.toml) ; sans lui (son propre connecteur), tout reste ici.
+        if (env.CLOUDS && !env.SEULEMENT_CLOUDS) return req.method === "GET" ? Response.redirect(env.CLOUDS + p + url.search, 302) : json({ erreur: "inconnu" }, 404);
+        // aucun programme installé dans le navigateur (service worker) : il pourrait agir sur les autres pages de cette adresse
+        if ((req.headers.get("service-worker") || "").toLowerCase() === "script") return new Response("refusé", { status: 403 });
         const cible = mc[1], reste = mc[2] || "/", prefixe = "/c/" + cible;
         if (!mc[2]) return Response.redirect(base + prefixe + "/" + url.search, 302);
         const billet = url.searchParams.get("pgt");
@@ -234,6 +246,7 @@ export default {
       if (p === "/appareil/revoquer" && req.method === "POST") {
         const [id, secret] = authAppareil(req, url);
         const r = await rpc(registre(env), "/revoquer", { id, secret });
+        await fermerPages(env, r.appareils);
         if (r.ok) await rpc(appareil(env, id), "/fermer", {}).catch(() => {}); // liaison fermée : l'appli repart à neuf
         return r.ok ? json({ ok: true }) : json({ erreur: "refusé" }, 401);
       }
@@ -242,7 +255,7 @@ export default {
         const d = await req.json().catch(() => ({}));
         const retours = (d.redirect_uris || []).filter((r) => iaDuRetour(r)).slice(0, 10);
         if (!retours.length) return json({ error: "invalid_redirect_uri", error_description: "Applis permises : " + RETOURS.map(([n]) => n).join(", ") }, 400);
-        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: iaDuRetour(retours[0]), ip: req.headers.get("cf-connecting-ip") || "" });
+        const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: iaDuRetour(retours[0]), ip: reseau(req) });
         if (r.trop) return json({ error: "too_many_requests" }, 429);
         return json({ client_id: r.client_id, redirect_uris: retours, token_endpoint_auth_method: "none",
           grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: d.client_name || "" }, 201);
@@ -268,6 +281,7 @@ export default {
         if (req.method !== "POST") return json({ erreur: "POST seulement" }, 405, { allow: "POST" });
         const auth = req.headers.get("authorization") || "";
         const r = auth.startsWith("Bearer ") ? await rpc(registre(env), "/acces", { jeton: auth.slice(7).trim() }) : {};
+        if (r.trop) return json({ error: "too_many_requests", error_description: "Trop d'appels en une minute : attends un peu." }, 429, { "retry-after": "60" });
         if (!r.groupe) return json({ error: "invalid_token" }, 401, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${p === "/pc/mcp" ? "/pc/mcp" : ""}"` });
         let msg;
         try { msg = await req.json(); } catch { return json({ jsonrpc: "2.0", error: { code: -32700, message: "JSON invalide" } }, 400); }
@@ -289,6 +303,19 @@ export default {
   },
 };
 
+/** Le réseau de la personne, pour les limites : son adresse IPv4, ou le bloc /64 de son adresse IPv6 (27/12/2026 : chaque
+ *  adresse d'un même bloc comptait à part, les limites ne limitaient rien). Exportée pour les tests. */
+export function reseauDe(ip) {
+  const a = String(ip || "").toLowerCase();
+  if (!a.includes(":")) return a;
+  const v4 = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4) return v4[1];
+  const [g, d] = a.split("::"), debut = g ? g.split(":") : [], fin = d ? d.split(":") : [];
+  const tout = a.includes("::") ? [...debut, ...Array(Math.max(0, 8 - debut.length - fin.length)).fill("0"), ...fin] : debut;
+  return tout.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "") || "0").join(":") + "::/64";
+}
+const reseau = (req) => reseauDe(req.headers.get("cf-connecting-ip"));
+
 function authAppareil(req, url) {
   const a = req.headers.get("authorization") || "";
   const v = a.startsWith("Bearer ") ? a.slice(7) : ""; // jamais dans l'adresse : elle finit dans les journaux (01/12/2026)
@@ -301,7 +328,7 @@ async function codeCompte(env, req, brut, lang, auth) {
   const email = adresseNormale(brut);
   if (!email) return { ok: false, raison: "adresse" };
   const r = await rpc(registre(env), "/compte_code", { ...(auth || {}), sans_appareil: !auth, email_h: await empreinte(email),
-    ip: req.headers.get("cf-connecting-ip") || "", jour: new Date().toISOString().slice(0, 10) });
+    ip: reseau(req), jour: new Date().toISOString().slice(0, 10) });
   if (!r.ok) return { ok: false, raison: r.raison || "refusé" };
   const l = ["fr", "es", "en"].includes(lang) ? lang : langue(req).lang;
   if (!(await envoyerCode(env, email, r.code, l))) return { ok: false, raison: "envoi" };
@@ -358,7 +385,7 @@ button{margin-top:12px;width:100%;padding:15px;font-size:16px;font-weight:600;bo
 hr{border:0;border-top:1px solid #3a3360;margin:22px 0}input.m{font-size:17px;letter-spacing:0;text-align:left}</style></head>
 <body><div class="c"><h1><img src="/icon.svg" width="34" height="34" style="vertical-align:middle;border-radius:9px;margin-right:8px">Pocketgeist</h1><p>${echap(t.intro(nom))}</p>
 ${demande ? `<a class="o" href="pocketgeist://approuver?d=${echap(demande)}&amp;n=${encodeURIComponent(nom)}">${t.ouvrir}</a><p class="p" id="att">${t.attente}</p>
-<script>setInterval(async()=>{try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret)location.href=r.url;if(r.fin)document.getElementById("att").textContent="";}catch(e){}},2000)</script>` : ""}
+<script>let n=0;const i=setInterval(async()=>{if(document.hidden&&n>10)return;if(++n>200){clearInterval(i);return}try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret){clearInterval(i);location.href=r.url}if(r.fin){clearInterval(i);document.getElementById("att").textContent=""}}catch(e){}},2000)</script>` : ""}
 <hr><p class="p">${android ? t.ou_code : t.pc}</p>${android ? `<a class="s" href="pocketgeist://code">${t.code_tel}</a>` : ""}${erreur ? `<p class="e">${echap(erreur)}</p>` : ""}<form method="post" action="/authorize">${cache}
 <input name="code_tel" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="••••••" autofocus>
 <button type="submit">${t.bouton}</button></form>
@@ -377,7 +404,7 @@ const ATTENTE = (t, nom, demande) => `<!doctype html><html lang="${t.lang}"><hea
 .c{max-width:420px;background:#1e1a2e;border:1px solid #3a3360;border-radius:20px;padding:28px}h1{font-size:22px;margin:0 0 12px}p{color:#c9c2e6;line-height:1.5}.p{font-size:14px;color:#a79fc9}.e{color:#ff8a8a}</style></head>
 <body><div class="c"><h1><img src="/icon.svg" width="34" height="34" style="vertical-align:middle;border-radius:9px;margin-right:8px">Pocketgeist</h1>
 <p>${echap(t.confirmer(nom))}</p><p class="p" id="att">${t.attente}</p>
-<script>const i=setInterval(async()=>{try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret){clearInterval(i);location.href=r.url}
+<script>let n=0;const i=setInterval(async()=>{if(++n>200){clearInterval(i);return}try{const r=await (await fetch("/authorize/etat?d=${demande}")).json();if(r.pret){clearInterval(i);location.href=r.url}
 if(r.fin){clearInterval(i);const a=document.getElementById("att");a.className="e";a.textContent=r.refusee?${JSON.stringify(t.refuse)}:${JSON.stringify(t.expire)}}}catch(e){}},2000)</script></div></body></html>`;
 
 async function autoriser(req, env, url) {
@@ -395,7 +422,7 @@ async function autoriser(req, env, url) {
     return html(PAGE(t, cache, "", nom, dem.d, /android|windows/i.test(req.headers.get("user-agent") || "")));
   }
   if (email !== undefined) { // avec le compte Pocketgeist : d'abord le code par e-mail, puis ce code
-    const adr = adresseNormale(email), ip = req.headers.get("cf-connecting-ip") || "";
+    const adr = adresseNormale(email), ip = reseau(req);
     const msg = { adresse: t.adresse, trop: t.compte_trop, envoi: t.compte_envoi, vide: t.compte_vide, code: t.faux };
     if (!adr) return html(PAGE(t, cache, t.adresse, nom, "", false), 400);
     if (code_compte === undefined) {
@@ -413,7 +440,7 @@ async function autoriser(req, env, url) {
     return Response.redirect(retour.toString(), 302);
   }
   const r = await rpc(registre(env), "/echanger_code", { code: String(code_tel || "").replace(/\s/g, ""), client_id: p.client_id,
-    redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom, ip: req.headers.get("cf-connecting-ip") || "" });
+    redirect_uri: p.redirect_uri, challenge: p.code_challenge, state: p.state, nom, ip: reseau(req) });
   if (!r.ok) return html(PAGE(t, cache, r.trop ? t.trop : t.faux, nom, "", /android|windows/i.test(req.headers.get("user-agent") || "")), r.trop ? 403 : 200);
   if (r.attente) {
     // l'appareil demande la confirmation à la personne ; la page attend sa réponse, puis repart vers l'appli de l'IA
@@ -471,7 +498,7 @@ const groupeDuCompte = (h) => "compte-" + h.slice(0, 32);
 // ---------------------------------------------------------------------------------------------------------------
 // Registre : appareils, clients OAuth, codes et jetons (un seul objet, stockage SQLite)
 export class Registre {
-  constructor(state) { this.s = state.storage; this.essais = new Map(); }
+  constructor(state) { this.s = state.storage; this.essais = new Map(); this.cadence = new Map(); }
   // Codes à 6 chiffres : on ne peut pas les deviner en essayant beaucoup (27/11/2026). Les essais par client ne
   // suffisent pas (n'importe qui peut créer des clients) : au plus ECHECS_GLOBAL codes faux par minute pour tout le
   // connecteur, et ECHECS_IP par adresse en 10 minutes sur la page de connexion ; au-delà, refus le temps que ça passe.
@@ -528,6 +555,13 @@ export class Registre {
     }
     await this.retirer(groupeDuCompte(app.compte), id);
     delete app.compte; await this.s.put("app:" + id, app);
+  }
+  /** L'appli d'IA qui se sert de cette connexion, et jusqu'à quand (son jeton de renouvellement). */
+  async noterIa(g, ia, expire) {
+    const grp = await this.s.get("groupe:" + g);
+    if (!grp || !grp.ias && grp.dernier && Object.keys(grp.dernier).length) return; // ancienne fiche : complétée par /comptes
+    grp.ias = { ...(grp.ias || {}), [ia || "Claude"]: expire };
+    await this.s.put("groupe:" + g, grp);
   }
   async appareilsDe(g) {
     const grp = await this.s.get("groupe:" + (g || ""));
@@ -590,6 +624,8 @@ export class Registre {
         if (!(await okApp())) return json({ ok: false });
         // l'appareil quitte toutes ses connexions ; une connexion sans appareil perd ses jetons (d'accès ET de
         // renouvellement : sinon l'appli Claude pourrait se reconnecter toute seule)
+        const moi = await this.s.get("app:" + d.id), cpt = moi.compte && (await this.s.get("compte:" + moi.compte));
+        const appareils = (cpt && cpt.appareils) || [d.id];
         await this.quitterCompte(d.id); // son compte Pocketgeist aussi
         for (const g of (await this.s.get("appgroupes:" + d.id)) || []) await this.retirer(g, d.id);
         await this.s.delete("appgroupes:" + d.id);
@@ -600,16 +636,26 @@ export class Registre {
         // la fiche de l'appareil (type, nom, empreinte du secret) est effacée aussi : rien ne reste de lui ici ;
         // l'appli oublie son identifiant et se réinscrit à neuf si son connecteur reste allumé (27/11/2026)
         await this.s.delete("app:" + d.id);
-        return json({ ok: true });
+        return json({ ok: true, appareils });
       }
       case "/comptes": {
         if (!(await okApp())) return json({ ok: false });
-        let n = ((await this.s.get("appgroupes:" + d.id)) || []).length;
-        const tout = await this.s.list({ prefix: "renouv:" });
-        for (const [, v] of tout) if (v.app === d.id && !v.groupe && v.expire > maintenant) n++;
-        // les applis d'IA qui peuvent piloter cet appareil en ce moment, pour que Pocketgeist les nomme
-        const siens = new Set((await this.s.get("appgroupes:" + d.id)) || []), ias = new Set();
-        for (const [, v] of tout) if (v.expire > maintenant && (v.app === d.id || siens.has(v.groupe))) ias.add(v.ia || "Claude");
+        // les applis d'IA de chaque connexion sont notées dans sa fiche (noterIa) : relire tous les jetons du connecteur à chaque
+        // demande coûtait le carré du nombre d'utilisateurs ; une connexion d'avant le 27/12/2026 est complétée une seule fois
+        const siens = (await this.s.get("appgroupes:" + d.id)) || [], ias = new Set();
+        let n = 0, tout = null;
+        for (const g of siens) {
+          const grp = await this.s.get("groupe:" + g);
+          if (!grp) continue;
+          n++;
+          if (!grp.ias) {
+            tout = tout || (await this.s.list({ prefix: "renouv:" }));
+            grp.ias = {};
+            for (const [, v] of tout) if (v.groupe === g && v.expire > maintenant) grp.ias[v.ia || "Claude"] = Math.max(v.expire, grp.ias[v.ia || "Claude"] || 0);
+            await this.s.put("groupe:" + g, grp);
+          }
+          for (const [nom, expire] of Object.entries(grp.ias)) if (expire > maintenant) ias.add(nom);
+        }
         return json({ ok: true, comptes: n, ias: [...ias] });
       }
       case "/client": {
@@ -711,6 +757,7 @@ export class Registre {
         await this.s.put("jeton:" + (await empreinte(acces)), { groupe, ia, expire: maintenant + DUREE_ACCES });
         if (d.client_id) { const cl = await this.s.get("client:" + d.client_id); if (cl && !cl.utilise) { cl.utilise = true; await this.s.put("client:" + d.client_id, cl); } }
         await this.s.put("renouv:" + (await empreinte(renouv)), { groupe, ia, expire: maintenant + DUREE_RENOUV });
+        await this.noterIa(groupe, ia, maintenant + DUREE_RENOUV);
         return json({ access_token: acces, token_type: "Bearer", expires_in: DUREE_ACCES, refresh_token: renouv });
       }
       case "/acces": {
@@ -721,6 +768,10 @@ export class Registre {
           if (!(await this.s.get("app:" + j.app))) return json({});
           j.groupe = await this.nouveauGroupe(j.app, "ancien-" + j.app); await this.s.put(k, j);
         }
+        // au plus APPELS_MINUTE par connexion : une IA en boucle ne consomme pas l'offre gratuite de tout le monde (en mémoire : rien à écrire)
+        const c = this.cadence.get(j.groupe), min = Math.floor(maintenant / 60);
+        if (!c || c.min !== min) { if (this.cadence.size > 5000) this.cadence.clear(); this.cadence.set(j.groupe, { min, n: 1 }); }
+        else if (++c.n > APPELS_MINUTE) return json({ trop: true });
         return (await this.s.get("groupe:" + j.groupe)) ? json({ groupe: j.groupe, ia: j.ia || "Claude" }) : json({});
       }
       // --- comptes Pocketgeist : codes envoyés par mail, appareils rattachés au compte
@@ -771,8 +822,9 @@ export class Registre {
         const cible = d.autre || d.id;
         const c = await this.s.get("compte:" + app.compte);
         if (!c || !c.appareils.includes(cible)) return json({ ok: false });
+        const appareils = c.appareils; // tous : leurs pages ouvertes se ferment (celui qui part y avait peut-être accès)
         await this.quitterCompte(cible);
-        return json({ ok: true });
+        return json({ ok: true, appareils });
       }
       case "/compte_renommer": { // soi-même, ou un autre appareil du même compte ; ce nom remplace celui d'avant partout
         if (!(await okApp())) return json({ ok: false });
@@ -892,7 +944,11 @@ export class Appareil {
       const ws = this.state.getWebSockets()[0];
       if (!ws) return json({ erreur: "L'appareil n'est pas connecté (Pocketgeist fermé, sans réseau, ou connecteur désactivé)." });
       const id = ++this.n;
-      const promesse = new Promise((ok) => { this.attente.set(id, ok); setTimeout(() => { if (this.attente.delete(id)) ok({ erreur: "Le téléphone ne répond pas." }); }, (delai || 60) * 1000); });
+      // minuteur annulé dès la réponse : en attente, il empêche l'objet de dormir et tout ce temps est compté dans l'offre gratuite
+      const promesse = new Promise((ok) => {
+        const m = setTimeout(() => { if (this.attente.delete(id)) ok({ erreur: "Le téléphone ne répond pas." }); }, (delai || 60) * 1000);
+        this.attente.set(id, (r) => { clearTimeout(m); ok(r); });
+      });
       ws.send(JSON.stringify({ id, method: methode, params: params || {} }));
       return json(await promesse);
     }
@@ -1165,8 +1221,8 @@ const ACTIONS_CONNEXION = {
 // son PC, qui relaie (27/11/2026). Rien à relier de plus ici ; l'accord se donne dans la bulle, comme pour le reste.
 const ACTIONS_NAVIGATEUR = ["ouvrir", "lire", "cliquer", "ecrire", "retour", "defiler", "touche", "onglets", "onglet",
   "nouvel_onglet", "fermer_onglet", "garder_onglet", "capture", "telecharger", "telechargements", "attendre",
-  "apercu_telephone", "a_toi", "question", "repondre", "terminer", "navigateurs"];
-ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question), texte (repondre : ta réponse à ce que la personne t'a écrit, affichée dans sa bulle). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin. Si le cloud a plusieurs navigateurs : quoi=navigateurs les liste (identifiant, nom, état), et le paramètre navigateur choisit lequel (un navigateur éteint s'allume tout seul).";
+  "apercu_telephone", "a_toi", "question", "dire", "terminer", "navigateurs"];
+ACTIONS_CONNEXION.navigateur = "Travaille dans le navigateur cloud de la personne (installé sur son serveur ; utile quand la bulle répond APPAREIL, ou pour une tâche web qu'elle veut voir faite ailleurs que sur son téléphone ou son PC). Paramètre quoi : " + ACTIONS_NAVIGATEUR.join(", ") + " ; puis selon quoi : adresse (ouvrir, nouvel_onglet), n ou texte (cliquer, telecharger), n ou champ et texte (ecrire), vers ou dy (defiler), nom (touche), jusqu_a et secondes (attendre), question et choix (question), texte (dire : ta réponse à ce que la personne t'a écrit, affichée dans sa bulle). cliquer, ecrire, retour, defiler et touche renvoient la page relue. « terminer » à la fin. Si le cloud a plusieurs navigateurs : quoi=navigateurs les liste (identifiant, nom, état), et le paramètre navigateur choisit lequel (un navigateur éteint s'allume tout seul).";
 const PROPS_CONNEXION = {
   appareil: { type: "string", description: "Facultatif : le nom de l'appareil à piloter, seulement si plusieurs appareils du même type sont reliés et que la personne a dit lequel. Sinon ne le mets pas : le bon appareil est choisi tout seul." },
   code: { type: "string", description: "Action relier : le code à 6 chiffres affiché par l'appareil." },
@@ -1244,7 +1300,7 @@ async function OUTIL(ctx) {
 }
 
 async function actionNavigateur(ctx, a) {
-  const quoi = String(a.quoi || "");
+  const quoi = a.quoi === "repondre" ? "dire" : String(a.quoi || ""); // ancien nom
   if (!ACTIONS_NAVIGATEUR.includes(quoi)) throw new Erreur("Donne « quoi » : " + ACTIONS_NAVIGATEUR.join(", ") + ".");
   const navigateur = String(a.navigateur || "");
   if (navigateur && !/^navigateur(-[0-9]{1,2})?$/.test(navigateur)) throw new Erreur("Navigateur inconnu : " + navigateur + " (quoi=navigateurs pour la liste).");
@@ -1364,7 +1420,7 @@ async function traiterMcp(m, ctx) {
       stub.__ia = nomIA(ctx);
       delete a.code; delete a.nom;
       const res = genre === "pc" ? await appelPc(stub, action, a) : await appelTelephone(stub, "telephone_" + action, a);
-      await rpc(registre(ctx.env), "/dernier", { groupe: ctx.groupe, id: c.a.id, genre }).catch(() => {});
+      if (!c.a.dernier || !c.a.dernier_tous) await rpc(registre(ctx.env), "/dernier", { groupe: ctx.groupe, id: c.a.id, genre }).catch(() => {});
       // l'appareil ne peut pas deviner que la tâche est finie : l'IA doit le dire (sinon la bulle attend pour rien)
       // (le PC ajoute lui-même ce rappel)
       if (genre === "telephone" && action !== "terminer") res.content.push({ type: "text", text: "Quand la tâche est finie, appelle l'action « terminer »." });
@@ -1403,7 +1459,9 @@ const MORCEAU = 512 * 1024; // un message WebSocket de Cloudflare fait au plus 1
 const ENTETES_RETIRES = ["cookie", "authorization", "host", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "x-forwarded-for", "x-real-ip", "x-pg-chemin", "x-pg-base", "x-pg-appareil"];
 
 export class Tunnel {
-  constructor(state) { this.state = state; this.s = state.storage; this.n = 1; this.reps = new Map(); this.ouvertures = new Map(); }
+  constructor(state) { this.state = state; this.s = state.storage; this.n = 1; this.reps = new Map(); this.ouvertures = new Map();
+    // le « ping » de 30 s du kit est rendu sans réveiller l'objet (les trois clients ignorent ce texte)
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
   source() { return this.state.getWebSockets("source")[0]; }
   async fetch(req) {
     const url = new URL(req.url);
@@ -1421,6 +1479,11 @@ export class Tunnel {
       return json({ jeton });
     }
     if (url.pathname === "/en_ligne") return json({ ok: !!this.source() });
+    if (url.pathname === "/sessions_effacer") {
+      for (const [k] of await this.s.list({ prefix: "session:" })) await this.s.delete(k);
+      for (const v of this.state.getWebSockets("v")) try { v.close(1008, "accès retiré"); } catch {}
+      return json({ ok: true });
+    }
     // une requête d'un appareil du compte : sa session d'abord
     const cookie = (req.headers.get("cookie") || "").match(/(?:^|;\s*)pgc=([^;]+)/);
     const sess = cookie && (await this.s.get("session:" + (await empreinte(cookie[1]))));
@@ -1433,7 +1496,7 @@ export class Tunnel {
     entetes["x-pg-appareil"] = encodeURIComponent(sess.de || "");   // qui regarde (posé ici seulement, jamais par le client)
     const id = this.n++;
     if ((req.headers.get("upgrade") || "").toLowerCase() === "websocket") {
-      const ok = new Promise((r) => { this.ouvertures.set(id, r); setTimeout(() => r(false), 15000); });
+      const ok = new Promise((r) => { const m = setTimeout(() => r(false), 15000); this.ouvertures.set(id, (v) => { clearTimeout(m); r(v); }); });
       src.send(trame(T.WS_OUVRIR, id, JSON.stringify({ chemin, entetes })));
       const rep = await ok;
       this.ouvertures.delete(id);
@@ -1451,13 +1514,15 @@ export class Tunnel {
         for (let i = 0; i < value.length; i += MORCEAU) src.send(trame(T.REQ_MORCEAU, id, value.subarray(i, i + MORCEAU))); }
     }
     src.send(trame(T.REQ_FIN, id));
-    const r = await Promise.race([debut, new Promise((ok) => setTimeout(() => ok(null), 60000))]);
+    let m;
+    const r = await Promise.race([debut, new Promise((ok) => { m = setTimeout(() => ok(null), 60000); })]);
+    clearTimeout(m);
     if (!r) { this.reps.delete(id); return new Response("Pas de réponse de l'appareil.", { status: 504 }); }
     if (r.erreur) return new Response(r.erreur, { status: 502 });
     const h = new Headers();
     for (const [k, v] of Object.entries(r.entetes || {})) {
       const kl = k.toLowerCase();
-      if (["set-cookie", "content-length", "transfer-encoding", "connection"].includes(kl)) continue;
+      if (["set-cookie", "content-length", "transfer-encoding", "connection", "service-worker-allowed", "clear-site-data"].includes(kl)) continue;
       // une redirection vers « /… » reste sous l'adresse de ce cloud
       h.set(k, kl === "location" && v.startsWith("/") && !v.startsWith("//") ? base + v : v);
     }

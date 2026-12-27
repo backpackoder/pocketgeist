@@ -46,7 +46,9 @@ def _identite() -> dict:
     from windows_mcp.pocketgeist.assistant import _dpapi
 
     try:
-        return json.loads(_dpapi(FICHIER.read_bytes(), False).decode())
+        i = json.loads(_dpapi(FICHIER.read_bytes(), False).decode())
+        # l'identifiant d'un connecteur ne vaut rien chez un autre : adresse changée, nouvelle inscription
+        return i if i.get("adresse", ADRESSE_COMMUNE) == adresse() else {}
     except Exception:
         return {}
 
@@ -113,7 +115,7 @@ def _inscrire() -> None:
         return
     r = _appel("/appareil/inscription", False, {"genre": "pc", "nom": nom_du_pc()})
     _pg.DOSSIER.mkdir(exist_ok=True)
-    FICHIER.write_bytes(_dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"]}).encode(), True))
+    FICHIER.write_bytes(_dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"], "adresse": adresse()}).encode(), True))
 
 
 def code() -> str:
@@ -126,18 +128,23 @@ def code() -> str:
 _comptes = {"n": None, "a": 0.0}
 
 
+def _lire_comptes() -> None:
+    try:
+        rep = _appel("/appareil/comptes", True)
+        _comptes["n"] = int(rep.get("comptes", 0))
+        _comptes["ias"] = [str(x)[:20] for x in rep.get("ias") or []]
+    except Exception as e:
+        ignoree("connecteur.comptes", e)
+
+
 def comptes() -> int | None:
     """Connexions d'applis d'IA reliées à ce PC (None : inconnu) ; demandé au connecteur au plus toutes les 60 s."""
     if not _identite().get("id"):
         return 0
     if time.time() - _comptes["a"] > 60:
         _comptes["a"] = time.time()
-        try:
-            rep = _appel("/appareil/comptes", True)
-            _comptes["n"] = int(rep.get("comptes", 0))
-            _comptes["ias"] = [str(x)[:20] for x in rep.get("ias") or []]
-        except Exception as e:
-            ignoree("connecteur.comptes", e)
+        # à part : l'état de la fenêtre l'appelle chaque seconde, et sans réseau tout Pocketgeist se figeait jusqu'à 20 s
+        threading.Thread(target=_lire_comptes, name="pocketgeist-comptes", daemon=True).start()
     return _comptes["n"]
 
 
@@ -232,12 +239,32 @@ def revoquer() -> None:
     _pg.regler(compte="")  # la fiche effacée quitte aussi le compte  # le connecteur ferme la liaison : la boucle se réinscrit à la reconnexion
 
 
+_liaison: dict = {"ws": None, "boucle": None}  # la liaison ouverte, pour pouvoir la fermer d'ici
+
+
+def _fermer_liaison() -> None:
+    """Coupe la liaison tout de suite : sans ça, elle ne s'arrêtait qu'au message suivant (un réglage sans effet visible)."""
+    ws, boucle = _liaison["ws"], _liaison["boucle"]
+    if ws is not None and boucle is not None and boucle.is_running():
+        asyncio.run_coroutine_threadsafe(ws.close(), boucle)
+
+
+def changer_adresse(v: str) -> None:
+    """Un autre connecteur (vide : celui de Pocketgeist) : la liaison repart à la nouvelle adresse, avec son identifiant à lui."""
+    if v == str(_pg.R.get("connecteur_adresse") or ""):
+        return
+    _pg.regler(connecteur_adresse=v)
+    _comptes.update(n=None, a=0.0)
+    _fermer_liaison()
+
+
 def regler(actif_: bool) -> None:
     _pg.regler(connecteur_actif=bool(actif_))
     if actif_:
         demarrer()
     else:
         _arret.set()
+        _fermer_liaison()
 
 
 def demarrer() -> None:
@@ -263,6 +290,7 @@ async def _boucle() -> None:
             url = adresse().replace("https://", "wss://") + "/appareil/ws"
             async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {i['id']}:{i['secret']}"},
                                           user_agent_header=NAVIGATEUR, ping_interval=None, max_size=20 * 1024 * 1024) as ws:
+                _liaison.update(ws=ws, boucle=asyncio.get_running_loop())
                 etat.update(connecte=True, erreur="", depuis=time.time())
                 attente = 2
                 vie = asyncio.create_task(_garder_en_vie(ws))
@@ -275,6 +303,7 @@ async def _boucle() -> None:
                             continue
                         asyncio.create_task(_traiter(ws, message, clients))
                 finally:
+                    _liaison["ws"] = None
                     vie.cancel()
                     for c in clients.values():
                         try:

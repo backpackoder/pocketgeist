@@ -274,6 +274,8 @@ class Seance:
         self.rebours_fin = 0.0
         self.refus_a = 0.0
         self.accepte_a = 0.0
+        self.accepte_distant_a = 0.0    # ✓ donné à une demande du navigateur du cloud
+        self._accord_pour: str | None = None  # session de l'IA à qui ✓ a été donné
         self.raison_demande = ""        # pourquoi l'IA demande à piloter (affiché avec ✓ / ✕)
         self.pilote: str | None = None  # session de l'IA qui pilote
         self.nom_ia = ""
@@ -451,8 +453,13 @@ class Seance:
             with self._verrou:
                 pilote = self.pilote
                 # une séance sur l'appareil distant n'est pas un accord pour ce PC : une IA locale attend sa fin (audit du 14/11/2026)
-                distante = self.distant and (self.active() or self.demande_en_cours())
-                if not distante and (pilote is None or pilote == sid or not (self.active() or self.demande_en_cours())):
+                maintenant = time.monotonic()
+                distante = self.distant and (self.active() or self.demande_en_cours() or maintenant - self.accepte_distant_a < 15)
+                # ✓ vient d'être touché pour l'IA qui demandait : une autre ne prend pas sa place avant qu'elle ait ouvert sa séance
+                accordee = self._reponse is True and maintenant - self.accepte_a < EXPIRATION_DEMANDE
+                if not distante and (pilote is None or pilote == sid or not (self.active() or self.demande_en_cours() or accordee)):
+                    if self.distant:  # l'ancienne séance du cloud est finie : mes gestes comptent de nouveau pour ce PC
+                        self.distant = False
                     self.pilote = sid
                     break
             if not prevenu:
@@ -528,7 +535,7 @@ class Seance:
         with self._demande_en_cours:  # une seule demande à la fois, même si plusieurs outils arrivent ensemble
             if self.active():
                 return
-            if self._reponse is True and time.monotonic() - self.accepte_a < EXPIRATION_DEMANDE:
+            if self._reponse is True and self._accord_pour == self.pilote and time.monotonic() - self.accepte_a < EXPIRATION_DEMANDE:
                 return self._ouvrir()  # ✓ touché pendant que l'IA rappelait l'outil
             # ■ : on coupe une boucle automatique, mais la personne peut redemander tout de suite dans la conversation
             # (120 s bloquaient toute nouvelle demande, sans rien afficher : journal du 05/11/2026)
@@ -616,9 +623,11 @@ class Seance:
             from windows_mcp.pocketgeist import distant
 
             distant.repondre("oui")
+            self.accepte_distant_a = time.monotonic()
         self.reprise_a = self.dernier_mouvement = time.monotonic()
         self.retrait = True
-        self._reponse = True
+        self._reponse = None if self.distant else True  # un ✓ pour le navigateur du cloud n'ouvre rien sur ce PC
+        self._accord_pour = self.pilote                 # et un ✓ ne vaut que pour l'IA qui a demandé
         self.accepte_a = time.monotonic()
         self.demande = False
 

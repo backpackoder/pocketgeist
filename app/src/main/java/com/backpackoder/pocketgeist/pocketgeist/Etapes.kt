@@ -44,7 +44,7 @@ object Etapes {
         val l = ArrayList<Etape>()
         fun s(id: Int) = a.getString(id)
         val a11y = accessibiliteActive(a)
-        val prefs = a.getSharedPreferences("pocketgeist", android.content.Context.MODE_PRIVATE)
+        val prefs = a.getSharedPreferences(Coupures.PREFS, android.content.Context.MODE_PRIVATE)
         fun essai(n: Int) = prefs.edit().putInt("a11y_essai", n).apply()
         // appli téléchargée depuis un navigateur : Android grise l'accessibilité (« Paramètre restreint ») et n'ajoute
         // « Autoriser les paramètres restreints » à la fiche de l'appli qu'APRÈS ce premier refus (vérifié le 27/11/2026). Il ne
@@ -55,10 +55,11 @@ object Etapes {
             val activer = Etape(s(if (coupure) R.string.pg_coupure_remettre else R.string.pg_guide_a11y), "♿  " + s(R.string.pg_guide_a11y_bouton)) {
                 essai(1); a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             val debloquer = Etape(s(R.string.pg_guide_restreint_etape), "📱  " + s(R.string.pg_guide_restreint_bouton)) { essai(2); fiche(a) }
-            l += ordreAccessibilite(prefs.getInt("a11y_essai", 0), !coupure && parametresRestreints(a), activer, debloquer)
+            l += ordreAccessibilite(prefs.getInt("a11y_essai", 0), parametresRestreints(a), activer, debloquer)
         }
         // le téléphone a déjà coupé l'appli : le réglage du fabricant qui l'évite (une fois ouvert, l'étape disparaît)
-        Coupures.demarrageAuto(a)?.let { i -> l += Etape(s(R.string.pg_coupure_etape), "✓  " + s(R.string.pg_guide_autoriser)) { Coupures.demarrageAutoVu(a); a.startActivity(i) } }
+        Coupures.demarrageAuto(a)?.let { i -> l += Etape(s(R.string.pg_coupure_etape), "✓  " + s(R.string.pg_guide_autoriser)) {
+            try { a.startActivity(i); Coupures.demarrageAutoVu(a) } catch (e: Exception) { Journal.ignoree("Etapes.demarrageAuto", e); fiche(a) } } }
         val pm = a.getSystemService(android.os.PowerManager::class.java)
         if (pm != null && !pm.isIgnoringBatteryOptimizations(a.packageName)) l += Etape(s(R.string.pg_guide_batterie), "✓  " + s(R.string.pg_guide_autoriser)) {
             try { a.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${a.packageName}"))) }

@@ -56,6 +56,7 @@ MESSAGERIES = {"telegram.exe", "discord.exe", "slack.exe", "teams.exe", "ms-team
                "thunderbird.exe", "signal.exe", "messenger.exe"}
 TITRES_MESSAGERIES = ("whatsapp", "messenger", "telegram", "teams", "signal")  # applis du Store (applicationframehost.exe)
 TOUCHES_VALIDER = {"enter", "return", "numpadenter"}
+TOUCHES_SUPPRIMER = {"delete", "del", "suppr", "supr"}
 
 
 def premier_plan() -> tuple[str, str]:
@@ -383,6 +384,16 @@ def _envoi_clavier(nom: str, args: dict, touches: str, fenetres: list[tuple[str,
         nom == "MultiEdit" and any("\n" in t or "\r" in t for t in _textes_multiedit(args))) or (
         nom == "Shortcut" and bool(cles & TOUCHES_VALIDER) and cles - TOUCHES_VALIDER != {"shift"})
     espace = nom == "Shortcut" and cles == {"space"}
+    # Suppr, Maj+Suppr (et Ctrl+D dans l'Explorateur) sur des fichiers ou des messages choisis : ça supprime, comme le bouton
+    # (27/12/2026) ; dans un champ de texte, ça n'efface que du texte
+    efface = nom == "Shortcut" and (cles & TOUCHES_SUPPRIMER and cles <= TOUCHES_SUPPRIMER | {"shift", "ctrl"} or cles == {"ctrl", "d"})
+    if efface:
+        for programme, titre in fenetres:
+            if programme == "explorer.exe" or (cles & TOUCHES_SUPPRIMER and _sorte_envoi(programme, titre) == "messagerie"):
+                focus = _focus_bouton()
+                if focus is None or focus[0] not in CHAMPS:
+                    return texte_touche(touches)
+        return None
     if not (entree or espace):
         return None
     if nom == "Shortcut":

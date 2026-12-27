@@ -117,10 +117,10 @@ object MiseAJour {
             if (v == null) { changer(Etat.A_JOUR); effacerErreur(c); return }
             changer(Etat.DISPONIBLE)
             if (!installer) return
-            if (Pilotage.seanceOuverte || Pilotage.demandeAccord) { Journal.note("maj_remise", "raison" to "seance"); return }
+            if (Pilotage.occupe()) { Journal.note("maj_remise", "raison" to "seance"); return }
             changer(Etat.TELECHARGEMENT)
             val apk = telecharger(c, v)
-            if (Pilotage.seanceOuverte || Pilotage.demandeAccord) { changer(Etat.DISPONIBLE); return }
+            if (Pilotage.occupe()) { changer(Etat.DISPONIBLE); return }
             changer(Etat.INSTALLATION)
             Journal.note("maj_installation", "version" to v.nom)
             installerApk(c, apk)

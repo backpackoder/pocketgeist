@@ -29,7 +29,7 @@ class QuestionActivity : AppCompatActivity() {
     private val surveiller = object : Runnable {
         override fun run() {
             val attend = Pilotage.questionEtat == "attente"
-            if (!Pilotage.seanceOuverte && !Pilotage.demandeAccord && !attend) {
+            if (!Pilotage.occupe() && !attend) {
                 Toast.texte(this@QuestionActivity, getString(R.string.pg_echanges_aucune)); finish(); return
             }
             // une nouvelle question, ou la question répondue ailleurs : la page se met à jour (sans perdre ce que j'écris)
@@ -67,7 +67,7 @@ class QuestionActivity : AppCompatActivity() {
         val attend = Pilotage.questionEtat == "attente"
         attenteVue = attend
         echangesVus = Pilotage.echanges.size
-        val enSeance = Pilotage.seanceOuverte || Pilotage.demandeAccord
+        val enSeance = Pilotage.occupe()
         // les échanges avec l'IA (26/11/2026) : ce qui m'attend en haut, un seul champ pour répondre ou lui écrire
         val etat = when {
             attend -> getString(R.string.pg_echanges_attend, qui)

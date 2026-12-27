@@ -26,7 +26,7 @@ pw = None
 
 # La séance, suivie par la bulle du téléphone. C'est le téléphone qui vient ici (il est souvent derrière une box ou en 4G).
 cv = threading.Condition()
-S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "a_toi_zone": None, "reponse": None,
+S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "a_toi_zone": None, "a_toi_num": 0, "reponse": None,
      "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None,
      "reponse_ia": None}  # la réponse de l'IA à ce que la personne lui a écrit : {"num", "texte"} (18/12/2026)
 
@@ -139,7 +139,9 @@ def suivre_zone(noms):
 
 
 def a_toi(texte, nom=None):
-    changer(pause="a_toi", a_toi=(texte or "").strip()[:300], a_toi_zone=None)
+    texte = (texte or "").strip()[:300]
+    if not (S["pause"] == "a_toi" and S["a_toi"] == texte):   # sinon l'IA rappelle seulement pour attendre encore
+        changer(pause="a_toi", a_toi=texte, a_toi_zone=None, a_toi_num=S["a_toi_num"] + 1)
     noms, fin = noms_du_geste(texte, nom), time.time() + ATTENTE
     while S["pause"] == "a_toi" and time.time() < fin:
         if noms:
@@ -184,6 +186,7 @@ def question(texte, choix, retirer=False):
             return {"reponse": "PAUSE: pas encore de réponse. Rappelle le même outil avec la même question pour attendre encore "
                                "(ou retirer=true si la personne t'a répondu dans la conversation)."}
         if S["arret"] or S["etat"] != "accepte":
+            S["arret"] = 0.0   # l'IA vient de l'apprendre : la prochaine demande de la personne repart normalement
             raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
         r, S["reponse_question"] = S["reponse_question"], None
     return {"reponse": "Réponse de la personne : " + (r or "(vide)") + "\nContinue la tâche avec cette réponse."}
@@ -254,7 +257,7 @@ def suivre(depuis):
         while S["version"] == depuis and time.time() < fin:  # après un redémarrage du serveur, la version repart de 0 : on répond tout de suite
             cv.wait(1)
         S["vu"] = time.time()
-        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
+        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "a_toi_num", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
 
 
 # Playwright ne supporte qu'un fil : toutes les actions passent par celui-ci
@@ -474,10 +477,15 @@ def libelle_sensible(texte):
     return bool(texte) and bool(MOTS_SENSIBLES.match(str(texte).strip().rstrip(".…! ").strip()))
 
 
+BOUTON = "button,a,input,summary,label,[role=button],[role=menuitem],[onclick]"
+
+
 def sensible(e):
-    """Le libellé du bouton (texte, aria-label, valeur, titre) envoie, paie, supprime ou publie."""
+    """Le libellé du bouton (texte, aria-label, valeur, titre) envoie, paie, supprime ou publie. L'icône ou le texte posé dans
+    un bouton compte comme ce bouton (27/12/2026 : cliquer sur l'icône d'un bouton Payer passait à côté)."""
     try:
-        t = e.evaluate("x => [x.innerText, x.getAttribute('aria-label'), x.value, x.title].filter(Boolean).map(s => String(s).trim())")
+        t = e.evaluate("""(x, sel) => { const l = [x, x.closest && x.closest(sel)].filter(Boolean);
+          return l.flatMap(y => [y.innerText, y.getAttribute('aria-label'), y.value, y.title]).filter(Boolean).map(s => String(s).trim()) }""", BOUTON)
     except Exception:
         return False
     return any(libelle_sensible(x) for x in t)
@@ -485,8 +493,71 @@ def sensible(e):
 
 def connexion(e):
     """Un bouton qui valide un formulaire avec un mot de passe : se connecter à un compte."""
-    return e.evaluate("""x => { const f = x.closest('form') || document;
-      return !!f.querySelector('input[type=password]') && (x.type === 'submit' || x.tagName === 'BUTTON'); }""")
+    return e.evaluate("""(x, sel) => { const b = (x.closest && x.closest(sel)) || x; const f = b.closest('form') || b.ownerDocument;
+      return !!f.querySelector('input[type=password]') && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button'); }""", BOUTON)
+
+
+def verifier_bouton(e, r):
+    """Avant tout clic de l'IA, quelle que soit l'action qui clique (cliquer, cliquer_ici, telecharger, touche)."""
+    if e is None:
+        return
+    if not r["envoi_ia"] and sensible(e):
+        raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
+                    "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
+    if not r["connexion_ia"] and connexion(e):
+        raise Refus("CONNEXION_PROTEGEE: se connecter à un compte est réservé à la personne (À toi).")
+
+
+def element_sous(p, x, y):
+    """L'élément sous un point de la page, en descendant dans les cadres intégrés (un paiement est souvent dans un cadre)."""
+    cadre = p
+    for _ in range(5):
+        e = cadre.evaluate_handle("([x, y]) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const f = e.shadowRoot.elementFromPoint(x, y); if (!f || f === e) break; e = f } return e }", [x, y]).as_element()
+        dedans = e.content_frame() if e is not None and e.evaluate("e => e.tagName === 'IFRAME' || e.tagName === 'FRAME'") else None
+        if dedans is None:
+            return e
+        r = e.evaluate("e => { const r = e.getBoundingClientRect(); return [r.left + e.clientLeft, r.top + e.clientTop] }")
+        x, y, cadre = x - r[0], y - r[1], dedans
+    return e
+
+
+def element_actif(p):
+    """L'élément qui a le clavier, en descendant dans les cadres intégrés."""
+    cadre, e = p, None
+    for _ in range(5):
+        e = cadre.evaluate_handle("() => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; return e }").as_element()
+        dedans = e.content_frame() if e is not None and e.evaluate("e => e.tagName === 'IFRAME' || e.tagName === 'FRAME'") else None
+        if dedans is None:
+            return e
+        cadre = dedans
+    return e
+
+
+def verifier_entree(p, r, espace=False):
+    """Entrée (touche, ou retour à la ligne tapé) : elle vaut un clic sur le bouton qui a le focus, valide un formulaire, ou
+    envoie un message. Permise dans un champ de recherche, et partout où rien ne s'envoie."""
+    e = element_actif(p)
+    if e is None:
+        return
+    champ = e.evaluate("""e => { const t = (e.type || '').toLowerCase(), ed = e.isContentEditable || e.tagName === 'TEXTAREA' || e.getAttribute('role') === 'textbox';
+      const saisie = ed || (e.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image', 'checkbox', 'radio'].includes(t));
+      const ind = [t, e.getAttribute('role'), e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.form && e.form.getAttribute('role'), e.form && e.form.action].join(' ');
+      return {saisie, passe: !!(e.form || e.tagName === 'INPUT') && !!(e.form || e.ownerDocument).querySelector('input[type=password]'), recherche: /search|recherch|busc|combobox|\\bq\\b/i.test(ind)} }""")
+    if not champ["saisie"]:
+        return verifier_bouton(e, r)   # un bouton a le focus : Entrée ou Espace vaut un clic
+    if espace:
+        return
+    if champ["passe"] and not r["connexion_ia"]:
+        raise Refus("CONNEXION_PROTEGEE: valider une page de connexion est réservé à la personne (À toi).")
+    if champ["recherche"] or r["envoi_ia"]:
+        return
+    # le bouton du formulaire ; sans formulaire, un bouton « Envoyer » visible dans la page
+    libelles = e.evaluate("""e => { const zone = e.form || e.ownerDocument;
+      return [...zone.querySelectorAll('button,input[type=submit],input[type=image],[role=button]')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.height }).slice(0, 400)
+        .flatMap(b => [b.innerText, b.getAttribute('aria-label'), b.value, b.title]).filter(Boolean).map(s => String(s).trim()) }""")
+    if any(libelle_sensible(x) for x in libelles):
+        raise Refus("ENVOI_PROTEGE: Entrée enverrait ce message ou validerait ce formulaire : c'est réservé à la personne "
+                    "(À toi, en lui disant sur quoi appuyer). Pour aller à la ligne dans un message : Shift+Enter.")
 
 
 def decrire(action, d, p):
@@ -534,11 +605,7 @@ def faire(action, d):
         return lire(p)
     if action == "cliquer":
         e = element(p, par_texte(p, d))
-        if connexion(e) and not r["connexion_ia"]:
-            raise Refus("CONNEXION_PROTEGEE: se connecter à un compte est réservé à la personne (À toi).")
-        if sensible(e) and not r["envoi_ia"]:
-            raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
-                        "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
+        verifier_bouton(e, r)
         e.click(timeout=10000)
         p.wait_for_load_state("domcontentloaded", timeout=15000)
         return lire(p)
@@ -563,13 +630,7 @@ def faire(action, d):
         return lire(p)
     if action == "cliquer_ici":  # comme un doigt ou une souris : un clic à un endroit de l'écran (x, y de la capture)
         x, y = float(d["x"]), float(d["y"])
-        e = p.evaluate_handle("([x, y]) => document.elementFromPoint(x, y)", [x, y]).as_element()
-        if e is not None:
-            if connexion(e) and not r["connexion_ia"]:
-                raise Refus("CONNEXION_PROTEGEE: se connecter à un compte est réservé à la personne (À toi).")
-            if sensible(e) and not r["envoi_ia"]:
-                raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
-                            "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
+        verifier_bouton(element_sous(p, x, y), r)
         p.mouse.click(x, y)
         try:
             p.wait_for_load_state("domcontentloaded", timeout=8000)
@@ -579,6 +640,8 @@ def faire(action, d):
     if action == "taper":  # comme un clavier : tape le texte là où se trouve le curseur (listes, calendriers, champs spéciaux)
         if p.evaluate("() => !!document.activeElement && document.activeElement.type === 'password'") and not r["mdp_ia"]:
             raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
+        if re.search(r"[\r\n]", str(d.get("texte", ""))):   # un retour à la ligne presse Entrée
+            verifier_entree(p, r)
         p.keyboard.type(str(d.get("texte", "")), delay=40)
         return lire(p)
     if action == "choisir":  # une liste déroulante : choisit l'option par son texte (ou sa valeur)
@@ -600,13 +663,9 @@ def faire(action, d):
         nom = str(d.get("nom") or "")
         if nom not in TOUCHES and not re.fullmatch(r"((Control|Alt|Shift|Meta)\+)*([^\s+]|F\d{1,2}|[A-Z][A-Za-z]+)", nom):
             raise Refus("Touche inconnue : " + ", ".join(sorted(TOUCHES)) + ", une lettre ou un chiffre, avec Control+ / Shift+ / Alt+ si besoin.")
-        if nom.split("+")[-1] in ("Enter", "Return") and not r["connexion_ia"] and p.evaluate("() => !!document.querySelector('input[type=password]')"):
-            raise Refus("CONNEXION_PROTEGEE: valider une page de connexion est réservé à la personne (À toi).")
-        if nom.split("+")[-1] in ("Enter", "Return", "Space", " ") and not r["envoi_ia"]:
-            focus = p.evaluate_handle("() => document.activeElement").as_element()
-            if focus is not None and sensible(focus):  # Entrée sur « Envoyer » vaut un clic sur « Envoyer »
-                raise Refus("ENVOI_PROTEGE: ce bouton envoie, paie, supprime ou publie quelque chose : c'est réservé à la personne "
-                            "(À toi, en lui disant sur quoi appuyer). N'essaie pas un autre chemin pour le même envoi.")
+        fin = nom.split("+")[-1]
+        if fin in ("Enter", "Return") and "Shift" not in nom.split("+") or fin in ("Space", " "):
+            verifier_entree(p, r, espace=fin in ("Space", " "))
         p.keyboard.press(nom)
         try:
             p.wait_for_load_state("domcontentloaded", timeout=8000)
@@ -640,6 +699,7 @@ def faire(action, d):
         return {"ok": True, "garde": p.title()[:80]}
     if action == "telecharger":  # clique sur un lien ou un bouton qui télécharge un fichier, et attend le fichier
         e = element(p, par_texte(p, d))
+        verifier_bouton(e, r)
         avant = set(os.listdir(TELECHARGEMENTS)) if os.path.isdir(TELECHARGEMENTS) else set()
         c = p.context.new_cdp_session(p)
         try:
@@ -690,7 +750,7 @@ AIDE = {
         "fichier": {"nom": "…"}, "effacer_telechargement": {"nom": "…", "sha256": "…"},
         "attendre": {"jusqu_a": "un bout d'adresse ou de texte de la page", "secondes": "230 au plus"},
         "apercu_telephone": {"adresse": "…", "toute_la_page": False, "appareil": "Pixel 7 (ou iPhone 13…)"},
-        "a_toi": {"texte": "le geste à faire par la personne", "element": "le texte exact du bouton à toucher (la bulle s'écarte s'il est dessous)"}, "question": {"question": "…", "choix": ["…"]}, "repondre": {"texte": "ta réponse à ce qu'elle t'a écrit"}, "terminer": {},
+        "a_toi": {"texte": "le geste à faire par la personne", "element": "le texte exact du bouton à toucher (la bulle s'écarte s'il est dessous)"}, "question": {"question": "…", "choix": ["…"]}, "dire": {"texte": "ta réponse à ce qu'elle t'a écrit"}, "terminer": {},
     },
     "conseils": ["cliquer, ecrire, retour, defiler, touche renvoient déjà la page relue : pas besoin de lire après.",
                  "Comme un humain quand un élément ne se laisse pas faire (calendrier, case dans un cadre, bouton dessiné) : capture, puis cliquer_ici x y et taper ; une liste déroulante : choisir.",
@@ -721,7 +781,7 @@ class Requete(BaseHTTPRequestHandler):
                 messages, S["messages"] = S.get("messages") or [], []
             corps = dict(corps, message_de_la_personne=" / ".join(messages),
                          consigne_message="La personne t'a écrit depuis sa bulle : tiens-en compte avant de continuer. Si elle te pose "
-                                          "une question ou attend un mot de toi, réponds-lui avec l'action « repondre » (texte) : ta réponse "
+                                          "une question ou attend un mot de toi, réponds-lui avec l'action « dire » (texte) : ta réponse "
                                           "s'affiche dans sa bulle (elle ne voit pas forcément ta conversation).")
         data = json.dumps(corps, ensure_ascii=False).encode()
         self.send_response(code)
@@ -743,7 +803,7 @@ class Requete(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(n) or b"{}")
             if action == "suivre":
                 return self.repondre(200, suivre(int(d.get("depuis", 0))))
-            if action == "repondre":
+            if action == "repondre" and d.get("quoi"):   # les boutons de la bulle ; sans « quoi », c'est l'IA (ancien nom de « dire »)
                 repondre_bulle(d.get("quoi"), str(d.get("par") or ""), d.get("texte"))
                 noter("bulle_" + str(d.get("quoi")), True)
                 return self.repondre(200, {"ok": True})
@@ -761,7 +821,7 @@ class Requete(BaseHTTPRequestHandler):
                 return self.repondre(200 if ok else 500, res if ok else {"erreur": str(res)[:200]})
             if action == "aide":
                 return self.repondre(200, AIDE)
-            if action == "repondre":  # l'IA répond à ce que la personne lui a écrit : affiché dans sa bulle (18/12/2026)
+            if action in ("dire", "repondre"):  # l'IA répond à ce que la personne lui a écrit : affiché dans sa bulle (18/12/2026)
                 texte_ia = str(d.get("texte") or "").strip()[:2000]
                 if S["etat"] != "accepte" or not texte_ia:
                     return self.repondre(200, {"ok": False, "raison": "pas de séance" if texte_ia else "texte vide"})

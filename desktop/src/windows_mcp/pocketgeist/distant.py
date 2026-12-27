@@ -125,6 +125,8 @@ def appel_ia(action: str, donnees: dict, navigateur: str = "") -> dict:
         return {"erreur": "Ce PC n'est pas relié à Mon cloud : seul le navigateur principal est joignable."}
     if not copie and not relie():
         return {"erreur": "Aucun navigateur cloud réglé sur ce PC."}
+    if action == "repondre":  # ancien nom : « repondre » est celui des boutons de la bulle
+        action = "dire"
     if not re.fullmatch(r"[a-z_/]{1,40}", action or "") or action in ("suivre", "repondre", "vue/defiler"):
         return {"erreur": f"Action refusée : {action}"}
     try:
@@ -279,12 +281,16 @@ def _appliquer(r: dict) -> None:
         for t in nouvelles:
             s.annoncer(t)
         _vu["annonces"] = list(r.get("annonces") or [])
-        if r.get("pause") == "a_toi" and r.get("a_toi") != _vu["a_toi"]:
-            _vu["a_toi"] = r.get("a_toi") or ""
+        # un « À toi » redemandé avec le même texte compte comme un nouveau (numéro donné par le serveur, 27/12/2026)
+        cle = f"{r.get('a_toi_num', '')}|{r.get('a_toi') or ''}" if r.get("pause") == "a_toi" else ""
+        if not cle:
+            _vu["a_toi"] = ""
+        if cle and cle != _vu["a_toi"]:
+            _vu["a_toi"] = cle
             from windows_mcp.pocketgeist import sons
 
             sons.a_toi()
-            s.a_toi_texte = _vu["a_toi"].strip().rstrip(".")[:300]
+            s.a_toi_texte = (r.get("a_toi") or "").strip().rstrip(".")[:300]
             s.consigner(_pg.texte(f"À toi : {s.a_toi_texte}", f"Your turn: {s.a_toi_texte}", f"Te toca: {s.a_toi_texte}"))
             s.a_toi_ouvert = False  # ▶ de la bulle : « j'y vais » (ouvre l'écran du NAS), puis « J'ai fini »
             s.pause = "a_toi"
@@ -298,7 +304,6 @@ def _appliquer(r: dict) -> None:
             s.retirer_question()
         elif r.get("pause") is None and s.pause in ("a_toi", "manuelle"):
             s.pause = None
-            _vu["a_toi"] = ""
         elif r.get("pause") == "manuelle" and s.pause is None:
             s.pause = "manuelle"
     elif _vu["en_seance"]:  # fini, refusé ou arrêté, ici ou ailleurs

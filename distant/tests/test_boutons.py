@@ -1,0 +1,87 @@
+"""Le navigateur du cloud ne laisse pas l'IA envoyer, payer ou se connecter par un chemin détourné.
+
+Demande Playwright pour Python et un Chromium (CHROMIUM=/chemin/vers/chrome) ; sauté sinon.
+Lancer : python -m unittest discover -s distant/tests
+"""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("JETON", "essai-essai-essai-essai")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+try:
+    import serveur as S
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    S = None
+
+PAGE = """<style>*{margin:0}body{font:16px sans-serif}.a{position:absolute}</style>
+<form id=pay class=a style="left:0;top:0"><input id=nom><button id=payer style="width:160px;height:40px"><svg id=ico width=20 height=20><rect width=20 height=20 /></svg><span id=txt>Payer 12 €</span></button></form>
+<form id=co class=a style="left:0;top:100px"><input id=mail><input id=mdp type=password><button id=conn><span id=conn2>Se connecter</span></button></form>
+<form id=rech class=a style="left:0;top:200px" action=/search><input id=q name=q placeholder=Rechercher><button>OK</button></form>
+<div id=msg class=a contenteditable=true role=textbox aria-label="Message" style="left:0;top:300px;width:200px;height:40px"></div>
+<div id=env class=a role=button style="left:220px;top:300px">Envoyer</div>
+<a id=lien class=a href="#x" style="left:0;top:400px">Horaires</a>
+<iframe class=a style="left:400px;top:0;width:300px;height:100px;border:3px solid" srcdoc="<style>*{margin:0}</style><button id=p2 style='width:200px;height:50px'><b>Pay now</b></button>"></iframe>"""
+LIBRE = {"connexion_ia": False, "envoi_ia": False, "mdp_ia": False}
+PERMIS = {"connexion_ia": True, "envoi_ia": True, "mdp_ia": True}
+
+
+@unittest.skipIf(S is None, "Playwright absent")
+class Boutons(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.nav = cls.pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None, args=["--no-sandbox"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.nav.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        self.p = self.nav.new_page(viewport={"width": 900, "height": 600})
+        self.p.set_content(PAGE)
+        self.p.wait_for_timeout(200)
+
+    def tearDown(self):
+        self.p.close()
+
+    def refuse(self, f, debut):
+        with self.assertRaises(S.Refus) as c:
+            f()
+        self.assertTrue(str(c.exception).startswith(debut), str(c.exception)[:60])
+
+    def test_l_icone_et_le_texte_d_un_bouton_comptent_comme_le_bouton(self):
+        for sel, debut in (("#payer", "ENVOI"), ("#ico", "ENVOI"), ("#txt", "ENVOI"), ("#env", "ENVOI"), ("#conn", "CONNEXION"), ("#conn2", "CONNEXION")):
+            e = self.p.locator(sel).element_handle()
+            self.refuse(lambda: S.verifier_bouton(e, LIBRE), debut)
+            S.verifier_bouton(e, PERMIS)
+        S.verifier_bouton(self.p.locator("#lien").element_handle(), LIBRE)
+
+    def test_cliquer_dans_un_cadre_integre(self):
+        e = S.element_sous(self.p, 440, 20)
+        self.assertEqual(e.evaluate("e => e.closest('button').id"), "p2")
+        self.refuse(lambda: S.verifier_bouton(e, LIBRE), "ENVOI")
+
+    def test_entree(self):
+        def sur(sel, espace=False, r=LIBRE):
+            self.p.focus(sel)
+            return S.verifier_entree(self.p, r, espace)
+        self.refuse(lambda: sur("#msg"), "ENVOI")      # un message
+        self.refuse(lambda: sur("#nom"), "ENVOI")      # un formulaire de paiement
+        self.refuse(lambda: sur("#mail"), "CONNEXION")
+        self.refuse(lambda: sur("#payer"), "ENVOI")
+        self.refuse(lambda: sur("#payer", espace=True), "ENVOI")
+        sur("#q")                                      # une recherche
+        sur("#msg", espace=True)                       # une espace dans un message
+        sur("#msg", r=PERMIS)
+
+    def test_entree_dans_un_cadre(self):
+        self.p.frames[1].focus("#p2")
+        self.refuse(lambda: S.verifier_entree(self.p, LIBRE), "ENVOI")
+
+
+if __name__ == "__main__":
+    unittest.main()

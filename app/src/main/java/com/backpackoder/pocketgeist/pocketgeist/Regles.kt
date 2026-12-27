@@ -115,6 +115,12 @@ object Regles {
         ouverte && !tacheEnCours && ((!enPause && silence > SEANCE_EXPIRATION_MS) ||
             (enPause && raisonPause != "arret" && silence > SEANCE_EXPIRATION_PAUSE_MS))
 
+    /** Coordonnée d'une vue de [taille] pixels quand l'écran passe de [avant] à [apres] pixels : même place relative, entière à l'écran. */
+    fun placeApresRotation(v: Int, avant: Int, apres: Int, taille: Int): Int {
+        val course = (avant - taille).coerceAtLeast(1)
+        return (v.toLong() * (apres - taille).coerceAtLeast(0) / course).toInt().coerceIn(0, (apres - taille).coerceAtLeast(0))
+    }
+
     /** La place la plus proche de [actuelle] parmi [places] où rien ne gêne ; null : il n'y en a pas. */
     fun placeLaPlusProche(actuelle: Pair<Int, Int>, places: List<Pair<Int, Int>>, libre: (Pair<Int, Int>) -> Boolean): Pair<Int, Int>? =
         places.sortedBy { (x, y) -> Math.hypot((x - actuelle.first).toDouble(), (y - actuelle.second).toDouble()) }.firstOrNull(libre)

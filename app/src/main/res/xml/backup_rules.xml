@@ -14,4 +14,5 @@
     <exclude domain="file" path="pg_conso.json"/>
     <exclude domain="file" path="pg_sessions.json"/>
     <exclude domain="sharedpref" path="pg_sms.xml"/>
+        <exclude domain="sharedpref" path="pg_local.xml"/>
 </full-backup-content>

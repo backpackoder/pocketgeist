@@ -19,7 +19,7 @@ import com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService
  * est prévenue une fois, et l'accueil propose le réglage « démarrage automatique » du fabricant quand il existe.
  */
 object Coupures {
-    private const val PREFS = "pocketgeist"
+    const val PREFS = "pg_local" // propre à ce téléphone : jamais dans la sauvegarde d'Android (sinon fausse coupure sur un téléphone neuf)
     private const val ACTIF = "service_actif"          // le service tournait la dernière fois
     private const val COUPE = "service_coupe_le"       // dernière coupure subie, tant que son étape n'est pas faite
     private const val CANAL = "pg_coupure"
@@ -76,7 +76,7 @@ object Coupures {
         retenir(c)
     }
 
-    private fun retenir(c: Context) = prefs(c).edit().putLong(COUPE, System.currentTimeMillis()).apply()
+    private fun retenir(c: Context) = prefs(c).edit().putLong(COUPE, System.currentTimeMillis()).remove("a11y_essai").apply()
 
     /** Écran « démarrage automatique » du fabricant, s'il existe sur ce téléphone. */
     private val ECRANS = listOf(
@@ -91,7 +91,8 @@ object Coupures {
     fun demarrageAuto(c: Context): Intent? {
         if (prefs(c).getLong(COUPE, 0L) == 0L) return null
         return ECRANS.map { Intent().setComponent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            .firstOrNull { i -> c.packageManager.resolveActivity(i, 0)?.activityInfo?.exported == true }
+            .firstOrNull { i -> c.packageManager.resolveActivity(i, 0)?.activityInfo?.let { x ->
+                x.exported && (x.permission == null || c.checkSelfPermission(x.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) } == true }
     }
 
     /** Le téléphone a coupé le service et il n'est pas revenu : ce n'est plus une première installation. */

@@ -81,6 +81,10 @@ class ActionDispatcher(
         return r
     }
 
+    /** L'identifiant de l'IA qui appelle : l'en-tête en HTTP (« ? » sans en-tête), le paramètre ajouté par les autres liaisons sinon. */
+    private fun sessionDe(params: JSONObject): String =
+        com.backpackoder.pocketgeist.pocketgeist.Pilotage.sessionRequete.get()?.ifBlank { "?" } ?: params.optString("_seance")
+
     private val placesAttente = java.util.concurrent.Semaphore(3) // 8 requêtes à la fois au serveur local : il en reste pour les autres
 
     /**
@@ -95,7 +99,11 @@ class ActionDispatcher(
             val fin = android.os.SystemClock.elapsedRealtime() + 20_000L
             while (reponse.startsWith(pilote.ATTENTE_ACCORD) && android.os.SystemClock.elapsedRealtime() < fin) {
                 Thread.sleep(250)
-                reponse = pilote.accord(s, seance) ?: return null
+                reponse = pilote.accord(s, seance) ?: run {
+                    val limite = android.os.SystemClock.elapsedRealtime() + 3_000L // ✓ touché dans une notification : le volet se referme
+                    while (pilote.voletSysteme(s) && android.os.SystemClock.elapsedRealtime() < limite) Thread.sleep(150)
+                    return null
+                }
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt() // le serveur s'arrête
@@ -147,11 +155,13 @@ class ActionDispatcher(
             if (http) pilote.signalerDemande()
         }
         // un droit de Protections propre à l'action (presse-papiers, forcer l'arrêt d'applis)
-        if (regle.droit != null && service != null && !pilote.droitAccorde(service, regle.droit))
-            return ApiResponse.Error(if (regle.droit == Politique.DROIT_ARRET_APPLIS) ARRET_APPLIS else PRESSE_PAPIERS)
+        val droit = regle.droit ?: if (nom == "app" && params.optBoolean("stopBeforeLaunch", false)) Politique.DROIT_ARRET_APPLIS else null
+        if (droit != null && service != null && !pilote.droitAccorde(service, droit))
+            return ApiResponse.Error(if (droit == Politique.DROIT_ARRET_APPLIS) ARRET_APPLIS else PRESSE_PAPIERS)
         return when {
             Politique.agit(categorie) -> controlerGeste(nom, categorie, params, service)
             Politique.lit(categorie) -> {
+                refusPause()?.let { return it }
                 pilote.signalerDemande()
                 // l'IA lit l'écran : à partir de là, mes touchers comptent (pas pour l'état du téléphone seul)
                 if (categorie == Politique.Categorie.LECTURE) pilote.signalerEcranLu()
@@ -161,6 +171,7 @@ class ActionDispatcher(
                 null
             }
             categorie == Politique.Categorie.FICHIERS -> {
+                refusPause()?.let { return it }
                 pilote.signalerDemande()
                 val c = service ?: return ApiResponse.Error("Accessibility service not available")
                 val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
@@ -179,11 +190,28 @@ class ActionDispatcher(
                 if (!pilote.reglagesAutorises(c)) ApiResponse.Error("REGLAGES: l'utilisateur n'a pas autorisé l'IA à modifier les réglages du téléphone " +
                     "(Pocketgeist → Réglages → Protections) ; explique-lui comment l'activer s'il le souhaite.") else null
             }
-            categorie == Politique.Categorie.ACCORD -> { pilote.signalerDemande(); null }
+            categorie == Politique.Categorie.ACCORD -> { if (regle.droit != null) refusPause()?.let { return it }; pilote.signalerDemande(); null }
             categorie == Politique.Categorie.TECHNIQUE -> null
             // une catégorie sans règle ici : refusée (refus par défaut)
             else -> ApiResponse.Error(Politique.refusInconnue(nom))
         }
+    }
+
+    /** ⏸, « À toi », une question : l'IA attend. Vaut pour les gestes, les fichiers, le presse-papiers et la lecture de l'écran
+     *  (avant le 27/12/2026, elle pouvait continuer à supprimer des fichiers et à regarder l'écran pendant une pause). */
+    private fun refusPause(): ApiResponse.Error? {
+        val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
+        if (!pilote.enPause() || com.backpackoder.pocketgeist.pocketgeist.Tutoriel.enCours) return null
+        pilote.signalerDemande() // halo et bulle restent visibles pendant l'attente
+        return ApiResponse.Error(when (pilote.raisonPause) {
+            "utilisateur" -> "PAUSE: l'utilisateur a repris la main ; attends qu'il appuie sur Reprendre"
+            "manuelle" -> "PAUSE: l'utilisateur a mis le pilotage en pause ; attends qu'il reprenne"
+            "a_toi" -> "PAUSE: l'utilisateur fait le geste que tu lui as demandé ; attends qu'il appuie sur ▶"
+            "ecran" -> "PAUSE: la personne se sert de son écran ; la bulle lui redemande la main : attends son ▶"
+            "question" -> "PAUSE: ta question attend la réponse de la personne"
+            "arret" -> "STOPPED: l'utilisateur a arrêté le pilotage"
+            else -> "PAUSE: le pilotage a été arrêté par l'utilisateur"
+        })
     }
 
     /** Les protections de tout ce qui agit sur le téléphone (gestes, applis, intentions, presse-papiers, installation). */
@@ -194,18 +222,7 @@ class ActionDispatcher(
         if (pilote.relire && !pilote.enPause() &&
             Politique.relireApresPause(categorie)) // seulement les gestes sur l'écran (pas une installation ni un fichier)
             return ApiResponse.Error("RELIS: la séance reprend après une pause pendant laquelle la personne a pu tout changer. Relis l'écran (telephone_ecran) et repars de ce que tu vois, pas de ton étape d'avant.")
-        if (pilote.enPause()) {
-            pilote.signalerDemande() // halo et bulle restent visibles pendant l'attente
-            return ApiResponse.Error(
-                when (pilote.raisonPause) {
-                    "utilisateur" -> "PAUSE: l'utilisateur a repris la main ; attends qu'il appuie sur Reprendre"
-                    "manuelle" -> "PAUSE: l'utilisateur a mis le pilotage en pause ; attends qu'il reprenne"
-                    "a_toi" -> "PAUSE: l'utilisateur fait le geste que tu lui as demandé ; attends qu'il appuie sur ▶"
-                    "ecran" -> "PAUSE: la personne se sert de son écran ; la bulle lui redemande la main : attends son ▶"
-                    else -> "PAUSE: le pilotage a été arrêté par l'utilisateur"
-                }
-            )
-        }
+        refusPause()?.let { return it }
         // quitter l'écran reste possible : retour, accueil, récentes, fermer le volet (15), ouvrir une autre appli
         val navigation = nomAction == "intent" || nomAction == "app" ||
             (nomAction == "global" && params.optInt("action", 0) in setOf(1, 2, 3, 15))
@@ -314,13 +331,13 @@ class ActionDispatcher(
             // Pocketgeist : actions directes (sans geste ni coordonnées) et raccourcis Android
             // Pocketgeist : début et fin d'une séance de pilotage (halo continu, notification, animation de fin)
             "session/start" -> {
-                com.backpackoder.pocketgeist.pocketgeist.Pilotage.nommer(params.optString("ia"))?.let { com.backpackoder.pocketgeist.pocketgeist.Pilotage.nomIA = it }
+                com.backpackoder.pocketgeist.pocketgeist.Pilotage.garderNom(sessionDe(params), params.optString("ia"))
                 // le nom sert à la bulle (« Claude demande ton accord ») ; la séance s'ouvre seulement une fois l'accord donné
                 val sv = PocketgeistAccessibilityService.getInstance()
                 if (sv == null || com.backpackoder.pocketgeist.pocketgeist.Pilotage.accordAcquis(sv)) com.backpackoder.pocketgeist.pocketgeist.Pilotage.ouvrirSeance()
                 ApiResponse.Success("Session started")
             }
-            "session/end" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.fermerSeanceDe(params.optString("_seance")); ApiResponse.Success("Session ended") }
+            "session/end" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.fermerSeanceDe(sessionDe(params)); ApiResponse.Success("Session ended") }
             // Pocketgeist : code de connexion du connecteur pour l'appli Claude, affiché en notification
             "connecteur/code" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
@@ -414,8 +431,10 @@ class ActionDispatcher(
                 if (params.optString("web") == "true") com.backpackoder.pocketgeist.pocketgeist.Pilotage.webPossible = true // la tâche peut aussi se faire sur le web
                 // une autre IA (qui attend son tour) n'écrit pas dans la bulle de celle qui pilote
                 val sess = params.optString("_seance").ifBlank { com.backpackoder.pocketgeist.pocketgeist.Pilotage.sessionRequete.get() ?: "" }
-                if (params.optString("texte").isNotBlank() && !com.backpackoder.pocketgeist.pocketgeist.Pilotage.annonceDeLaSessionQuiPilote(sess)) com.backpackoder.pocketgeist.pocketgeist.Pilotage.garderRaison(params.optString("texte"))
-                if (params.optString("texte").isNotBlank() && com.backpackoder.pocketgeist.pocketgeist.Pilotage.annonceDeLaSessionQuiPilote(sess)) {
+                // pas encore son tour, ou pas encore de demande : sa phrase est gardée pour SA demande d'accord, jamais montrée avec celle d'une autre
+                if (params.optString("texte").isNotBlank()) if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.pilotePar(sess)) {
+                    com.backpackoder.pocketgeist.pocketgeist.Pilotage.garderRaison(sess, params.optString("texte"))
+                } else {
                     com.backpackoder.pocketgeist.pocketgeist.Pilotage.annoncer(params.optString("texte"))
                     // l'IA dit ce qu'elle fait ailleurs (lit des fichiers, cherche sur Internet) : elle est là, la séance continue (24/11/2026)
                     com.backpackoder.pocketgeist.pocketgeist.Pilotage.presenceIA()

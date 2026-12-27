@@ -420,11 +420,7 @@ def commande_connecteur(d: dict) -> dict:
         s = _pg.seance
         if s.active() and not s.geste_recent():  # comme les autres réglages sensibles : pas pendant une séance sans geste
             return {"erreur": _pg.texte("Termine d'abord la session de l'IA.", "End the AI session first.", "Termina primero la sesión de la IA.")}
-        _pg.regler(connecteur_adresse=v)
-        if connecteur.actif():  # reconnecte à la nouvelle adresse
-            connecteur.regler(False)
-            time.sleep(1.0)
-            connecteur.regler(True)
+        connecteur.changer_adresse(v)
     elif quoi == "refuser":
         connecteur.refuser(str(d.get("demande", "")))
     elif quoi == "approuver":

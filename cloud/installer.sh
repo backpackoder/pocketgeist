@@ -15,8 +15,12 @@ docker compose version >/dev/null 2>&1 || { echo "Il faut « docker compose » (
 umask 077  # .env et sa copie temporaire contiennent le jeton : lisibles par toi seul
 ECOUTE="127.0.0.1"
 if command -v tailscale >/dev/null 2>&1 && tailscale ip -4 >/dev/null 2>&1; then ECOUTE="$(tailscale ip -4 | head -1)"; fi
-# une installation existante garde son adresse (relancer le script ne change rien de ce qui marche)
-[ -f .env ] && grep -q '^ECOUTE=' .env && ECOUTE="$(sed -n 's/^ECOUTE=//p' .env)"
+# une installation existante garde son adresse (relancer le script ne change rien de ce qui marche) ; sauf 127.0.0.1 posé
+# faute de mieux : si Tailscale est arrivé depuis, son adresse la remplace (avec un proxy HTTPS devant, elle reste)
+if [ -f .env ] && grep -q '^ECOUTE=' .env; then
+  AVANT="$(sed -n 's/^ECOUTE=//p' .env)"
+  [ "$AVANT" = "127.0.0.1" ] && ! grep -q '^ADRESSE_[A-Z]*=https://' .env || ECOUTE="$AVANT"
+fi
 [ -n "$POCKETGEIST_ECOUTE" ] && ECOUTE="$POCKETGEIST_ECOUTE"
 
 if [ ! -f .env ]; then

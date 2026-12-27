@@ -138,6 +138,8 @@ object Pilotage {
     val sessionRequete = ThreadLocal<String>()
     /** Cette IA a-t-elle une séance acceptée en ce moment ? */
     fun aUneSeance(session: String) = (seanceOuverte || accordDonne) && sessionPilote != null && sessionPilote == idExterne(session)
+    /** Cette IA pilote ou demande en ce moment (une tâche écrite dans l'appli compte : le relais agit pour elle). */
+    fun pilotePar(session: String) = tacheEnCours || AgentIA.enCours || sessionPilote == idExterne(session)
     /** Une annonce vient-elle de l'IA qui pilote (ou de personne d'autre en ce moment) ? */
     fun annonceDeLaSessionQuiPilote(session: String): Boolean {
         val p = sessionPilote ?: return true
@@ -180,7 +182,8 @@ object Pilotage {
             contexteService?.let { cx -> principal.post { majAutresIA(cx) } }
             return "PAUSE: OCCUPE: une autre IA pilote déjà ce téléphone ; attends qu'elle ait fini (tes outils réessaient tout seuls)"
         }
-        sessionPilote = id
+        if (pilote != id) raisonsEnAttente.remove(id)?.let { raisonAccord = it; raisonA = maintenant0 } // sa tâche, dite pendant qu'elle attendait son tour
+        sessionPilote = id; nomIA = nomsIA[id]
         if (accordDonne) return null
         val maintenant = SystemClock.elapsedRealtime()
         // refusé : une demande qui revient dans les 5 s (une boucle automatique) est refusée ; ensuite (l'IA t'a reparlé
@@ -200,13 +203,14 @@ object Pilotage {
         // après ■, la personne doit dire oui elle-même : avant, l'IA repartait seule au bout de 5 s dans ces deux modes
         val mode = if (apresArret) "demander" else modeAccord(c)
         if (mode == "rien") { accordDonne = true; return null }
-        if (reboursFin > 0 && maintenant >= reboursFin) { accepterAccord(); return null }
+        if (reboursFin > 0 && maintenant >= reboursFin) { accepterAccord(); if (accordDonne) return null } // refusé si le téléphone est verrouillé
+        if (mode == "rebours" && demandeAccord && reboursFin == 0L && !verrouille()) { reboursFin = maintenant + 3_000; principal.post { actualiserHalo() } } // déverrouillé : ses 3 secondes
         if (!demandeAccord) {
             demandeAccord = true; choixAppareil = false
             // la demande : bulle repliée, texte simple (pas la boîte, qui polluait l'écran) : on sait tout de suite de quoi il s'agit
             setFicheVisible(c, true); setFicheDetaillee(c, false); principal.post { majBoutonInfos(); majPastilles() }
             Sons.demande(c)
-            reboursFin = if (mode == "rebours") maintenant + 3_000 else 0L
+            reboursFin = if (mode == "rebours" && !verrouille()) maintenant + 3_000 else 0L
             principal.post { actualiserHalo() }
         }
         derniereDemandeAccord = maintenant
@@ -301,7 +305,7 @@ object Pilotage {
     }
 
     fun accepterAccord() {
-        if (verrouille()) return // jamais depuis l'écran de verrouillage
+        if (verrouille()) { reboursFin = 0L; return } // jamais depuis l'écran de verrouillage
         apresArret = false
         choixAppareil = false
         webPossible = false
@@ -344,7 +348,7 @@ object Pilotage {
         webPossible = false
         Journal.note("accord", "accepte" to false, "seance" to sessionPilote?.take(6))
         if (distant) { contexteService?.let { Distant.repondre(it, "non") }; distant = false }
-        sessionPilote = null
+        sessionPilote = null; raisonAccord = ""; nomIA = null
         demandeAccord = false; reboursFin = 0L; refusJusqua = SystemClock.elapsedRealtime()
         principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }
     }
@@ -415,7 +419,7 @@ object Pilotage {
     /** La personne écrit à l'IA (une question, une précision) sans attendre qu'elle demande. */
     fun ecrireALIA(c: Context, texte: String): Boolean {
         val t = texte.trim().take(2000)
-        if (t.isEmpty() || !(seanceOuverte || demandeAccord)) return false
+        if (t.isEmpty() || !occupe()) return false
         messagesADonner.add(t)
         echanges.add(Echange("", t)) // dans l'historique : un message de la personne (sans question avant)
         Journal.note("message_personne")
@@ -484,7 +488,7 @@ object Pilotage {
         else if (!v && rangeeParVerrou) { rangeeParVerrou = false; if (rangee && !rangeeParQuestion) ramener?.invoke(false) }
     }
     /** Pour l'IA : rien à lire ni à faire sur l'écran tant que le téléphone est verrouillé. */
-    fun refusVerrou(): String? = if (seanceOuverte && verrouille() && !Tutoriel.enCours)
+    fun refusVerrou(): String? = if ((seanceOuverte || tacheEnCours || AgentIA.enCours) && verrouille() && !Tutoriel.enCours)
         "VERROUILLE: le téléphone est verrouillé : tu ne vois que l'écran de verrouillage et tu ne peux pas le déverrouiller (ne tape jamais son code). " +
             "Demande à la personne de le déverrouiller (telephone_question, ou dans la conversation), puis rappelle l'outil." else null
 
@@ -749,6 +753,8 @@ object Pilotage {
         val s = s0 ?: return null
         if (ecranDePocketgeist(s))
             return "APPLI_PROTEGEE: c'est l'appli Pocketgeist : tu ne lis pas ses écrans. Pour un réglage, utilise telephone_autoriser ; sinon quitte-la (retour, accueil)."
+        if (voletSysteme(s) && SystemClock.elapsedRealtime() - reponseNotifA < 3_000L)
+            return "PAUSE: la personne vient de répondre dans une notification : le volet se referme. Réessaie dans un instant."
         if (voletSysteme(s) && !reglagesAutorises(s))
             return "REGLAGES: le volet des notifications ou les réglages rapides sont ouverts ; l'utilisateur n'a pas autorisé l'IA à les voir ni à les modifier. " +
                 "Ferme-le (retour), propose de l'activer (telephone_autoriser ou action autoriser, reglage=reglages_ia), ou demande-lui de lire la notification (a_toi)."
@@ -1213,6 +1219,8 @@ object Pilotage {
 
     /** L'IA est toujours là (elle vérifie par exemple si la personne a appuyé sur ▶) : la séance ne s'éteint pas. */
     fun presenceIA() { if (seanceOuverte) derniereDemande = SystemClock.elapsedRealtime() }
+    /** Une IA travaille ou demande à travailler, quelle qu'elle soit : l'assistant de l'appli (clé d'API, serveur) n'ouvre pas de séance. */
+    fun occupe() = seanceOuverte || demandeAccord || tacheEnCours || AgentIA.enCours || Tutoriel.enCours
     @Volatile private var derniereEstConsigne = false
     private const val NOTIF_SEANCE = 4243
     @Volatile var seanceOuverte = false
@@ -1276,7 +1284,7 @@ object Pilotage {
         if (raisonPause != "arret") { pauseJusqua = 0L; raisonPause = null }
         texteAToi = ""; cibleAToi = null
         if (questionEtat == "attente") { questionEtat = "retiree"; Journal.note("question_retiree") }
-        echanges.clear()
+        echanges.clear(); messagesADonner.clear() // un message pas encore remis n'est pas pour l'IA suivante
         permis.clear(); droit = null // une autorisation « pour cette séance » s'arrête avec elle
         raisonAccord = "" // la prochaine demande ne reprend pas la raison de celle-ci
         if (!seanceOuverte) return
@@ -1785,16 +1793,43 @@ object Pilotage {
 
 
 
+    private fun largeurEcran() = contexteService?.resources?.displayMetrics?.widthPixels ?: 0
+    private fun hauteurEcran() = contexteService?.resources?.displayMetrics?.heightPixels ?: 0
+    private var ecranVu = 0 to 0
+
+    /** L'écran a tourné (ou changé de taille) : la bulle garde sa place relative, toujours entière à l'écran, et ses boutons se
+     *  replacent. Avant le 27/12/2026, ses coordonnées restaient celles de l'autre sens et ▶ ou ■ sortaient de l'écran. */
+    fun ecranTourne() { principal.postDelayed({
+        val vue = bulle ?: return@postDelayed; val params = bulleParams ?: return@postDelayed
+        val (l0, h0) = ecranVu; val l = largeurEcran(); val h = hauteurEcran()
+        if (l <= 0 || h <= 0 || (l == l0 && h == h0)) return@postDelayed
+        ecranVu = l to h
+        val taille = (TAILLE_FANTOME * vue.resources.displayMetrics.density).toInt()
+        fun x(v: Int) = Regles.placeApresRotation(v, l0, l, taille)
+        fun y(v: Int) = Regles.placeApresRotation(v, h0, h, taille)
+        glissement?.cancel()
+        ecart = ecart?.let { Ecart(it.source, x(it.x), y(it.y), it.deplacements) }
+        fantomeX = x(fantomeX); fantomeY = y(fantomeY); sansPlace = ""
+        params.y = fantomeY
+        params.x = if (rangee) (if (rangeeADroite) l - taille / 2 else -(taille / 2)) else fantomeX
+        try { (vue.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(vue, params) }
+        catch (e: Exception) { Journal.ignoree("Pilotage.ecranTourne", e) }
+        val rouvrir = bulleOuverte
+        if (rouvrir) { animation?.cancel(); bulleOuverte = false; menu?.visibility = View.GONE }
+        majFiche(); if (rouvrir) ouvrirBulle(vue.resources.displayMetrics.density)
+    }, 300) }
+
     private fun creerBulle(service: AccessibilityService) {
         if (bulle != null) return
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val prefs = service.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val densite = service.resources.displayMetrics.density
         fun dp(v: Int) = (v * densite).toInt()
-        val ecran = service.resources.displayMetrics
         val taille = dp(TAILLE_FANTOME)
-        fantomeX = prefs.getInt("bulle_x", ecran.widthPixels - taille - dp(8))
-        fantomeY = prefs.getInt("bulle_y", (ecran.heightPixels * 0.4).toInt())
+        fantomeX = prefs.getInt("bulle_x", largeurEcran() - taille - dp(8))
+        fantomeY = prefs.getInt("bulle_y", (hauteurEcran() * 0.4).toInt()).coerceIn(0, hauteurEcran() - taille)
+        fantomeX = fantomeX.coerceIn(0, largeurEcran() - taille)
+        ecranVu = largeurEcran() to hauteurEcran()
         val drapeaux = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         val gauche = android.view.Gravity.TOP or android.view.Gravity.START
 
@@ -1971,8 +2006,8 @@ object Pilotage {
                         if (bulleOuverte) { animation?.cancel(); bulleOuverte = false; cadreMenu.visibility = View.GONE; fantome?.scaleX = 1f; fantome?.scaleY = 1f }
                     }
                     if (deplacee) {
-                        fantomeX = (origX + dx).toInt().coerceIn(-taille / 2, ecran.widthPixels - taille / 2) // on peut la pousser contre le bord
-                        fantomeY = (origY + dy).toInt().coerceIn(0, ecran.heightPixels - taille)
+                        fantomeX = (origX + dx).toInt().coerceIn(-taille / 2, largeurEcran() - taille / 2) // on peut la pousser contre le bord
+                        fantomeY = (origY + dy).toInt().coerceIn(0, hauteurEcran() - taille)
                         params.x = fantomeX; params.y = fantomeY
                         try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.couleurMode", e) }
                         if (ficheCadre?.visibility == View.VISIBLE) placerFiche()
@@ -1980,10 +2015,10 @@ object Pilotage {
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
-                    if (deplacee && (fantomeX < -taille / 4 || fantomeX > ecran.widthPixels - taille * 3 / 4)) { // toujours rangeable (16/11/2026)
+                    if (deplacee && (fantomeX < -taille / 4 || fantomeX > largeurEcran() - taille * 3 / 4)) { // toujours rangeable (16/11/2026)
                         ranger(fantomeX > 0) // poussée contre le bord : elle s'y range
                     } else if (deplacee) {
-                        fantomeX = fantomeX.coerceIn(0, ecran.widthPixels - taille)
+                        fantomeX = fantomeX.coerceIn(0, largeurEcran() - taille)
                         params.x = fantomeX; try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.couleurMode", e) }
                         prefs.edit().putInt("bulle_x", fantomeX).putInt("bulle_y", fantomeY).apply(); majFiche()
                         deplacements++
@@ -2018,7 +2053,7 @@ object Pilotage {
             for (v in listOfNotNull(boutonInfos, pastilleNonLus)) (v.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { it.gravity = g; v.layoutParams = it }
             majPastilles()
             val visible = (taille * 0.5f).toInt()
-            glisserVers(if (aDroite) ecran.widthPixels - visible else -(taille - visible))
+            glisserVers(if (aDroite) largeurEcran() - visible else -(taille - visible))
             prefs.edit().putBoolean("bulle_rangee", true).putBoolean("bulle_rangee_droite", aDroite).putInt("bulle_y", fantomeY).apply()
             Journal.note("bulle", "rangee" to if (aDroite) "droite" else "gauche")
             majFiche()
@@ -2028,7 +2063,7 @@ object Pilotage {
                 principal.post { android.widget.Toast.makeText(service, service.getString(com.backpackoder.pocketgeist.R.string.pg_deverrouiller), android.widget.Toast.LENGTH_SHORT).show() }
             } else if (rangee) {
                 rangee = false
-                fantomeX = if (rangeeADroite) ecran.widthPixels - taille - dp(8) else dp(8)
+                fantomeX = if (rangeeADroite) largeurEcran() - taille - dp(8) else dp(8)
                 for (v in listOfNotNull(boutonInfos, pastilleNonLus)) (v.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { it.gravity = android.view.Gravity.TOP or android.view.Gravity.START; v.layoutParams = it }
                 glisserVers(fantomeX) { vr.visibility = View.GONE; f.visibility = View.VISIBLE; majPastilles()
                     // ramenée par la personne pour s'en servir : ses boutons s'ouvrent (26/11/2026) ; ramenée toute seule
@@ -2047,7 +2082,7 @@ object Pilotage {
                     // de haut en bas, il glisse le long du bord ; vers l'écran, il sort
                     val dx = ev.rawX - departRX; val dy = ev.rawY - departRY
                     if ((rangeeADroite && dx < -dp(18)) || (!rangeeADroite && dx > dp(18))) { ramener?.invoke(true); return@setOnTouchListener true }
-                    fantomeY = (origRY + dy).toInt().coerceIn(0, ecran.heightPixels - taille); params.y = fantomeY
+                    fantomeY = (origRY + dy).toInt().coerceIn(0, hauteurEcran() - taille); params.y = fantomeY
                     try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.onAnimationEnd", e) }
                     true
                 }
@@ -2355,7 +2390,7 @@ object Pilotage {
     @Volatile private var raisonOuverte = ""
 
     /** L'annonce d'une IA qui attend son tour : pas affichée tout de suite, mais gardée pour sa demande d'accord. */
-    @Volatile private var raisonEnAttente = ""
+    private val raisonsEnAttente = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** Les autres IA qui ont demandé le téléphone pendant une séance (identifiant → dernière demande). */
     private val autresIA = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -2366,7 +2401,18 @@ object Pilotage {
         NotifDemandes.autresEnAttente(cx, autresIA.size)
         if (autresIA.isNotEmpty()) principal.postDelayed({ majAutresIA(cx) }, 5_000L)
     }
-    fun garderRaison(texte: String) { raisonEnAttente = texte.trim().replace('\n', ' ').take(220) }
+    /** Le nom de chaque IA, par session : celle qui attend son tour ne change pas le nom de celle qui pilote. */
+    private val nomsIA = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun garderNom(session: String, brut: String?) {
+        val nom = nommer(brut) ?: return
+        if (nomsIA.size > 50) nomsIA.clear()
+        nomsIA[idExterne(session)] = nom
+        if (annonceDeLaSessionQuiPilote(session)) nomIA = nom
+    }
+    fun garderRaison(session: String, texte: String) {
+        if (raisonsEnAttente.size > 20) raisonsEnAttente.clear()
+        raisonsEnAttente[idExterne(session)] = texte.trim().replace('\n', ' ').take(220)
+    }
 
     /** Pas d'annonce de l'IA : ce que fait l'action sert de raison à la demande d'accord. */
     fun raisonParDefaut(texte: String) {
@@ -2916,7 +2962,7 @@ object Pilotage {
         val vue = halo ?: return
         val actif = pilotageActif()
         // pas de halo tant que l'accord n'est pas donné : l'IA n'agit pas encore
-        if (demandeAccord && SystemClock.elapsedRealtime() - derniereDemandeAccord > 60_000) { demandeAccord = false; sessionPilote = null } // l'IA est partie
+        if (demandeAccord && SystemClock.elapsedRealtime() - derniereDemandeAccord > 60_000) { demandeAccord = false; sessionPilote = null; raisonAccord = ""; nomIA = null } // l'IA est partie
         if (demandeAccord && reboursFin > 0 && SystemClock.elapsedRealtime() >= reboursFin) accepterAccord()
         majLueurOeil()
         val montrer = actif && haloActive(vue.context) && !demandeAccord && !distant

@@ -14,6 +14,10 @@ Adresse de l'instance commune : `https://pocketgeist-connector.backpackoder.work
 ## Publier (dans la VM)
 ```
 export CLOUDFLARE_API_TOKEN="$(tr -d ' \n' < ~/.config/cloudflare/token)"
-npx wrangler@3 deploy
+npx wrangler@3 deploy --var CLOUDS:https://pocketgeist-clouds.<compte>.workers.dev
+npx wrangler@3 deploy -c wrangler.clouds.toml
 ```
+Deux adresses : le connecteur, et les pages des clouds (`/c/…`). Une page de cloud vient de chez quelqu'un ; à la même adresse que la page de connexion, son code pourrait agir sur la connexion d'un autre. Pour un usage personnel, le premier suffit, sans `--var CLOUDS` : les pages restent alors à la même adresse.
+
+Offre gratuite, commune à tous : un minuteur est toujours annulé après la réponse (en attente, il empêche l'objet de dormir et ce temps est compté) ; `/appareil/comptes` lit la fiche de chaque connexion, jamais tous les jetons ; 240 appels par minute et par connexion au plus ; les limites « par réseau » comptent un bloc IPv6 /64 comme une seule adresse.
 Pour héberger son propre connecteur : son compte Cloudflare (gratuit), la même commande ; ou le connecteur Python `serveur/pocketgeist_connecteur.py` sur son serveur.

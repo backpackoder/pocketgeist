@@ -149,4 +149,11 @@ class ReglesTest {
         assertEquals(listOf("a", "d"), Etapes.ordreAccessibilite(2, true, "a", "d"))
         assertEquals(listOf("a"), Etapes.ordreAccessibilite(1, false, "a", "d"))
     }
+
+    @Test fun `la bulle reste entiere quand l ecran tourne`() {
+        assertEquals(2232, Regles.placeApresRotation(912, 1080, 2400, 168)) // collée à droite : toujours à droite
+        assertEquals(0, Regles.placeApresRotation(0, 1080, 2400, 168))
+        val y = Regles.placeApresRotation(1500, 2400, 1080, 168)
+        assertEquals(612, y); assertEquals(912, Regles.placeApresRotation(9999, 2400, 1080, 168))
+    }
 }

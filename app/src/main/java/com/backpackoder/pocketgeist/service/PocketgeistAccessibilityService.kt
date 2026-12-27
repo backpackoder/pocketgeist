@@ -342,6 +342,7 @@ class PocketgeistAccessibilityService : AccessibilityService(), ConfigManager.Co
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        com.backpackoder.pocketgeist.pocketgeist.Pilotage.ecranTourne()
         refreshScreenBounds()
         clearVisibleElementSnapshot()
         refreshVisibleElements()

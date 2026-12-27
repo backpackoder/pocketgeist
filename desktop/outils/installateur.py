@@ -77,7 +77,7 @@ def arreter_ancien() -> None:
     jamais un autre logiciel qui porterait le même nom d'exécutable."""
     subprocess.run(["schtasks", "/end", "/tn", NOM], capture_output=True, creationflags=SANS_FENETRE)
     try:
-        powershell(f"Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{ps(BASE)}', 'OrdinalIgnoreCase') }} | "
+        powershell(f"Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith('{ps(BASE)}', 'OrdinalIgnoreCase') -and $_.Path -ne '{ps(sys.executable)}' }} | "
                    "Stop-Process -Force -ErrorAction SilentlyContinue")
     except Exception:
         pass
@@ -232,6 +232,10 @@ def desinstaller(etape) -> None:
     etape(t("Pocketgeist Desktop est désinstallé (tes réglages restent dans .windows-mcp).",
             "Pocketgeist Desktop is uninstalled (your settings stay in .windows-mcp).",
             "Pocketgeist Desktop está desinstalado (tus ajustes quedan en .windows-mcp)."), 100)
+    # ce programme est lui-même dans le dossier : il s'efface après sa fermeture (et le dossier, s'il est vide)
+    if getattr(sys, "frozen", False) and Path(sys.executable).parent == BASE:
+        subprocess.Popen(f'cmd /c for /l %i in (1,1,600) do @(if exist "{sys.executable}" (del /q "{sys.executable}" 2>nul & ping -n 2 127.0.0.1 >nul) else (rmdir "{BASE}" 2>nul & exit))',
+                         creationflags=SANS_FENETRE)
 
 
 def fenetre(mode: str) -> None:

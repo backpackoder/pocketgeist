@@ -1,0 +1,24 @@
+# Les pages des clouds et des écrans partagés, à part de la page de connexion (src/clouds.js). Offre gratuite.
+# À publier après le connecteur (wrangler.toml), dont il utilise les objets.
+name = "pocketgeist-clouds"
+main = "src/clouds.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[vars]
+SEULEMENT_CLOUDS = "1"
+
+[[durable_objects.bindings]]
+name = "REGISTRE"
+class_name = "Registre"
+script_name = "pocketgeist-connector"
+
+[[durable_objects.bindings]]
+name = "APPAREIL"
+class_name = "Appareil"
+script_name = "pocketgeist-connector"
+
+[[durable_objects.bindings]]
+name = "TUNNEL"
+class_name = "Tunnel"
+script_name = "pocketgeist-connector"

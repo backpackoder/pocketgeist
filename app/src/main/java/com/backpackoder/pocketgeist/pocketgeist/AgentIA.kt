@@ -216,7 +216,7 @@ object AgentIA {
         val applis = listeApplis(dispatcher.dispatch("packages", JSONObject()).toJson())
         val historique = ArrayList<String>()
         val etapesMax = FournisseurIA.etapesMax(contexte)
-        val dernieresActions = ArrayList<String>()
+        val dernieresActions = ArrayList<String>(); val precisions = ArrayList<String>()
         noter(contexte, contexte.getString(R.string.pg_agent_demarre, but))
         Pilotage.annoncer(contexte.getString(R.string.pg_annonce_demande, but))
 
@@ -226,11 +226,15 @@ object AgentIA {
             // Pause (l'utilisateur touche l'écran ou appuie sur Pause) : on attend ; Arrêter : on s'arrête.
             while (Pilotage.enPause() && Pilotage.raisonPause != "arret" && !arretDemande &&
                 System.currentTimeMillis() < finAuPlusTard) Thread.sleep(1_000)
+            // téléphone verrouillé : rien à lire (l'écran de verrouillage ne part jamais au service d'IA), on attend le déverrouillage
+            while (Pilotage.verrouille() && !arretDemande && System.currentTimeMillis() < finAuPlusTard) Thread.sleep(1_500)
             limite()?.let { return it to finie }
+            precisions += Pilotage.prendreMessages()
             val (appliActive, elements) = lireEcran(dispatcher.dispatch("state", JSONObject().put("filter", true)).toJson())
             val message = buildString {
                 append(enTete).append("ACTIONS DÉJÀ FAITES :\n")
                 if (historique.isEmpty()) append("(aucune)\n") else historique.takeLast(12).forEach { append("- ").append(it).append('\n') }
+                ditesPar(precisions)
                 append("\nÉTAPE ").append(etape).append(if (etapesMax == 0) "" else " sur $etapesMax").append('\n')
                 append("APPLI AU PREMIER PLAN : ").append(appliActive).append('\n')
                 append("ÉLÉMENTS À L'ÉCRAN (numéro | texte | centre x,y | détails) :\n").append(elements.joinToString("\n") { it.ligne })
@@ -281,7 +285,7 @@ object AgentIA {
     private fun boucleNavigateur(contexte: Context, r: FournisseurIA.Reglages, but: String, enTete: String, nav: String, limite: () -> String?): Pair<String, String> {
         val finie = Sessions.ETAT_FINIE
         val etapesMax = FournisseurIA.etapesMax(contexte)
-        val historique = ArrayList<String>(); val dernieres = ArrayList<String>()
+        val historique = ArrayList<String>(); val dernieres = ArrayList<String>(); val precisions = ArrayList<String>()
         noter(contexte, contexte.getString(R.string.pg_agent_demarre, but))
         var page = navigateur(contexte, "lire", JSONObject().put("annonce", but.take(200)), nav)
         var etape = 0
@@ -297,9 +301,11 @@ object AgentIA {
                 continue
             }
             etape++
+            page.optString("message_de_la_personne").takeIf { it.isNotBlank() }?.let { precisions += it }
             val message = buildString {
                 append(enTete).append("ACTIONS DÉJÀ FAITES :\n")
                 if (historique.isEmpty()) append("(aucune)\n") else historique.takeLast(12).forEach { append("- ").append(it).append('\n') }
+                ditesPar(precisions)
                 append("\nÉTAPE ").append(etape).append(if (etapesMax == 0) "" else " sur $etapesMax").append('\n').append(lirePage(page))
             }
             val rep = FournisseurIA.demander(r, SYSTEME_NAVIGATEUR, message)
@@ -320,6 +326,11 @@ object AgentIA {
             page = navigateur(contexte, nom, action, nav)
         }
         return contexte.getString(R.string.pg_agent_limite, etapesMax) to finie
+    }
+
+    /** Ce que la personne a écrit pendant la tâche (bulle → échanges) : rappelé à chaque étape. */
+    private fun StringBuilder.ditesPar(precisions: List<String>) {
+        if (precisions.isNotEmpty()) append("\nLA PERSONNE T'A ÉCRIT PENDANT LA TÂCHE (tiens-en compte) :\n").append(precisions.takeLast(5).joinToString("\n") { "- $it" }).append('\n')
     }
 
     private fun lirePage(p: JSONObject): String = buildString {

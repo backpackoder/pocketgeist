@@ -88,7 +88,8 @@ object Distant {
      * sert de relais vers le navigateur de la personne (son VPS, son NAS), qu'il joint déjà pour la bulle. L'accord, les
      * pauses et les réglages s'appliquent là-bas, comme pour toute IA. Renvoie la réponse du navigateur telle quelle.
      */
-    fun appelIA(c: Context, action: String, donnees: JSONObject, navigateur: String = ""): JSONObject {
+    fun appelIA(c: Context, demandee: String, donnees: JSONObject, navigateur: String = ""): JSONObject {
+        val action = if (demandee == "repondre") "dire" else demandee // ancien nom : « repondre » est celui des boutons de la bulle
         if (action == "navigateurs") return navigateursCloud(c)
         // un navigateur en plus du cloud (navigateur-2…) : son Pocketgeist Distant, par la page Mon cloud (16/12/2026)
         val copie = navigateur.isNotBlank() && navigateur != "navigateur"
@@ -265,8 +266,8 @@ object Distant {
                 enSeance = true; Pilotage.seanceDistante()
                 annonces.filter { it !in annoncesVues }.forEach { Pilotage.annoncer(it) }
                 annoncesVues = annonces
-                val t = r.optString("a_toi")
-                if (r.optString("pause") == "a_toi" && t != aToiVu) { aToiVu = t; Pilotage.aToiOuvert = false; Pilotage.aToi(t) } // mon tour : le ▶ de la bulle m'emmène dans l'écran
+                val t = r.optString("a_toi"); val cleAToi = "${r.optInt("a_toi_num")}|$t" // redemandé avec le même texte : un nouveau « À toi »
+                if (r.optString("pause") == "a_toi" && cleAToi != aToiVu) { aToiVu = cleAToi; Pilotage.aToiOuvert = false; Pilotage.aToi(t) } // mon tour : le ▶ de la bulle m'emmène dans l'écran
                 if (r.isNull("pause") || r.optString("pause") != "a_toi") { if (aToiVu.isNotEmpty()) Pilotage.aToiFiniAilleurs(); aToiVu = "" }
                 zoneAToi = r.optJSONArray("a_toi_zone")?.takeIf { it.length() == 4 && r.optString("pause") == "a_toi" }
                     ?.let { z -> android.graphics.Rect(z.optInt(0), z.optInt(1), z.optInt(2), z.optInt(3)) }
