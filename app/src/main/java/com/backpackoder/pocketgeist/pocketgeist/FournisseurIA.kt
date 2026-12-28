@@ -241,8 +241,8 @@ object FournisseurIA {
         }
     }
 
-    /** Modèles qui acceptent le repli côté serveur « default » (référence Anthropic, 10/2026). */
-    private val MODELES_AVEC_REPLI = setOf("claude-opus-5-5", "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5-5")
+    /** Modèles qui acceptent le repli côté serveur « default » (référence Anthropic, 12/2026). */
+    private val MODELES_AVEC_REPLI = setOf("claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-sonnet-5-6", "claude-sonnet-5-5")
 
     private fun demanderClaude(r: Reglages, systeme: String, message: String): ReponseIA {
         val modele = r.modele
@@ -256,7 +256,7 @@ object FournisseurIA {
             val repli = r.adresse.isBlank() && modele in MODELES_AVEC_REPLI
             val params = com.anthropic.models.beta.messages.MessageCreateParams.builder()
                 .model(modele)
-                .maxTokens(4096L)
+                .maxTokens(16_000L) // la réflexion compte dedans : à 4096, la réponse arrivait parfois coupée ou vide
                 .system(systeme)
                 .addUserMessage(message)
                 .apply {
@@ -269,6 +269,9 @@ object FournisseurIA {
             val reponse = client.beta().messages().create(params)
             if (reponse.stopReason().orElse(null) == com.anthropic.models.beta.messages.BetaStopReason.REFUSAL) {
                 throw ErreurIA("Claude a refusé cette demande")
+            }
+            if (reponse.stopReason().orElse(null) == com.anthropic.models.beta.messages.BetaStopReason.MAX_TOKENS) {
+                throw ErreurIA("Claude : réponse trop longue, coupée avant la fin")
             }
             val u = reponse.usage()
             return ReponseIA(reponse.content().mapNotNull { bloc -> bloc.text().orElse(null)?.text() }.joinToString(""),

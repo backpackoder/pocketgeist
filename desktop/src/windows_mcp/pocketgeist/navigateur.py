@@ -8,7 +8,6 @@ L'IA le pilote comme le reste du PC (mêmes protections). Profils : %LOCALAPPDAT
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -18,6 +17,7 @@ import uuid
 from pathlib import Path
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist import fichiers
 
 NAVIGATEURS = {
     # nom : (exécutable, sous-dossiers d'installation, page de téléchargement officielle)
@@ -63,18 +63,11 @@ def choisi() -> str:
 
 def toutes() -> list[dict]:
     with _verrou:
-        try:
-            l = json.loads(_fichier().read_text(encoding="utf-8"))
-            return sorted(l if isinstance(l, list) else [], key=lambda s: -float(s.get("vue", 0)))
-        except (OSError, ValueError):
-            return []
+        return sorted(fichiers.lire(_fichier(), []), key=lambda s: -float(s.get("vue", 0)))
 
 
 def _ecrire(l: list[dict]) -> None:
-    dossier().mkdir(parents=True, exist_ok=True)
-    tmp = _fichier().with_suffix(".tmp")
-    tmp.write_text(json.dumps(l, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_fichier())
+    fichiers.ecrire(_fichier(), l, ensure_ascii=False, indent=1)
 
 
 def creer(nom_de_base: str) -> dict:
@@ -153,11 +146,11 @@ def ouvrir(id_: str, adresse: str = "") -> dict:
         return {"erreur": "absent", "navigateur": nom, "telecharger": NAVIGATEURS[nom][2]}
     profil(id_).mkdir(parents=True, exist_ok=True)
     subprocess.Popen(commande(nom, id_, adresse), close_fds=True)
-    l = toutes()
-    for x in l:
-        if x.get("id") == id_:
-            x["vue"] = time.time()
-    with _verrou:
+    with _verrou:   # lue et écrite d'un seul tenant : une session créée ou supprimée entre les deux n'est pas perdue
+        l = toutes()
+        for x in l:
+            if x.get("id") == id_:
+                x["vue"] = time.time()
         _ecrire(l)
     return {"ok": True, "navigateur": nom}
 

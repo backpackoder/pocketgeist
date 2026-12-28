@@ -34,7 +34,7 @@ class Faux:
     def agir(self, m):
         self.gestes.append(m)
 
-    def demander(self, de):
+    def demander(self, de, encore=lambda: True):
         self.demandes.append(de)
         return self.oui
 
@@ -134,7 +134,7 @@ class TestPartage(unittest.TestCase):
         self.assertTrue(attendre(lambda: p.noms() == ["Pixel d'essai"]))
         for m in ({"type": "toucher", "x": 0.1, "y": 0.2}, {"type": "cle", "cle": "c", "ctrl": True}, {"type": "inconnu"}):
             p.recevoir(P.trame(P.T["WS_TEXTE"], 7, json.dumps(m)))
-        self.assertEqual([g["type"] for g in f.gestes], ["toucher", "cle"])
+        self.assertTrue(attendre(lambda: [g["type"] for g in f.gestes] == ["toucher", "cle"]), f.gestes)
         p.recevoir(P.trame(P.T["WS_FERMER"], 7))
         self.assertEqual(p.noms(), [])
 

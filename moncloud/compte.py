@@ -17,6 +17,16 @@ NAVIGATEUR = "Pocketgeist-Linux/1.0"   # Cloudflare refuse « Python-urllib »
 _verrou = threading.Lock()
 
 
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Une redirection n'est jamais suivie : elle emporterait le jeton vers une autre adresse."""
+
+    def redirect_request(self, *a, **k):
+        return None
+
+
+OUVREUR = urllib.request.build_opener(SansRedirection)
+
+
 class Compte:
     def __init__(self, dossier, nom=""):
         self.fichier = os.path.join(dossier, "compte.json")
@@ -54,7 +64,7 @@ class Compte:
             entetes["Authorization"] = f"Bearer {i.get('id', '')}:{i.get('secret', '')}"
         req = urllib.request.Request(CONNECTEUR + chemin, data=json.dumps(corps).encode(), headers=entetes, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with OUVREUR.open(req, timeout=30) as r:
                 return json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:

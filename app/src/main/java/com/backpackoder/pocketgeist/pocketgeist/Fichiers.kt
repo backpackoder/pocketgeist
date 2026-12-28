@@ -45,6 +45,10 @@ object Fichiers {
         "application/vnd.rar", "application/x-7z-compressed", "application/x-tar", "application/gzip", "application/x-gzip")
     private val EXT_ARCHIVES = listOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz")
 
+    /** Le stockage partagé ne distingue pas les majuscules : « android/media » est le même dossier que « Android/media ». */
+    internal fun dossierDesApplis(racine: String, chemin: String) = chemin.startsWith("$racine/Android/", ignoreCase = true)
+    internal fun dansDossier(relatif: String?, dossier: String) = relatif.orEmpty().startsWith(dossier.trim().trim('/') + "/", ignoreCase = true)
+
     /** type : photos, videos, audio, documents, archives, telechargements, tout ; dossier : début du chemin (« DCIM/Camera »). */
     fun lister(c: Context, type: String, dossier: String, corbeille: Boolean, debut: Int): JSONObject {
         val cond = ArrayList<String>(); val args = ArrayList<String>()
@@ -80,6 +84,7 @@ object Fichiers {
         c.contentResolver.query(MediaStore.Files.getContentUri("external"), colonnes.toTypedArray(), requete, null)?.use { cur ->
             val iT = cur.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
             while (cur.moveToNext()) {
+                if (dossier.isNotBlank() && !dansDossier(cur.getString(2), dossier)) continue // « _ » et « % » sont des jokers pour LIKE
                 val taille = cur.getLong(3); val jete = iT >= 0 && cur.getInt(iT) == 1
                 total++; octets += taille; if (jete) aLaCorbeille++
                 if (total > debut && liste.length() < LIGNES_MAX) liste.put(JSONObject()
@@ -163,7 +168,7 @@ object Fichiers {
             when {
                 f == null -> { echecs.put(JSONObject().put("demande", demande).put("raison", "introuvable")); continue }
                 !f.path.startsWith(racine.path + "/") -> { echecs.put(JSONObject().put("demande", demande).put("raison", "hors du stockage partagé")); continue }
-                f.path.startsWith(racine.path + "/Android/") -> { echecs.put(JSONObject().put("demande", demande).put("raison", "dossier des applis (Android/)")); continue }
+                dossierDesApplis(racine.path, f.path) -> { echecs.put(JSONObject().put("demande", demande).put("raison", "dossier des applis (Android/)")); continue }
                 f.isDirectory -> { echecs.put(JSONObject().put("demande", demande).put("raison", "dossier : seulement des fichiers")); continue }
                 !f.exists() -> { echecs.put(JSONObject().put("demande", demande).put("raison", "introuvable")); continue }
             }

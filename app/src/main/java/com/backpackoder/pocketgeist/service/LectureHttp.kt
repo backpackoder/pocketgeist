@@ -18,6 +18,9 @@ internal object LectureHttp {
     const val LIMITE_CORPS = 1 shl 20                 // 1 Mo pour une demande ordinaire
     const val LIMITE_ENVOI_FICHIER = 24 shl 20        // 24 Mo pour l'envoi d'un fichier
 
+    const val LIMITE_LIGNE = 16 shl 10                // une ligne d'en-tête sans fin remplirait la mémoire
+    const val LIGNES_MAX = 100
+
     /** La taille permise selon l'adresse demandée (l'envoi de fichier a droit à plus). */
     fun limitePour(chemin: String): Int {
         val action = chemin.substringBefore('?').trimStart('/').let { if (it.startsWith("action/")) it.drop(7) else it }
@@ -44,7 +47,7 @@ internal object LectureHttp {
                 -1 -> return if (tampon.size() == 0) null else String(tampon.toByteArray(), Charsets.ISO_8859_1)
                 '\n'.code -> return String(tampon.toByteArray(), Charsets.ISO_8859_1)
                 '\r'.code -> Unit
-                else -> tampon.write(octet)
+                else -> { if (tampon.size() >= LIMITE_LIGNE) throw CorpsTropGros("HTTP header line too long"); tampon.write(octet) }
             }
         }
     }

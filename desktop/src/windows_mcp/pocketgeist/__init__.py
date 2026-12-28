@@ -136,12 +136,43 @@ def _appliquer() -> None:
     # (l'ancien réglage caché « duree_seance_minutes », 10 min, remplaçait la règle des 3 minutes : retiré le 16/11/2026)
 
 
+_verrou_reglages = threading.Lock()
+_deja_lus = False
+_a_relire = False   # fichier tenu au démarrage : réglages d'origine en attendant, jamais écrits à la place des vrais
+
+
 def relire_reglages() -> None:
     """Relit les réglages (au démarrage, au début de chaque séance, après la fenêtre Réglages)."""
-    global R
+    with _verrou_reglages:
+        _relire_reglages()
+
+
+def _relire_reglages() -> None:
+    global R, _deja_lus, _a_relire
     d = dict(DEFAUTS)
+    tenu = False
     try:
-        d.update(json.loads(FICHIER_REGLAGES.read_text(encoding="utf-8")))
+        for essai in range(5):
+            try:
+                d.update(json.loads(FICHIER_REGLAGES.read_text(encoding="utf-8")))
+                break
+            except FileNotFoundError:
+                raise
+            except (OSError, ValueError) as e:  # tenu un instant par un autre programme (antivirus, sauvegarde)
+                if essai < 4:
+                    time.sleep(0.05)
+                elif _deja_lus:
+                    # les réglages en mémoire restent : revenir à ceux d'origine les faisait ensuite écrire à la place des
+                    # vrais (compte, cloud, protections : tout était perdu ; audit du 28/12/2026)
+                    ignoree("pocketgeist.relire_reglages", e)
+                    return
+                elif isinstance(e, ValueError):  # abîmé : gardé à côté avant d'être remplacé
+                    ignoree("pocketgeist.relire_reglages", e)
+                    FICHIER_REGLAGES.replace(FICHIER_REGLAGES.with_name(FICHIER_REGLAGES.name + ".abime"))
+                    raise
+                else:
+                    ignoree("pocketgeist.relire_reglages", e)
+                    tenu = True
     except (OSError, ValueError):
         # ancien fichier pocketgeist.toml (versions .7 et avant) : repris une fois
         try:
@@ -154,23 +185,32 @@ def relire_reglages() -> None:
     if d.get("quand_je_touche") not in ("pause", "a_deux"):  # « rien » (retiré le 22/11/2026) devient « je reprends la main »
         d["quand_je_touche"] = "pause"
     R = d
+    _deja_lus, _a_relire = True, tenu
     _appliquer()
-
-
-_verrou_reglages = threading.Lock()
 
 
 def regler(**valeurs) -> None:
     """Change des réglages et les enregistre (fenêtre Réglages, bulle). Un seul à la fois, et le fichier est écrit d'un coup
     (fichier temporaire puis remplacement) : jamais un réglage à moitié écrit (lot 6 de l'évaluation, 16/11/2026)."""
     with _verrou_reglages:
+        if _a_relire:
+            _relire_reglages()
         R.update(valeurs)
         _appliquer()
+        if _a_relire:   # toujours tenu : le changement vaut maintenant, mais rien n'écrase le fichier
+            return
         try:
             DOSSIER.mkdir(exist_ok=True)
             tmp = FICHIER_REGLAGES.with_suffix(".tmp")
             tmp.write_text(json.dumps(R, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(FICHIER_REGLAGES)
+            for essai in range(5):
+                try:
+                    tmp.replace(FICHIER_REGLAGES)
+                    break
+                except PermissionError:  # Windows : le fichier est lu au même instant
+                    if essai == 4:
+                        raise
+                    time.sleep(0.05)
         except OSError as e:
             ignoree("pocketgeist.regler", e)
 
@@ -323,6 +363,7 @@ class Seance:
         self.commande_vue_a = 0.0       # quand la fenêtre l'a montrée (▶ refusé avant : retour du 09/11/2026, ▶ pressé sans l'avoir lue)
         self.commande_vue_id = ""       # l'empreinte de la commande que la fenêtre a montrée (▶ vaut pour celle-là seulement)
         self._commande_verrou = threading.Lock()  # une seule commande attend ▶ à la fois (01/12/2026)
+        self.commande_ok: tuple | None = None  # (empreinte, quand) : le vrai ▶ donné à une commande affichée
         self.lancement_autorise: tuple | None = None  # App(launch_executable) autorisé par ▶ : (programme, args, dossier)
         self.web_possible = False       # l'IA a dit que la tâche peut aussi se faire sur le web : alors seulement, le choix de l'appareil
         self.autre_appareil = ""        # dans la demande, j'ai choisi un autre appareil : message pour l'IA
@@ -496,9 +537,18 @@ class Seance:
             self.derniere_action_ecran = time.monotonic()
         else:
             self.derniere_action_ecran = 0.0  # un outil sans souris ni clavier : l'écran m'est rendu tout de suite
+        # une commande attend ▶ : « À toi » ne prend pas sa place dans la bulle, sinon un ▶ donné à une consigne anodine
+        # lançait la commande (audit du 28/12/2026). Commande laissée par l'IA (message, 4 min) : elle est retirée.
+        commande_attend = bool(self.commande_a_autoriser) and self._commande_verrou.locked()
+        if nom == "AToi" and self.commande_a_autoriser and not commande_attend:
+            self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id, self.commande_ok = "", 0.0, "", None
+        # une autorisation demandée puis laissée par l'IA (elle a reçu un message et fait autre chose) quitte la bulle
+        d = self.demande_droit
+        if nom != "Autoriser" and d and d.get("garder"):
+            self.demande_droit = None
         # rappeler AToi ou Question pour attendre encore ne doit pas attendre la fin de sa propre pause (sinon, après ▶ ou la
         # réponse, l'outil reposait la même demande)
-        if not ((nom == "AToi" and self.pause == "a_toi") or (nom == "Question" and self.pause == "question")):
+        if not ((nom == "AToi" and self.pause == "a_toi" and not commande_attend) or (nom == "Question" and self.pause == "question")):
             self.attendre_reprise()
         # un message de la personne attend : l'IA le lit avant d'agir (« arrête », « pas celui-là »…)
         message = self._message_recu(outil_non_fait=nom not in ("AToi", "Question", "Autoriser"))
@@ -787,6 +837,11 @@ class Seance:
             if self.commande_a_autoriser != c:
                 self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id = c, 0.0, ""
             ident = self.commande_id
+            ok, self.commande_ok = self.commande_ok, None
+            if ok and ok[0] == ident and time.monotonic() - ok[1] < 120:
+                # ▶ donné pendant que l'IA rappelait l'outil : il compte (il fallait appuyer deux fois ; 28/12/2026)
+                self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id = "", 0.0, ""
+                return None
             from windows_mcp.pocketgeist import fenetre as _fen
 
             threading.Thread(target=_fen.ouvrir, args=("commande",), daemon=True).start()
@@ -810,6 +865,8 @@ class Seance:
             if r.startswith("MESSAGE"):  # la commande reste affichée, rien n'est lancé : l'IA lit le message
                 return r
             vue = self.commande_a_autoriser == c and self.commande_vue_id == ident
+            vue = vue and bool(self.commande_ok) and self.commande_ok[0] == ident
+            self.commande_ok = None
             self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id = "", 0.0, ""
             if not vue:
                 return ("REFUSED: le ▶ ne portait pas sur cette commande (elle n'était pas affichée). Rien n'a été lancé : "
@@ -848,6 +905,8 @@ class Seance:
 
             distant.repondre("reprendre")
         with self._verrou:
+            if self.pause == "a_toi" and self.commande_a_autoriser:
+                self.commande_ok = (self.commande_id, time.monotonic())
             self.pause = None
             self.reprise_a = time.monotonic()
             self.retrait = True
@@ -932,14 +991,17 @@ class Seance:
         from windows_mcp.pocketgeist import journal as _j, sons
 
         d = self.demande_droit
-        # rappel après un message de la personne : la même demande reste affichée, rien n'est reposé
-        if not (d and d["cle"] == cle and d.get("garder")):
+        if d and d["cle"] != cle and not d.get("garder") and not d["reponse"]:
+            # une seule à la fois : la deuxième prenait la place de la première, qui recevait sa réponse (28/12/2026)
+            return "PAUSE: une autre autorisation attend déjà la réponse de la personne. Attends-la, puis rappelle cet outil."
+        # rappel après un message de la personne, ou deux fois la même : la demande reste affichée, rien n'est reposé
+        if not (d and d["cle"] == cle and (d.get("garder") or not d["reponse"])):
             if _droit_acquis(cle):
                 return "Déjà autorisé."
             _j.note("droit_demande", reglage=cle, raison=(raison or "")[:200])
             if not R.get("texte_visible", True):
                 regler(texte_visible=True)  # la question doit se lire
-            self.demande_droit = {"cle": cle, "raison": (raison or "").strip().replace("\n", " ")[:200], "reponse": None}
+            d = self.demande_droit = {"cle": cle, "raison": (raison or "").strip().replace("\n", " ")[:200], "reponse": None}
             sons.a_toi()
         else:
             d["garder"] = False
@@ -948,8 +1010,7 @@ class Seance:
         try:
             with self._attendre():
                 while True:
-                    d = self.demande_droit
-                    if d and d["reponse"]:
+                    if d["reponse"]:
                         _j.note("droit_reponse", reglage=cle, reponse=d["reponse"])
                         return {"seance": "Autorisé pour cette séance : réessaie.", "toujours": "Autorisé pour toujours : réessaie.",
                                 "non": "REFUSED: la personne a refusé d'activer ce réglage. Fais autrement, ou parle-lui."}[d["reponse"]]
@@ -957,16 +1018,14 @@ class Seance:
                         raise Refus(ARRET)
                     message = self._message_recu()
                     if message:  # la demande reste dans la bulle ; l'IA la rappelle pour attendre encore
-                        garder = True
-                        if d:
-                            d["garder"] = True
+                        garder = d["garder"] = True
                         return message
                     if _trop_long(debut):
                         return "PAUSE: la personne n'a pas encore répondu. Rappelle le même outil pour attendre encore."
                     self._derniere = self.derniere_activite = time.monotonic()
                     time.sleep(0.2)
         finally:
-            if not garder:
+            if not garder and self.demande_droit is d:
                 self.demande_droit = None
 
     def repondre_droit(self, reponse: str) -> None:
@@ -1175,7 +1234,9 @@ class Seance:
             self.messages_a_donner = []  # une nouvelle séance ne reçoit pas les messages de la précédente
             self.pilote = None
             self.demande = False
-            self._reponse = False if self._reponse is None else self._reponse
+            self._reponse = False  # même un ✓ pas encore pris par l'IA : ■ l'annule
+            self.commande_a_autoriser, self.commande_vue_a, self.commande_vue_id, self.commande_ok = "", 0.0, "", None
+            self.demande_droit = None
         if avait:
             from windows_mcp.pocketgeist import sons
 

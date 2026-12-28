@@ -296,8 +296,15 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         valeur = e.ligneMenu(e.menu(), R.drawable.ic_t_lien, getString(R.string.pg_conn_avance), nomDuConnecteur()) {
             val commun = C.adresse(this) == C.ADRESSE_COMMUNE
             val champ = Feuille.champ(this, "https://…", if (commun) "" else C.adresse(this), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
-            Feuille.ouvrir(this, getString(R.string.pg_conn_avance), getString(R.string.pg_conn_avance_detail), vue = champ, actions = listOf(
-                Feuille.Action("💾", getString(R.string.pg_enregistrer)) { C.regler(this, C.actif(this), champ.text.toString()); majConnecteur(); valeur.text = nomDuConnecteur() }))
+            lateinit var f: Feuille.Ouverte
+            f = Feuille.ouvrir(this, getString(R.string.pg_conn_avance), getString(R.string.pg_conn_avance_detail), vue = champ, actions = listOf(
+                Feuille.Action("💾", getString(R.string.pg_enregistrer), fermer = false) {
+                    // même règle que Mon cloud : jamais une adresse d'Internet sans chiffrement, ni une saisie qui ne mène nulle part
+                    val M = com.backpackoder.pocketgeist.pocketgeist.MonCloud
+                    val adr = champ.text.toString().trim().let { if (it.isEmpty()) "" else M.normaliser(it) }
+                    if (adr.isNotEmpty() && !M.adresseAdmise(adr)) champ.error = getString(R.string.pg_cloud_adresse_invalide)
+                    else { C.regler(this, C.actif(this), adr); majConnecteur(); valeur.text = nomDuConnecteur(); f.fermer() }
+                }))
         }
     }
 
@@ -345,33 +352,37 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
 
     // ---- Protections : ce que l'IA a le droit de faire seule (tout est éteint au départ) ----
 
+    /** Un droit peut changer ailleurs (« Toujours » dans la bulle) : l'interrupteur est relu à chaque retour sur l'écran. */
+    private val droitsAffiches = mutableListOf<Pair<android.widget.CompoundButton, () -> Boolean>>()
+
     private fun pageProtections() {
         val P = com.backpackoder.pocketgeist.pocketgeist.Pilotage
         val F = com.backpackoder.pocketgeist.pocketgeist.Fichiers
         /** [risque] : ce que dit l'avertissement avant de l'activer ; null pour un droit sans danger. */
-        fun droit(m: android.widget.LinearLayout, nom: Int, detail: Int, actif: Boolean, risque: Int?, regler: (Boolean) -> Unit) {
+        fun droit(m: android.widget.LinearLayout, nom: Int, detail: Int, actif: () -> Boolean, risque: Int?, regler: (Boolean) -> Unit) {
             val sw = e.interrupteurMenu(m, getString(nom), getString(detail))
-            sw.isChecked = actif
-            if (risque != null) avecAvertissement(sw, risque, regler) else sw.setOnCheckedChangeListener { _, v -> regler(v) }
+            sw.isChecked = actif()
+            droitsAffiches += sw to actif
+            if (risque != null) avecAvertissement(sw, risque, regler) else sw.setOnCheckedChangeListener { _, v -> if (!miseAJourEnCours) regler(v) }
         }
         e.explication(e.colonne, getString(R.string.pg_prot_intro)).setPadding(dp(4), 0, dp(4), dp(14))
         e.section(getString(R.string.pg_prot_comptes))
         val comptes = e.menu()
-        droit(comptes, R.string.pg_envoi_ia, R.string.pg_envoi_ia_detail, P.droitAccorde(this, "envoi_ia"), R.string.pg_avert_envoi) { P.setDroit(this, "envoi_ia", it) }
-        droit(comptes, R.string.pg_protection_connexion, R.string.pg_protection_connexion_detail, P.connexionAutorisee(this), R.string.pg_avert_connexion) { P.setConnexionAutorisee(this, it) }
-        droit(comptes, R.string.pg_protection_mdp, R.string.pg_protection_mdp_detail, P.motsDePasseAutorises(this), R.string.pg_avert_mdp) { P.setMotsDePasseAutorises(this, it) }
+        droit(comptes, R.string.pg_envoi_ia, R.string.pg_envoi_ia_detail, { P.droitAccorde(this, "envoi_ia") }, R.string.pg_avert_envoi) { P.setDroit(this, "envoi_ia", it) }
+        droit(comptes, R.string.pg_protection_connexion, R.string.pg_protection_connexion_detail, { P.connexionAutorisee(this) }, R.string.pg_avert_connexion) { P.setConnexionAutorisee(this, it) }
+        droit(comptes, R.string.pg_protection_mdp, R.string.pg_protection_mdp_detail, { P.motsDePasseAutorises(this) }, R.string.pg_avert_mdp) { P.setMotsDePasseAutorises(this, it) }
         e.section(getString(R.string.pg_prot_fichiers))
         val fichiers = e.menu()
-        droit(fichiers, R.string.pg_fichiers_lister, R.string.pg_fichiers_lister_detail, F.permis(this, F.LISTER), null) { F.regler(this, F.LISTER, it) }
-        droit(fichiers, R.string.pg_fichiers_copier, R.string.pg_fichiers_copier_detail, F.permis(this, F.COPIER), R.string.pg_avert_fichiers_copier) { F.regler(this, F.COPIER, it) }
-        droit(fichiers, R.string.pg_fichiers_supprimer, R.string.pg_fichiers_supprimer_detail, F.permis(this, F.SUPPRIMER), R.string.pg_avert_fichiers_supprimer) { F.regler(this, F.SUPPRIMER, it) }
-        droit(fichiers, R.string.pg_espace_sans_seance, R.string.pg_espace_sans_seance_detail, F.espaceSansSeance(this), null) { F.regler(this, F.ESPACE_SANS_SEANCE, it) }
+        droit(fichiers, R.string.pg_fichiers_lister, R.string.pg_fichiers_lister_detail, { F.permis(this, F.LISTER) }, null) { F.regler(this, F.LISTER, it) }
+        droit(fichiers, R.string.pg_fichiers_copier, R.string.pg_fichiers_copier_detail, { F.permis(this, F.COPIER) }, R.string.pg_avert_fichiers_copier) { F.regler(this, F.COPIER, it) }
+        droit(fichiers, R.string.pg_fichiers_supprimer, R.string.pg_fichiers_supprimer_detail, { F.permis(this, F.SUPPRIMER) }, R.string.pg_avert_fichiers_supprimer) { F.regler(this, F.SUPPRIMER, it) }
+        droit(fichiers, R.string.pg_espace_sans_seance, R.string.pg_espace_sans_seance_detail, { F.espaceSansSeance(this) }, null) { F.regler(this, F.ESPACE_SANS_SEANCE, it) }
         e.section(getString(R.string.pg_prot_telephone))
         val tel = e.menu()
-        droit(tel, R.string.pg_protection_install, R.string.pg_protection_install_detail, P.installAutorise(this), R.string.pg_avert_install) { P.setInstallAutorise(this, it) }
-        droit(tel, R.string.pg_reglages_ia, R.string.pg_reglages_ia_detail, P.reglagesAutorises(this), R.string.pg_avert_reglages) { P.setReglagesAutorises(this, it) }
-        droit(tel, R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail, P.droitAccorde(this, "presse_papiers_ia"), null) { P.setDroit(this, "presse_papiers_ia", it) }
-        droit(tel, R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail, P.droitAccorde(this, "arret_applis_ia"), null) { P.setDroit(this, "arret_applis_ia", it) }
+        droit(tel, R.string.pg_protection_install, R.string.pg_protection_install_detail, { P.installAutorise(this) }, R.string.pg_avert_install) { P.setInstallAutorise(this, it) }
+        droit(tel, R.string.pg_reglages_ia, R.string.pg_reglages_ia_detail, { P.reglagesAutorises(this) }, R.string.pg_avert_reglages) { P.setReglagesAutorises(this, it) }
+        droit(tel, R.string.pg_presse_papiers_ia, R.string.pg_presse_papiers_ia_detail, { P.droitAccorde(this, "presse_papiers_ia") }, null) { P.setDroit(this, "presse_papiers_ia", it) }
+        droit(tel, R.string.pg_arret_applis_ia, R.string.pg_arret_applis_ia_detail, { P.droitAccorde(this, "arret_applis_ia") }, null) { P.setDroit(this, "arret_applis_ia", it) }
         resumeApplis = e.ligneMenu(e.menu(), R.drawable.ic_t_tel, getString(R.string.pg_applis_titre), " ") { startActivity(Intent(this, ApplisActivity::class.java)) }
     }
 
@@ -446,7 +457,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         super.onPause()
     }
 
-    override fun onDestroy() { carteCompte?.detruire(); super.onDestroy() }
+    override fun onDestroy() { com.backpackoder.pocketgeist.pocketgeist.Connecteur.surEtat = null; carteCompte?.detruire(); super.onDestroy() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -647,6 +658,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
         batterie.isChecked = sansRestrictionBatterie()
         installer.isChecked = packageManager.canRequestPackageInstalls()
         notifAffichage.isChecked = notifsAutorisees()
+        for ((sw, actif) in droitsAffiches) sw.isChecked = actif()
         miseAJourEnCours = false
     }
 
@@ -661,6 +673,7 @@ class SettingsActivity : AppCompatActivity(), ConfigManager.ConfigChangeListener
     private fun avecAvertissement(sw: android.widget.CompoundButton, message: Int, enregistrer: (Boolean) -> Unit) {
         var retour = false
         sw.setOnCheckedChangeListener { _, actif ->
+            if (miseAJourEnCours) return@setOnCheckedChangeListener
             if (retour) { retour = false; return@setOnCheckedChangeListener }
             if (!actif) { enregistrer(false); return@setOnCheckedChangeListener }
             com.backpackoder.pocketgeist.pocketgeist.Feuille.ouvrir(this, getString(R.string.pg_avert_titre), getString(message),

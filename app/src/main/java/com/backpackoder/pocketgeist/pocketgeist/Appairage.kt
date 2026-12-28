@@ -23,7 +23,7 @@ object Appairage {
 
     @Synchronized
     fun demarrer(): String {
-        val c = String.format("%06d", SecureRandom().nextInt(1_000_000))
+        val c = String.format(java.util.Locale.ROOT, "%06d", SecureRandom().nextInt(1_000_000))
         code = c; finA = SystemClock.elapsedRealtime() + DUREE_MS; essais = 0; dernierAppareil = null
         return c
     }

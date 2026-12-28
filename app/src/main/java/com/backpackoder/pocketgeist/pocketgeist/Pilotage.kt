@@ -874,6 +874,9 @@ object Pilotage {
     @Volatile private var droit: String? = null
     @Volatile private var droitRaison = ""
     @Volatile private var droitReponse: String? = null
+    @Volatile private var droitRepondu: String? = null // l'autorisation à laquelle répond droitReponse
+    @Volatile private var droitLu = true               // l'IA a eu cette réponse
+    @Volatile private var droitRemplaceA = 0L          // cette demande a pris la place d'une autre à cet instant
 
     fun demanderDroit(c: Context, cle: String, raison: String): String {
         if (!accordDonne || !seanceOuverte) return "sans_seance" // pas de demande de droit avant le premier ✓ de la personne
@@ -881,8 +884,10 @@ object Pilotage {
         if (appli == null && cle !in DROITS) return "inconnu"
         if (appli != null && !paquetInterdit(c, appli)) return "deja"
         if (appli == null && (c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(cle, false) || cle in permis)) return "deja"
+        if (Regles.droitDejaPose(droit, droitRepondu, droitLu, cle)) return "demande"
         Journal.note("droit_demande", "reglage" to cle, "raison" to raison)
-        droitRaison = raison.trim().replace('\n', ' ').take(200); droitReponse = null; droit = cle
+        droitRemplaceA = if (droit != null) SystemClock.elapsedRealtime() else 0L
+        droitRaison = raison.trim().replace('\n', ' ').take(200); droitReponse = null; droitRepondu = null; droit = cle
         setFicheVisible(c, true); Sons.aToi(c)
         principal.post { majBoutonInfos(); actualiserHalo() }
         return "demande"
@@ -893,9 +898,11 @@ object Pilotage {
         val nom = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(paquet, 0)).toString() } catch (_: Exception) { paquet }
         return c.getString(com.backpackoder.pocketgeist.R.string.pg_droit_appli, nom)
     }
-    fun etatDroit(): String? { presenceIA(); return droitReponse }
+    fun etatDroit(): String? { presenceIA(); return droitReponse?.also { droitLu = true } }
     private fun repondreDroit(c: Context, reponse: String) {
         val cle = droit ?: return
+        // elle vient de remplacer une autre demande sous le doigt : cet appui visait la première
+        if (droitRemplaceA > 0 && SystemClock.elapsedRealtime() - droitRemplaceA < 800) return
         if (reponse == "toujours") {
             if (cle.startsWith("appli:")) {
                 val paquet = cle.removePrefix("appli:")
@@ -904,7 +911,7 @@ object Pilotage {
         }
         if (reponse == "seance") permis.add(cle)
         Journal.note("droit_reponse", "reglage" to cle, "reponse" to reponse)
-        droitReponse = reponse; droit = null
+        droitLu = false; droitRepondu = cle; droitReponse = reponse; droit = null
     }
 
     // ---- Se connecter à un compte (05/11/2026) : sur une page de connexion, appuyer sur
@@ -1183,6 +1190,9 @@ object Pilotage {
         principal.post { actualiserHalo(); majFiche() }
         return "PAUSE: la personne se sert de son écran : la bulle lui redemande la main ; tes outils attendent son ▶ (ne pas réessayer en boucle)"
     }
+    /** Un appui de l'IA au milieu d'une action de plusieurs étapes (arrêt forcé) : l'écran qui change juste après, c'est elle. */
+    fun gesteDeLIA() { derniereActionIA = SystemClock.elapsedRealtime() }
+
     fun signalerActionIA() {
         if (AgentIA.parServeur) AgentIA.noterLieu(Lieux.ICI)
         signalerEcranLu()
@@ -1323,7 +1333,7 @@ object Pilotage {
         texteAToi = ""; cibleAToi = null
         if (questionEtat == "attente") { questionEtat = "retiree"; Journal.note("question_retiree") }
         echanges.clear(); messagesADonner.clear() // un message pas encore remis n'est pas pour l'IA suivante
-        permis.clear(); droit = null // une autorisation « pour cette séance » s'arrête avec elle
+        permis.clear(); droit = null; droitReponse = null; droitRepondu = null; droitLu = true // une autorisation « pour cette séance » s'arrête avec elle
         raisonAccord = "" // la prochaine demande ne reprend pas la raison de celle-ci
         if (!seanceOuverte) return
         seanceOuverte = false
@@ -2112,19 +2122,21 @@ object Pilotage {
                 Journal.note("bulle", "rangee" to "non")
             }
         }
-        var departRX = 0f; var departRY = 0f; var origRY = 0
+        var departRX = 0f; var departRY = 0f; var origRY = 0; var sortie = false // un geste la sort une seule fois
         vr.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { toucheBulle = SystemClock.elapsedRealtime(); departRX = ev.rawX; departRY = ev.rawY; origRY = fantomeY; true } // la bulle rangée : la ramener n'est pas un geste qui met en pause
+                android.view.MotionEvent.ACTION_DOWN -> { toucheBulle = SystemClock.elapsedRealtime(); departRX = ev.rawX; departRY = ev.rawY; origRY = fantomeY; sortie = false; true } // la bulle rangée : la ramener n'est pas un geste qui met en pause
                 android.view.MotionEvent.ACTION_MOVE -> {
                     // de haut en bas, il glisse le long du bord ; vers l'écran, il sort
+                    if (sortie) return@setOnTouchListener true
                     val dx = ev.rawX - departRX; val dy = ev.rawY - departRY
-                    if ((rangeeADroite && dx < -dp(18)) || (!rangeeADroite && dx > dp(18))) { ramener?.invoke(true); return@setOnTouchListener true }
+                    if ((rangeeADroite && dx < -dp(18)) || (!rangeeADroite && dx > dp(18))) { sortie = true; ramener?.invoke(true); return@setOnTouchListener true }
                     fantomeY = (origRY + dy).toInt().coerceIn(0, hauteurEcran() - taille); params.y = fantomeY
                     try { wm.updateViewLayout(cadre, params) } catch (e: Exception) { Journal.ignoree("Pilotage.onAnimationEnd", e) }
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
+                    if (sortie) return@setOnTouchListener true
                     if (Math.abs(ev.rawX - departRX) < dp(10) && Math.abs(ev.rawY - departRY) < dp(10)) { setFicheVisible(service, true); ramener?.invoke(true); majBoutonInfos() } // un toucher la ramène, messages ouverts
                     else prefs.edit().putInt("bulle_y", fantomeY).apply()
                     true
@@ -2982,6 +2994,12 @@ object Pilotage {
             surbrillance?.let { try { wm.removeView(it) } catch (_: Exception) { } }
             surbrillance = null
             capteur = null
+            principal.removeCallbacks(cacherEtiquette)
+            vueEtiquette?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+            vueEtiquette = null // sinon, l'accessibilité rallumée, les petits textes de la bulle ne s'affichaient plus
+            lueurOeil?.cancel(); lueurOeil = null; pulsation?.cancel(); pulsation = null; vie?.cancel(); vie = null
+            ramener = null; ranger = {}; rangee = false
+            boutonInfos = null; pastilleNonLus = null; boutonPause = null; boutonVoir = null; nuage = null; fleche = null
             halo = null; bulle = null; fiche = null
             NotifDemandes.effacer(service) // plus de service : la demande ne peut plus être réglée
         }

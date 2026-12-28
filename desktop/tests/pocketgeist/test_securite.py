@@ -180,6 +180,9 @@ class TestApprobation(unittest.TestCase):
     def test_play_sur_la_commande_affichee(self):
         def a_toi(*a, **k):
             self.s.commande_montree(self.s.commande_id)
+            self.s.commande_vue_a -= 2  # affichée depuis assez longtemps pour être lue
+            self.s.pause = "a_toi"
+            self.s.reprendre()
             return "La personne a appuyé sur ▶."
 
         with mock.patch.object(self.s, "a_toi", side_effect=a_toi):

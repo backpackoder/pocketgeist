@@ -43,14 +43,24 @@ def actif() -> bool:
 
 
 def _identite() -> dict:
+    """Vide : ce PC n'est pas inscrit. Fichier tenu par un autre programme : OSError, jamais « pas inscrit » (le PC se
+    réinscrivait comme un nouvel appareil et perdait son compte et ses liaisons ; audit du 28/12/2026)."""
     from windows_mcp.pocketgeist.assistant import _dpapi
 
     try:
-        i = json.loads(_dpapi(FICHIER.read_bytes(), False).decode())
+        brut = fichiers.octets(FICHIER)
+    except FileNotFoundError:
+        return {}
+    try:
+        i = json.loads(_dpapi(brut, False).decode())
         # l'identifiant d'un connecteur ne vaut rien chez un autre : adresse changée, nouvelle inscription
         return i if i.get("adresse", ADRESSE_COMMUNE) == adresse() else {}
     except Exception:
         return {}
+
+
+from windows_mcp.pocketgeist import fichiers  # noqa: E402
+from windows_mcp.pocketgeist.reseau import ouvreur  # noqa: E402
 
 
 def _appel(chemin: str, auth: bool, corps: dict | None = None) -> dict:
@@ -60,7 +70,7 @@ def _appel(chemin: str, auth: bool, corps: dict | None = None) -> dict:
         i = _identite()
         entetes["Authorization"] = f"Bearer {i.get('id', '')}:{i.get('secret', '')}"
     req = urllib.request.Request(adresse() + chemin, data=json.dumps(corps or {}).encode(), headers=entetes, method="POST")
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with ouvreur.open(req, timeout=20) as r:
         return json.loads(r.read() or b"{}")
 
 
@@ -113,9 +123,9 @@ def _inscrire() -> None:
 
     if _identite().get("id"):
         return
+    ici = adresse()
     r = _appel("/appareil/inscription", False, {"genre": "pc", "nom": nom_du_pc()})
-    _pg.DOSSIER.mkdir(exist_ok=True)
-    FICHIER.write_bytes(_dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"], "adresse": adresse()}).encode(), True))
+    fichiers.ecrire_octets(FICHIER, _dpapi(json.dumps({"id": r["appareil_id"], "secret": r["secret"], "adresse": ici}).encode(), True))
 
 
 def code() -> str:
@@ -139,8 +149,12 @@ def _lire_comptes() -> None:
 
 def comptes() -> int | None:
     """Connexions d'applis d'IA reliées à ce PC (None : inconnu) ; demandé au connecteur au plus toutes les 60 s."""
-    if not _identite().get("id"):
-        return 0
+    try:
+        if not _identite().get("id"):
+            return 0
+    except OSError as e:
+        ignoree("connecteur.comptes", e)
+        return _comptes["n"]
     if time.time() - _comptes["a"] > 60:
         _comptes["a"] = time.time()
         # à part : l'état de la fenêtre l'appelle chaque seconde, et sans réseau tout Pocketgeist se figeait jusqu'à 20 s
@@ -191,6 +205,8 @@ def compte_appareils() -> dict:
     r = _appel_compte("/compte/appareils", {})
     if "erreur" not in r and r.get("compte", "") != _pg.R.get("compte", ""):
         _pg.regler(compte=str(r.get("compte", ""))[:120])  # retiré du compte depuis un autre appareil
+        if not r.get("compte"):
+            _couper_partage()
     moi = next((a for a in r.get("appareils") or [] if a.get("moi")), None)
     if moi:
         if str(moi.get("nom") or "") in ("", "PC") and nom_du_pc() != "PC":  # inscrit sans vrai nom : il le prend
@@ -256,11 +272,18 @@ def _fermer_liaison() -> None:
         asyncio.run_coroutine_threadsafe(ws.close(), boucle)
 
 
+def _couper_partage() -> None:
+    from windows_mcp.pocketgeist import partage
+
+    partage.arreter()
+
+
 def changer_adresse(v: str) -> None:
     """Un autre connecteur (vide : celui de Pocketgeist) : la liaison repart à la nouvelle adresse, avec son identifiant à lui."""
     if v == str(_pg.R.get("connecteur_adresse") or ""):
         return
-    _pg.regler(connecteur_adresse=v)
+    _pg.regler(connecteur_adresse=v, compte="", compte_nom="")  # le compte de l'ancien connecteur ne vaut rien ici
+    _couper_partage()   # l'écran restait joignable par l'ancien (audit du 28/12/2026)
     _comptes.update(n=None, a=0.0)
     _fermer_liaison()
 
@@ -293,11 +316,14 @@ async def _boucle() -> None:
     while actif() and not _arret.is_set():
         try:
             inscrire()
-            i = _identite()
-            url = adresse().replace("https://", "wss://") + "/appareil/ws"
+            i, ici = _identite(), adresse()
+            url = ici.replace("https://", "wss://") + "/appareil/ws"
             async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {i['id']}:{i['secret']}"},
                                           user_agent_header=NAVIGATEUR, ping_interval=None, max_size=20 * 1024 * 1024) as ws:
                 _liaison.update(ws=ws, boucle=asyncio.get_running_loop())
+                if _arret.is_set() or not actif() or adresse() != ici:   # changé pendant la connexion : pas de liaison
+                    _liaison["ws"] = None
+                    continue
                 etat.update(connecte=True, erreur="", depuis=time.time())
                 attente = 2
                 vie = asyncio.create_task(_garder_en_vie(ws))
@@ -312,6 +338,7 @@ async def _boucle() -> None:
                 finally:
                     _liaison["ws"] = None
                     vie.cancel()
+                    _verrous.pop(id(clients), None)
                     for c in clients.values():
                         try:
                             await c.__aexit__(None, None, None)
@@ -339,12 +366,30 @@ async def _garder_en_vie(ws) -> None:
 
 async def _client(clients: dict, seance: str, ia: str):
     """Un client MCP local par conversation de l'appli Claude (une seule IA pilote à la fois, comme ailleurs)."""
+    cle = seance or "?"
+    # une conversation à la fois ici : deux demandes ensemble ouvraient deux clients, dont un jamais fermé
+    async with _verrous.setdefault(id(clients), asyncio.Lock()):
+        return await _client_de(clients, cle, ia)
+
+
+_verrous: dict[int, asyncio.Lock] = {}
+CLIENTS_MAX = 20   # conversations gardées ouvertes ; la plus ancienne se ferme
+
+
+async def _client_de(clients: dict, cle: str, ia: str):
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
     from mcp.types import Implementation
 
-    cle = seance or "?"
-    if cle not in clients:
+    if cle in clients:
+        clients[cle] = clients.pop(cle)   # la plus récente à la fin
+    else:
+        while len(clients) >= CLIENTS_MAX:
+            vieux = clients.pop(next(iter(clients)))
+            try:
+                await vieux.__aexit__(None, None, None)
+            except Exception as e:
+                ignoree("connecteur._client", e)
         try:
             c = Client(StreamableHttpTransport(MCP_LOCAL, headers={"x-pocketgeist-session": cle, **_jetons.entete()}),
                        client_info=Implementation(name=ia or "Claude", version="1.0"))

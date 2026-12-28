@@ -454,6 +454,40 @@ class Docker(unittest.TestCase):
             S.A.e["reglages"]["toujours"] = avant
             S.A.e["extras"][:] = [e for e in S.A.e["extras"] if e is not x]; S.oublier("navigateur-2"); S.A.e["appareils"].pop("navigateur-2", None)
 
+    def test_rien_ne_rallume_l_appareil_pendant_sa_copie(self):
+        vu = []
+
+        class Fausses:
+            def ids(self): return []
+
+            def ajouter(self, *a):
+                vu.append((S.MARCHE["navigateur"], S.allumer("navigateur", "Bob")))
+                raise RuntimeError("fin de l'essai")
+        with mock.patch.object(S, "COPIES", Fausses()):
+            S.MARCHE["navigateur"] = "allume"
+            S.creer_copie("navigateur", "copie", "x", True, "Anne")
+        self.assertEqual(vu, [("eteint", (False, "action_en_cours"))])
+        self.assertFalse(S.ACTION["navigateur"].locked())
+        self.assertIn(S.MARCHE["navigateur"], ("allume", "demarrage"), "rallumé après la copie")
+        S.CREATION.clear()
+
+    def test_un_etat_abime_est_garde_a_cote(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "FICHIER_ETAT", t + "/e.json"):
+            self.assertEqual(S.charger(), {})
+            for mal in ('{"extras": [1', "[]"):
+                with open(t + "/e.json", "w") as f:
+                    f.write(mal)
+                self.assertEqual(S.charger(), {})
+                self.assertEqual(open(t + "/e.json.abime").read(), mal)
+
+    def test_une_taille_negative_ne_bloque_pas(self):
+        for n in ("-1", "abc"):
+            s = socket.create_connection(mc.server_address, timeout=5)
+            s.sendall(f"POST /appairer HTTP/1.1\r\nHost: x\r\nContent-Length: {n}\r\n\r\n".encode())
+            with mock.patch("time.sleep"):
+                self.assertTrue(s.recv(100).startswith(b"HTTP/1."))
+            s.close()
+
     def test_l_historique_s_elague_malgre_une_ligne_abimee(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "HISTORIQUE", t + "/h"):
             neuf = json.dumps({"t": int(time.time())}) + "\n"

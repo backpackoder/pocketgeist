@@ -162,6 +162,8 @@ class TestAppairage(Base):
                          ("http://100.64.0.1:8043", "j" * 64, ""))
         self.assertEqual(moncloud.regler_a_la_main("100.64.0.1:8044", ""), {"ok": True})  # jeton vide : gardé
         self.assertEqual(pg.R["distant_jeton"], "j" * 64)
+        self.assertIn("erreur", moncloud.regler_a_la_main("https://autre.exemple", ""))  # l'ancien jeton n'y part pas
+        self.assertEqual(pg.R["distant_adresse"], "http://100.64.0.1:8044")
         moncloud.oublier()
         disque = self.lu_sur_disque()
         for k in ("moncloud_adresse", "moncloud_nom", "distant_adresse", "distant_jeton"):
@@ -195,8 +197,16 @@ class TestFenetreMonCloud(Base):
 
     def test_redirection_jamais_suivie(self):
         """Une redirection emporterait le jeton vers une autre adresse."""
-        h = moncloud._SansRedirection()
+        from windows_mcp.pocketgeist.reseau import SansRedirection
+        h = SansRedirection()
         self.assertIsNone(h.redirect_request(mock.Mock(), None, 302, "x", {}, "https://ailleurs.fr/"))
+
+    def test_un_nom_dans_un_bouton_reste_du_texte(self):
+        """Un nom avec une apostrophe (modèle, programme, appareil) devenait du code dans onclick (28/12/2026)."""
+        import re
+        from windows_mcp.pocketgeist import page
+        for attribut in re.findall(r'on(?:click|change|input)="[^"]*"', page.PAGE):
+            self.assertNotIn("'${esc(", attribut)
 
     def test_etat_du_serveur(self):
         self.serveur(Reponse(200, {"nom": "NAS", "navigateur": {"etat": "allume", "main": {"qui": "Claude"}},

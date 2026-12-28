@@ -1,4 +1,5 @@
 import logging
+import re
 import signal
 import subprocess
 from xml.sax.saxutils import escape as xml_escape
@@ -14,9 +15,14 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
+# PowerShell ends a single-quoted string on any of these, not only on the straight one: each must be doubled, or a text
+# holding a curly apostrophe closes the string and what follows runs as code.
+_PS_QUOTES = re.compile("(['\u2018\u2019\u201a\u201b])")
+
+
 def ps_quote(value: str) -> str:
-    """Wrap value in PowerShell single-quoted string literal (escapes ' as '')."""
-    return "'" + value.replace("'", "''") + "'"
+    """Wrap value in PowerShell single-quoted string literal (every kind of single quote is doubled)."""
+    return "'" + _PS_QUOTES.sub(r"\1\1", value) + "'"
 
 
 def ps_quote_for_xml(value: str) -> str:

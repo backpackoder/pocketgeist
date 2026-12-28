@@ -104,6 +104,12 @@ class TestArret(unittest.TestCase):
         self.assertTrue(R.lancer_une_fois(self.args, "c", "m", 5)[3])
         self.assertFalse(os.path.exists(self.temoin))
 
+    def test_programme_absent_dit_pourquoi(self):
+        a = types.SimpleNamespace(commande="/nexiste/pas {consigne}", commande_par_defaut=False, dossier="/tmp")
+        res, texte, statut, arrete = R.lancer_une_fois(a, "x", "haiku", 5)
+        self.assertEqual((res, statut, arrete), (None, "ECHEC", False))
+        self.assertIn("/nexiste/pas", texte)
+
     def test_une_demande_peut_commencer_par_un_tiret(self):
         self.assertIn("recu --", R.executer_pc(self.args, "salon", "-dis bonjour", 1)["resultat"])
 
@@ -126,6 +132,28 @@ class TestConnecteur(unittest.TestCase):
             with mock.patch.object(M, "elements", lambda t: ({}, [ligne(200), ligne(205)])):   # le bouton et son texte
                 M.faire_appui("t", {"texte": "Supprimer"})
             appel.assert_called_once()
+
+    def test_ajouter_au_texte_n_efface_pas_le_champ(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp"))
+        import pocketgeist_mcp as M
+        with mock.patch.object(M, "appel") as appel, mock.patch.object(M.time, "sleep"):
+            M.faire_ecrire("t", {"texte": "suite", "champ": "Message", "effacer": False})
+        self.assertEqual([c.args[2] for c in appel.call_args_list], ["/click", "/keyboard/input"])
+
+    def test_ouvrir_par_le_nom_affiche(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp"))
+        import pocketgeist_mcp as M
+        p = [{"label": "Booking.com", "packageName": "com.booking"}, {"label": "Google Maps", "packageName": "a.b"},
+             {"label": "Google Agenda", "packageName": "a.c"}]
+        self.assertEqual(M.paquet_de(p, "booking.com"), "com.booking")
+        self.assertEqual(M.paquet_de(p, "com.sans.icone"), "com.sans.icone")
+        self.assertRaises(M.Erreur, M.paquet_de, p, "google")
+
+    def test_un_type_de_fichier_inconnu_est_une_erreur(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp"))
+        import pocketgeist_mcp as M
+        with mock.patch.object(M, "appel", return_value={"erreur": "type inconnu"}), mock.patch.object(M.os, "makedirs"):
+            self.assertRaises(M.Erreur, M.outil_fichiers, {"telephone": "t", "type": "../x"})
 
 
 if __name__ == "__main__":

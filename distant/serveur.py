@@ -85,6 +85,16 @@ def garde(annonce, ia):
     annoncer(annonce)
 
 
+def encore_permis():
+    """Juste avant de faire une action de l'IA : elle a pu attendre son tour, et la personne appuyer sur ■ ou ⏸ entre-temps."""
+    with cv:
+        if S["arret"] or S["etat"] != "accepte":
+            S["arret"] = 0.0
+            raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
+        if S["pause"]:
+            raise Refus("PAUSE: la personne a mis en pause. Rappelle le même outil pour attendre encore.")
+
+
 def noms_du_geste(texte, nom=None):
     """Ce que la personne doit toucher : « element » donné (plusieurs noms séparés par |), sinon ce que la consigne cite
     entre guillemets (« Appuie sur « Se connecter » »)."""
@@ -289,6 +299,13 @@ def ouvrier():
         if time.time() > limite:  # l'appelant a déjà reçu « délai dépassé » : on ne la fait pas en retard
             sortie.put((False, Refus("Délai dépassé : action abandonnée.")))
             continue
+        if d.pop("_seance", False):
+            try:
+                encore_permis()
+            except Refus as e:
+                sortie.put((False, e))
+                continue
+            d["_arretable"] = True
         if action == "apercu_telephone":
             try:
                 sortie.put((True, apercu_telephone(d)))
@@ -361,11 +378,22 @@ LIRE = """(pref) => {
 }"""
 
 
+derniers_reglages = None
+
+
 def reglages():
+    """Les réglages de la personne. Le fichier illisible ou abîmé ne rend jamais les sites interdits permis : les derniers
+    bons servent encore, sinon l'IA attend (28/12/2026)."""
+    global derniers_reglages
     try:
-        return {**DEFAUTS, **json.load(open(REGLAGES))}
-    except (OSError, ValueError):
+        with open(REGLAGES, encoding="utf-8") as f:
+            derniers_reglages = {**DEFAUTS, **json.load(f)}
+    except FileNotFoundError:
         return dict(DEFAUTS)
+    except (OSError, ValueError, TypeError):
+        if derniers_reglages is None:
+            raise Refus("REGLAGES: les réglages de ce navigateur sont illisibles : la personne doit les vérifier (reglages.json).")
+    return dict(derniers_reglages)
 
 
 verrou_journal = threading.Lock()
@@ -439,6 +467,18 @@ def hote_interne(hote):
     return bool(ips & adresses_du_kit(int(time.time() // 60)))
 
 
+@functools.lru_cache(maxsize=500)
+def _interne_vu(hote, _minute):
+    return hote_interne(hote)
+
+
+def cadres_permis(p):
+    """Un écran du serveur affiché dans un cadre de la page : ni vu (capture), ni touché, ni tapé (28/12/2026)."""
+    for f in p.frames[1:]:
+        if _interne_vu((urlparse(f.url).hostname or "").lower().rstrip("."), int(time.time() // 60)):
+            raise Refus("SITE_PROTEGE: cette page montre un écran du serveur du navigateur lui-même : jamais pour l'IA.")
+
+
 def site_permis(adresse):
     hote = (urlparse(adresse).hostname or "").lower().rstrip(".")
     if hote_interne(hote):
@@ -482,6 +522,7 @@ def element(p, n):
         i = int(s.split(".", 1)[0])
         if i >= len(p.frames):
             raise Refus("Ce cadre n'existe plus : relis la page (action lire).")
+        site_permis(p.frames[i].url)
         e = p.frames[i].locator(f'[data-pg="{s}"]')
         if e.count() == 0:
             raise Refus("Cet élément n'existe plus : relis la page (action lire).")
@@ -658,6 +699,9 @@ def faire(action, d):
             annoncer(t)
     if action not in ("ouvrir", "nouvel_onglet", "onglets", "onglet", "fermer_onglet", "retour"):   # partir d'un site interdit reste possible
         site_permis(p.url)
+    if action in ("capture", "cliquer_ici", "taper", "touche"):
+        cadres_permis(p)
+    arretable = d.pop("_arretable", False)
     r = reglages()
     if action == "ouvrir":
         adresse_permise(str(d["adresse"]))
@@ -702,9 +746,15 @@ def faire(action, d):
     if action == "taper":  # comme un clavier : tape le texte là où se trouve le curseur (listes, calendriers, champs spéciaux)
         if mot_de_passe(element_actif(p)) and not r["mdp_ia"]:
             raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
-        if re.search(r"[\r\n]", str(d.get("texte", ""))):   # un retour à la ligne presse Entrée
+        texte = str(d.get("texte", ""))
+        if re.search(r"[\r\n]", texte):   # un retour à la ligne presse Entrée
             verifier_entree(p, r)
-        p.keyboard.type(str(d.get("texte", "")), delay=40)
+        elif " " in texte:   # une espace sur un bouton qui a le focus l'actionne
+            verifier_entree(p, r, espace=True)
+        for i in range(0, len(texte), 20):   # par morceaux : ■ arrête aussi un long texte
+            if arretable:
+                encore_permis()
+            p.keyboard.type(texte[i:i + 20], delay=40)
         return lire(p)
     if action == "choisir":  # une liste déroulante : choisit l'option par son texte (ou sa valeur)
         e = element(p, par_texte(p, {"n": d.get("n"), "texte": d.get("champ") or ""}) if d.get("n") in (None, "") else d["n"])
@@ -919,6 +969,7 @@ class Requete(BaseHTTPRequestHandler):
                 garde(d.get("annonce"), d.get("ia"))
                 adresse_permise(str(d.get("adresse") or ""))
                 sortie = queue.Queue()
+                d["_seance"] = True
                 travaux.put((action, d, sortie, time.time() + 80))
                 ok, res = sortie.get(timeout=90)
                 if not ok:
@@ -968,8 +1019,10 @@ class Requete(BaseHTTPRequestHandler):
                 fin = time.time() + min(float(d.get("secondes") or ATTENTE), ATTENTE)
                 while True:
                     sortie = queue.Queue()
-                    travaux.put(("lire", {}, sortie, time.time() + 20))
+                    travaux.put(("lire", {"_seance": True}, sortie, time.time() + 20))
                     ok, res = sortie.get(timeout=25)
+                    if not ok and isinstance(res, Refus):   # ■, ⏸, ou un site interdit : dit tout de suite
+                        raise res
                     if ok and (cherche in str(res.get("adresse", "")).lower() or cherche in str(res.get("texte", "")).lower()):
                         S["derniere"] = time.time()
                         noter(action, True)
@@ -985,12 +1038,12 @@ class Requete(BaseHTTPRequestHandler):
                 noter(action, True)
                 return self.repondre(200, res)
             sortie = queue.Queue()
-            d["_ia"] = True
+            d["_ia"] = d["_seance"] = True
             travaux.put((action, d, sortie, time.time() + 115))
             try:
                 ok, res = sortie.get(timeout=120)
             except queue.Empty:
-                raise Refus("PAUSE: l'action a pris trop de temps et a été abandonnée (rien n'a été fait) : relis la page puis réessaie.")
+                raise Refus("PAUSE: l'action a pris trop de temps ; elle est peut-être faite quand même : relis la page avant de la refaire.")
             S["derniere"] = time.time()
             if not ok:
                 raise res
@@ -1013,20 +1066,22 @@ def veilleur():
     while True:
         time.sleep(10)
         tour += 1
-        if tour % 6 == 1:  # toutes les minutes (et au démarrage)
-            travaux.put(("vue/agrandir", {}, queue.Queue(), time.time() + 30))
-        silence = time.time() - S.get("derniere", time.time())
-        # 3 min sans signe de vie ; 10 min pendant une pause qui attend la personne (l'IA qui attend rappelle son outil)
-        if S["etat"] == "accepte" and ((not S["pause"] and silence > 180) or (S["pause"] and S["pause"] != "arret" and silence > 600)):
-            changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None)
-            fin_seance()
-            noter("expiration", True)
-        if not fil_ouvrier.is_alive():
-            noter("ouvrier_relance", True)
-            etat["navigateur"] = None
-            fil_ouvrier = threading.Thread(target=ouvrier, daemon=True)
-            fil_ouvrier.start()
-
+        try:
+            if tour % 6 == 1:  # toutes les minutes (et au démarrage)
+                travaux.put(("vue/agrandir", {}, queue.Queue(), time.time() + 30))
+            silence = time.time() - S.get("derniere", time.time())
+            # 3 min sans signe de vie ; 10 min pendant une pause qui attend la personne (l'IA qui attend rappelle son outil)
+            if S["etat"] == "accepte" and ((not S["pause"] and silence > 180) or (S["pause"] and S["pause"] != "arret" and silence > 600)):
+                changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None)
+                fin_seance()
+                noter("expiration", True)
+            if not fil_ouvrier.is_alive():
+                noter("ouvrier_relance", True)
+                etat["navigateur"] = None
+                fil_ouvrier = threading.Thread(target=ouvrier, daemon=True)
+                fil_ouvrier.start()
+        except Exception as e:   # disque plein… : la surveillance continue
+            print("veilleur :", repr(e), flush=True)
 
 if __name__ == "__main__":
     fil_ouvrier = threading.Thread(target=ouvrier, daemon=True)

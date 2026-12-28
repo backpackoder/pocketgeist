@@ -17,6 +17,7 @@ La logique (quoi montrer, quand retirer) est pure et testée sous Linux : demand
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from windows_mcp.pocketgeist.erreurs import ignoree
@@ -130,9 +131,14 @@ def _inscrire_appli() -> None:
         winreg.SetValueEx(k, "IconUri", 0, winreg.REG_SZ, str(icone))
 
 
+_APOSTROPHES = re.compile("(['\u2018\u2019\u201a\u201b])")
+
+
 def ps_quote(valeur: str) -> str:
-    """Chaîne PowerShell entre apostrophes (comme windows_mcp.powershell.utils, sans importer ce module Windows)."""
-    return "'" + valeur.replace("'", "''") + "'"
+    """Chaîne PowerShell entre apostrophes (comme windows_mcp.powershell.utils, sans importer ce module Windows).
+    PowerShell ferme la chaîne sur l'apostrophe droite et sur les quatre courbes (‘ ’ ‚ ‛) : toutes sont doublées. Sinon un
+    texte de l'IA avec « ’ » sortait de la chaîne et la suite s'exécutait, avant tout accord (audit du 28/12/2026)."""
+    return "'" + _APOSTROPHES.sub(r"\1\1", valeur) + "'"
 
 
 def ps_quote_for_xml(valeur: str) -> str:

@@ -434,7 +434,8 @@ object AgentIA {
             }
             "long_press" -> cible()?.let { (x, y) ->
                 d.dispatch("swipe", JSONObject().put("startX", x).put("startY", y).put("endX", x).put("endY", y).put("duration", 800)) }
-            "type" -> d.dispatch("set_text", JSONObject().put("value", a.optString("texte"))).takeUnless {
+            // « set_text » remplace tout le champ : pour ajouter au texte déjà là, seulement le clavier (audit du 28/12/2026)
+            "type" -> (if (!a.optBoolean("effacer", true)) null else d.dispatch("set_text", JSONObject().put("value", a.optString("texte"))))?.takeUnless {
                 it.toJson().contains("\"error\"", ignoreCase = true) } ?: d.dispatch("keyboard/input", JSONObject()
                 .put("base64_text", Base64.encodeToString(a.optString("texte").toByteArray(), Base64.NO_WRAP))
                 .put("clear", a.optBoolean("effacer", true)))

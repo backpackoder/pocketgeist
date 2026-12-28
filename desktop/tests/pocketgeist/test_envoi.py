@@ -88,6 +88,80 @@ class TestClic(unittest.TestCase):
         self.verifier(None)
 
 
+class TestToutCeQuiClique(unittest.TestCase):
+    """28/12/2026 : Type et MultiEdit cliquent d'abord à l'endroit visé, un glisser presse la souris à son départ."""
+
+    def essayer(self, outil, args, chaine, page_de_connexion=False):
+        import types
+        parent = None
+        for genre, nom in reversed(chaine):
+            parent = types.SimpleNamespace(ControlTypeName=genre, Name=nom, GetParentControl=lambda p=parent: p)
+        faux = types.ModuleType("windows_mcp.uia.controls"); faux.ControlFromPoint = lambda x, y: parent
+        paquet = types.ModuleType("windows_mcp.uia"); paquet.controls = faux; paquet.__path__ = []
+        with mock.patch.dict(sys.modules, {"windows_mcp.uia": paquet, "windows_mcp.uia.controls": faux}), \
+             mock.patch.object(pr, "premier_plan", return_value=("chrome.exe", "page")), \
+             mock.patch.object(pr, "appli_interdite", return_value=False), \
+             mock.patch.object(pr, "_focus_mot_de_passe", return_value=False), \
+             mock.patch.object(pr, "_champ_mot_de_passe", return_value=False), \
+             mock.patch.object(pr, "_page_de_connexion", return_value=page_de_connexion), \
+             mock.patch.object(pr, "_fenetre_sous", return_value=("", "")), \
+             mock.patch.object(pr, "_noms_sous", return_value=[]), \
+             mock.patch.object(pg, "autorise", side_effect=lambda cle: page_de_connexion and cle == "envoi_ia"):
+            pr.verifier(outil, args)
+
+    OUTILS = (("Type", {"loc": [10, 10], "text": "a"}), ("MultiEdit", {"locs": [[10, 10, "a"]]}),
+              ("Move", {"loc": [12, 12], "from_loc": [10, 10], "drag": True}), ("Click", {"loc": [10, 10]}))
+
+    def test_un_bouton_payer_ne_se_clique_par_aucun_outil(self):
+        for outil, args in self.OUTILS:
+            with self.subTest(outil), self.assertRaises(pg.Refus) as r:
+                self.essayer(outil, args, [("TextControl", ""), ("ButtonControl", "Payer 12 €")])
+            self.assertIn("ENVOI_PROTEGE", str(r.exception))
+
+    def test_se_connecter_non_plus(self):
+        for outil, args in self.OUTILS:
+            with self.subTest(outil), self.assertRaises(pg.Refus) as r:
+                self.essayer(outil, args, [("ButtonControl", "Se connecter")], page_de_connexion=True)
+            self.assertIn("CONNEXION_PROTEGEE", str(r.exception))
+
+    def test_un_champ_qui_commence_par_envoyer_reste_permis(self):
+        self.essayer("Type", {"loc": [10, 10], "text": "a"}, [("EditControl", "Envoyer un message à Paul")])
+        self.essayer("Click", {"loc": [10, 10]}, [("TextControl", "bonjour"), ("DocumentControl", "Supprimer un compte - Aide")])
+
+
+class TestJetonEtRedirection(unittest.TestCase):
+    def test_la_cle_ne_suit_pas_une_redirection(self):
+        import threading
+        import urllib.error
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from windows_mcp.pocketgeist import assistant, connecteur
+        vus = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.do_GET()
+
+            def do_GET(self):
+                vus.append(self.path)
+                if self.path.startswith("/ailleurs"):
+                    self.send_response(200); self.end_headers(); self.wfile.write(b"{}"); return
+                self.send_response(302); self.send_header("Location", "/ailleurs"); self.end_headers()
+        s = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{s.server_port}"
+        try:
+            for f in (lambda: assistant._appel_service(base, "cle", "/v1/models"), lambda: connecteur._appel("/x", True),
+                      lambda: assistant._serveur("/x", {}, 5)):
+                with mock.patch.object(connecteur, "adresse", return_value=base), mock.patch.object(connecteur, "_identite", return_value={}), \
+                     mock.patch.object(assistant, "_jeton_serveur", return_value="j"), mock.patch.dict(pg.R, {"assistant_serveur": base}), \
+                     self.assertRaises(urllib.error.HTTPError):
+                    f()
+            self.assertNotIn("/ailleurs", vus)
+        finally:
+            s.shutdown(); s.server_close()
+
+
 class TestLectureDeFichiers(unittest.TestCase):
     def test_lecture_de_contenu_reconnue(self):
         for c in ("Get-Content C:\\notes.txt", "gc a.txt", "type notes.txt", "cat a", "Select-String -Path a -Pattern b",

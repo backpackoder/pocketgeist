@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import queue
 import struct
 import threading
 import time
@@ -84,7 +85,7 @@ class Spectateur:
         self.id, self.de = id_, de
         self.accepte = False
         self.en_vol = 0          # images envoyées, pas encore affichées (accusé « ok »)
-        self.envoye_a = 0.0
+        self.envoye_a = 0.0      # 0 : rien reçu encore, sa première image part même si l'écran n'a pas bougé
 
     @property
     def pret(self) -> bool:
@@ -103,6 +104,8 @@ class Partage:
         self.requetes: dict[int, list] = {}
         self.verrou = threading.Lock()
         self.capture: threading.Thread | None = None
+        self.gestes: queue.Queue = queue.Queue()   # rejoués dans l'ordre par un seul fil (il n'y a qu'une souris)
+        self._fil_gestes: threading.Thread | None = None
 
     # ---- le tunnel ----
     def recevoir(self, b: bytes) -> None:
@@ -151,7 +154,7 @@ class Partage:
             oui = True
         else:
             self._texte(id_, {"type": "attente"})
-            oui = self.demander(de)
+            oui = self.demander(de, lambda: self.spectateurs.get(id_) is s)
         if self.spectateurs.get(id_) is not s:
             return   # parti pendant la demande
         if oui is not True:
@@ -164,7 +167,7 @@ class Partage:
         self._texte(id_, {"type": "info", "genre": "pc", "nom": self.nom_pc(), "mode": "fluide", "pilotage": True})
         self._signaler()
         with self.verrou:
-            if not (self.capture and self.capture.is_alive()):
+            if self.capture is None:
                 self.capture = threading.Thread(target=self._boucle_capture, name="pocketgeist-partage", daemon=True)
                 self.capture.start()
 
@@ -195,7 +198,11 @@ class Partage:
     # ---- l'image ----
     def _boucle_capture(self) -> None:
         signature, dernier = b"", 0.0
-        while any(s.accepte for s in self.spectateurs.values()):
+        while True:
+            with self.verrou:   # la fin se décide avec l'arrivée d'un autre : jamais un nouvel appareil sans image
+                if not any(s.accepte for s in self.spectateurs.values()):
+                    self.capture = None
+                    return
             try:
                 signature, dernier = self._une_image(signature, dernier)
             except Exception as exc:   # jamais d'arrêt silencieux : noté, puis on continue
@@ -224,8 +231,9 @@ class Partage:
         f = min(1.0, COTE_MAX / max(image.size))
         if f < 1.0:
             image = image.resize((int(image.width * f), int(image.height * f)))
-        sig = hashlib.blake2b(image.convert("L").resize((32, 32)).tobytes(), digest_size=8).digest()
-        if sig == signature and maintenant - dernier < 2:
+        # l'image entière : sur une vignette, un mot tapé ne changeait rien et n'arrivait que 2 s plus tard (28/12/2026)
+        sig = hashlib.blake2b(image.tobytes(), digest_size=8).digest()
+        if sig == signature and maintenant - dernier < 2 and all(s.envoye_a for s in prets):
             time.sleep(0.04)
             return signature, dernier
         tampon = io.BytesIO()
@@ -251,12 +259,31 @@ class Partage:
         elif t == "arreter":
             self.retirer(s.id, fin=False)
         elif t in ("toucher", "appui_long", "glisser", "maintenir", "molette", "touche", "cle", "texte"):
+            # à part : un glisser-déposer dure jusqu'à 3 s, et la liaison (images, « Arrêter ») ne doit pas l'attendre
+            with self.verrou:
+                self.gestes.put((s, m))
+                if self._fil_gestes is None:
+                    self._fil_gestes = threading.Thread(target=self._boucle_gestes, name="pocketgeist-partage-gestes", daemon=True)
+                    self._fil_gestes.start()
+
+    def _boucle_gestes(self) -> None:
+        while True:
+            try:
+                s, m = self.gestes.get(timeout=30)
+            except queue.Empty:
+                with self.verrou:
+                    if self.gestes.empty():
+                        self._fil_gestes = None
+                        return
+                continue
+            if self.spectateurs.get(s.id) is not s:   # parti ou arrêté : ses gestes en attente ne se font plus
+                continue
             try:
                 self.agir(m)
             except Exception as exc:
                 from windows_mcp.pocketgeist import journal as _j
 
-                _j.note("partage_geste_erreur", geste=t, erreur=str(exc)[:120])
+                _j.note("partage_geste_erreur", geste=m.get("type"), erreur=str(exc)[:120])
 
 
 # ---- Windows : capture, gestes, tunnel ----------------------------------------------------------------------
@@ -345,13 +372,18 @@ _attente = {"de": None, "fin": threading.Event(), "oui": None}
 _verrou_accord = threading.Lock()
 
 
-def demander_accord(de: str) -> bool | None:
+def demander_accord(de: str, encore=lambda: True) -> bool | None:
+    """« encore » : l'appareil qui demande est toujours là ; parti, sa demande s'efface et laisse la place à la suivante."""
     with _verrou_accord:   # une demande à la fois
+        if not encore():
+            return None
         _attente.update(de=de, oui=None, fin=threading.Event())
         from windows_mcp.pocketgeist import fenetre
 
         threading.Thread(target=fenetre.ouvrir, args=("partage|" + de,), daemon=True).start()
-        _attente["fin"].wait(ATTENTE_ACCORD)
+        fin = time.monotonic() + ATTENTE_ACCORD
+        while encore() and time.monotonic() < fin and not _attente["fin"].wait(0.3):
+            pass
         oui = _attente["oui"]
         _attente["de"] = None
         return oui
@@ -391,6 +423,19 @@ def arreter() -> None:
     _arret.set()
     if _partage:
         _partage.arreter_tout()
+    _fermer_tunnel()
+
+
+_liaison: dict = {"ws": None, "boucle": None}  # le tunnel ouvert, pour le fermer d'ici
+
+
+def _fermer_tunnel() -> None:
+    """Tout de suite : sans ça il restait ouvert jusqu'à 30 s, et rallumer entre-temps gardait l'ancien connecteur."""
+    import asyncio
+
+    ws, boucle = _liaison["ws"], _liaison["boucle"]
+    if ws is not None and boucle is not None and boucle.is_running():
+        asyncio.run_coroutine_threadsafe(ws.close(), boucle)
 
 
 def arreter_spectateurs() -> None:
@@ -410,11 +455,15 @@ async def _boucle() -> None:
     while actif() and not _arret.is_set():
         try:
             connecteur.inscrire()
-            i = connecteur._identite()
-            url = connecteur.adresse().replace("https://", "wss://") + "/tunnel/source"
+            i, ici = connecteur._identite(), connecteur.adresse()
+            url = ici.replace("https://", "wss://") + "/tunnel/source"
             async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {i['id']}:{i['secret']}"},
                                           user_agent_header=connecteur.NAVIGATEUR, ping_interval=None, max_size=8 * 1024 * 1024) as ws:
                 boucle = asyncio.get_running_loop()
+                _liaison.update(ws=ws, boucle=boucle)
+                if _arret.is_set() or not actif() or connecteur.adresse() != ici:   # changé pendant la connexion
+                    _liaison["ws"] = None
+                    continue
                 file: asyncio.Queue = asyncio.Queue()
 
                 def envoyer(b: bytes) -> None:   # appelé depuis n'importe quel fil
@@ -441,6 +490,7 @@ async def _boucle() -> None:
                         if isinstance(message, bytes):
                             _partage.recevoir(message)
                 finally:
+                    _liaison["ws"] = None
                     for t in taches:
                         t.cancel()
                     _partage.arreter_tout()

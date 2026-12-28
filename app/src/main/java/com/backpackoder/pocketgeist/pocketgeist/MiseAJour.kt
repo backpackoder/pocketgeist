@@ -205,13 +205,13 @@ object MiseAJour {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installateur.createSession(params)
-        installateur.openSession(id).use { s ->
+        try { installateur.openSession(id).use { s ->
             s.openWrite("base.apk", 0, f.length()).use { sortie -> f.inputStream().use { it.copyTo(sortie, 65536) }; s.fsync(sortie) }
             val retour = Intent(c, Resultat::class.java).setAction(ACTION_RESULTAT)
             val pi = PendingIntent.getBroadcast(c, id, retour,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             s.commit(pi.intentSender)
-        }
+        } } catch (e: Exception) { runCatching { installateur.abandonSession(id) }; throw e } // rien ne reste à moitié copié
     }
 
     /** Réponse d'Android à l'installation. */
@@ -246,10 +246,14 @@ object MiseAJour {
         val pi = PendingIntent.getActivity(c, NOTIF, confirmer.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val v = disponible?.nom.orEmpty()
+        // déjà proposée puis effacée par la personne : elle ne revient pas toutes les 6 heures (la page À propos la garde)
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString("proposee", "") == v && nm.activeNotifications.none { it.id == NOTIF }) return
+        prefs.edit().putString("proposee", v).apply()
         nm.notify(NOTIF, NotificationCompat.Builder(c, CANAL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(c.getString(R.string.pg_maj_prete_titre, v))
             .setContentText(c.getString(R.string.pg_maj_prete_texte))
-            .setContentIntent(pi).setAutoCancel(true).build())
+            .setContentIntent(pi).setAutoCancel(true).setOnlyAlertOnce(true).build())
     }
 }

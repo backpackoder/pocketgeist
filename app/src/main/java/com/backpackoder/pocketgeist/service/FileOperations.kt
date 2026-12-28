@@ -72,11 +72,11 @@ class FileOperations(
      */
     @Throws(SecurityException::class)
     fun resolvePath(relativePath: String): String {
-        if (relativePath.contains("..")) {
+        if (relativePath.split('/').any { it == ".." }) {
             throw SecurityException("Path contains '..' - path traversal not allowed")
         }
 
-        if (relativePath.contains("id.txt")) {
+        if (relativePath.trimEnd('/').substringAfterLast('/').equals("id.txt", ignoreCase = true)) {
             throw SecurityException("Access to id.txt is not allowed")
         }
 
@@ -84,7 +84,7 @@ class FileOperations(
         val cleanPath = relativePath.trimStart('/')
         val resolved = File(basePath, cleanPath).canonicalPath
 
-        if (!resolved.startsWith(basePath)) {
+        if (resolved != basePath && !resolved.startsWith("$basePath/")) {
             throw SecurityException("Resolved path escapes base directory")
         }
 
@@ -249,10 +249,6 @@ class FileOperations(
                     tempFile.delete()
                     return Result.failure(java.io.IOException("Destination path is not a file"))
                 }
-                if (destFile.exists() && !destFile.delete()) {
-                    tempFile.delete()
-                    return Result.failure(java.io.IOException("Failed to replace existing file"))
-                }
                 if (!tempFile.renameTo(destFile)) {
                     tempFile.delete()
                     return Result.failure(java.io.IOException("Failed to finalize fetched file"))
@@ -351,7 +347,7 @@ class FileOperations(
      * Parse a single line of `ls -la` output into FileInfo.
      */
     fun parseLsLine(line: String): FileInfo? {
-        val fields = line.split(Regex("\\s+"))
+        val fields = line.split(Regex("\\s+"), 8) // le nom garde ses espaces tels quels
         if (fields.size < 8) {
             Log.w(TAG, "Unexpected column count: ${fields.size} for line: $line")
             return null
@@ -380,7 +376,7 @@ class FileOperations(
         }
 
         val modifiedAt = parseModifiedAt(fields[5], fields[6])
-        var name = fields.subList(7, fields.size).joinToString(" ")
+        var name = fields[7]
         var symlinkTarget = ""
 
         val symlinkIndex = name.indexOf(" -> ")

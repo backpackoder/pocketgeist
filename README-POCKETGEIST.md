@@ -148,6 +148,22 @@ Page publique : https://pocketgeist.pages.dev/confidentialite.html (source `site
   - le connecteur auto-hébergé plantait à chaque appel d'une IA et n'avait aucun test : un programme livré a au moins un test qui l'appelle comme le fait une IA ;
   - une session ouverte dans une fenêtre ne se supprime pas : l'effacement s'arrêtait à moitié ;
   - pour rejouer un défaut sur le téléphone virtuel, repartir d'une appli relancée et d'une page à adresse neuve : après ■, l'accord est redemandé, et une page déjà ouverte garde son ancien état.
+- **Troisième à sixième audits du 28/12/2026** (Android 1.72.3, PC 160 ; tout le code relu, puis tous les changements relus) :
+  - PowerShell ferme une chaîne entre apostrophes sur la droite et sur les quatre courbes (‘ ’ ‚ ‛) : toutes sont doublées, sinon le texte d'une notification devient une commande ;
+  - un fichier (réglages, accès, conversations, sessions, identité) illisible un instant n'est jamais un fichier vide : on insiste, on garde ce qu'on a en mémoire, et rien n'est écrit à la place, même au tout premier démarrage ; abîmé, il est mis de côté (`.abime`). Sur le PC, tout passe par `fichiers.py` ;
+  - un ▶ ne vaut que pour la commande affichée, une réponse ne se redemande pas si l'IA rappelle l'outil, et une demande qui en remplace une autre ignore l'appui des premiers instants ;
+  - écrire dans un champ ou glisser clique d'abord : les règles du clic valent aussi pour ces outils ; une espace sur un bouton qui a le focus l'actionne ;
+  - une action en file est revérifiée juste avant d'être faite, et un long texte s'arrête en route quand la personne touche ■ ;
+  - arrêt forcé d'une appli : seulement le bouton au libellé exact, dans les réglages d'Android ; depuis Android 14 la fiche n'a plus d'identifiants, et seul `FLAG_STOPPED` dit si l'appli est arrêtée ; chaque appui est marqué comme un geste de l'IA, sinon l'accueil qui revient met en pause ;
+  - une liaison (connecteur, partage) se revérifie **après** son ouverture : désactivée ou changée d'adresse pendant qu'elle s'ouvrait, elle restait en place ; une tentative qui dépasse son délai se refait elle aussi ;
+  - quitter un connecteur (autre adresse, fiche effacée, retrait du compte) fait oublier **tout** ce qu'il avait donné (fiche, compte, appareils) et ferme aussi le partage d'écran, tout de suite ; l'adresse saisie suit la règle de « Mon cloud » ;
+  - passer directement d'un compte à un autre ferme aussi les pages ouvertes par l'ancien (elles tenaient jusqu'à 12 h), et un cloud qui quitte son compte ferme son tunnel ;
+  - une réponse repart par la liaison d'où venait la demande, et un Durable Object rend encore les liaisons en train de se fermer ;
+  - un jeton ne suit ni une redirection ni un changement de serveur ;
+  - dans un `onclick`, échapper le HTML ne suffit pas : `js()` pour tout texte venu d'ailleurs ;
+  - `set_text` remplace tout le champ : pour ajouter, le clavier ; le stockage partagé ne distingue pas les majuscules ; `_` et `%` sont des jokers pour LIKE ;
+  - une copie de session tient le verrou de l'appareil du début à la fin ;
+  - le téléphone virtuel peut lui-même planter (son `system_server` redémarre) : regarder `/data/system/dropbox` avant d'accuser l'appli, puis l'éteindre et le rallumer.
 
 ## Essai d'installation à partir de zéro (27/11/2026)
 

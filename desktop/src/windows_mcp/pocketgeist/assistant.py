@@ -25,6 +25,7 @@ import uuid
 from ctypes import wintypes
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist import fichiers
 from windows_mcp.pocketgeist.erreurs import ignoree
 
 FICHIER_CLE = _pg.DOSSIER / "assistant-cle.bin"
@@ -69,7 +70,9 @@ def _appel_service(adresse: str, cle: str, chemin: str, corps: dict | None = Non
 
     req = urllib.request.Request(adresse.rstrip("/") + chemin, data=json.dumps(corps).encode() if corps is not None else None,
                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + cle, "User-Agent": "Pocketgeist-Desktop"})
-    with urllib.request.urlopen(req, timeout=delai) as r:
+    from windows_mcp.pocketgeist.reseau import ouvreur
+
+    with ouvreur.open(req, timeout=delai) as r:
         return json.loads(r.read() or b"{}")
 
 
@@ -97,6 +100,7 @@ def connecter_cle(cle: str, adresse: str = "") -> dict:
     return {"ok": True, "choisir": bool(adr)}
 
 _verrou = threading.Lock()
+_verrou_sessions = threading.RLock()   # lire puis écrire les conversations d'un seul tenant
 _en_cours = False
 _arret = threading.Event()
 _statut = ""
@@ -224,13 +228,12 @@ def enregistrer_cle(cle: str) -> None:
     cle = (cle or "").strip()
     if not cle:
         return
-    _pg.DOSSIER.mkdir(exist_ok=True)
-    FICHIER_CLE.write_bytes(_dpapi(cle.encode(), True))
+    fichiers.ecrire_octets(FICHIER_CLE, _dpapi(cle.encode(), True))
 
 
 def _cle() -> str:
     try:
-        return _dpapi(FICHIER_CLE.read_bytes(), False).decode()
+        return _dpapi(fichiers.octets(FICHIER_CLE), False).decode()
     except Exception:
         return ""
 
@@ -247,7 +250,7 @@ def configure() -> bool:
 
 def _jeton_serveur() -> str:
     try:
-        return _dpapi(FICHIER_JETON_SERVEUR.read_bytes(), False).decode()
+        return _dpapi(fichiers.octets(FICHIER_JETON_SERVEUR), False).decode()
     except Exception:
         return ""
 
@@ -270,23 +273,28 @@ def _serveur(chemin: str, donnees: dict | None, delai: float, methode: str = "PO
         entetes["Authorization"] = "Bearer " + j
     req = urllib.request.Request(url, data=json.dumps(donnees or {}).encode() if methode == "POST" else None,
                                  headers=entetes, method=methode)
-    with urllib.request.urlopen(req, timeout=delai) as r:
+    from windows_mcp.pocketgeist.reseau import ouvreur
+
+    with ouvreur.open(req, timeout=delai) as r:
         return json.loads(r.read() or b"{}")
 
 
 # ---- sessions ----------------------------------------------------------------------------------------------------
 def _sessions() -> list[dict]:
-    try:
-        return json.loads(FICHIER_SESSIONS.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    return fichiers.lire(FICHIER_SESSIONS, [])
 
 
 def _ecrire(sessions: list[dict]) -> None:
-    try:
-        FICHIER_SESSIONS.write_text(json.dumps(sessions[-100:], ensure_ascii=False), encoding="utf-8")
-    except OSError as e:
-        ignoree("assistant._ecrire", e)
+    fichiers.ecrire(FICHIER_SESSIONS, sessions[-100:], ensure_ascii=False)
+
+
+def _changer(sid: str, quoi) -> None:
+    """Relit, change une conversation et enregistre d'un seul tenant (une suppression au même instant n'est pas défaite)."""
+    with _verrou_sessions:
+        sessions = _sessions()
+        cour = _session(sessions, sid)
+        if cour is not None and quoi(cour) is not False:
+            _ecrire(sessions)
 
 
 def _session(sessions: list[dict], sid: str | None) -> dict | None:
@@ -322,7 +330,7 @@ def commande(d: dict) -> dict:
         avant = {k: _pg.R.get(k) or "" for k in ("assistant_moteur", "assistant_serveur", "assistant_nom")}
         _pg.regler(assistant_moteur="serveur", assistant_serveur=url)
         if str(d.get("jeton", "")).strip():
-            FICHIER_JETON_SERVEUR.write_bytes(_dpapi(str(d["jeton"]).strip().encode(), True))
+            fichiers.ecrire_octets(FICHIER_JETON_SERVEUR, _dpapi(str(d["jeton"]).strip().encode(), True))
         try:  # le relais répond et dit quelle IA il fait tourner ; sinon rien ne change
             _pg.regler(assistant_nom=str(_serveur("/etat", None, 10, "GET").get("ia") or "")[:30])
         except Exception:
@@ -356,12 +364,13 @@ def commande(d: dict) -> dict:
         if not _en_cours:
             _courante = str(d.get("id"))
     elif quoi == "supprimer":
-        sessions = [x for x in _sessions() if x["id"] != d.get("id")]
-        _ecrire(sessions)
+        with _verrou_sessions:
+            _ecrire([x for x in _sessions() if x["id"] != d.get("id")])
         if _courante == d.get("id"):
             _courante = None
     elif quoi == "tout_effacer":
-        _ecrire([])
+        with _verrou_sessions:
+            _ecrire([])
         _courante = None
     elif quoi == "arreter":
         _arret.set()
@@ -397,15 +406,15 @@ def envoyer(texte: str) -> dict:
 
 def _lancer(texte: str) -> dict:
     global _courante, _statut, _lieu_suivant
-    sessions = _sessions()
-    cour = _session(sessions, _courante)
-    if cour is None:
-        cour = {"id": uuid.uuid4().hex[:12], "titre": texte[:60], "cree": time.time(), "messages": [], "lieu": _lieu_suivant}
-        _lieu_suivant = ""
-        sessions.append(cour)
-        _courante = cour["id"]
-    cour["messages"].append({"role": "moi", "texte": texte, "quand": time.time()})
-    _ecrire(sessions)
+    with _verrou_sessions:
+        sessions = _sessions()
+        cour = _session(sessions, _courante)
+        if cour is None:
+            cour = {"id": uuid.uuid4().hex[:12], "titre": texte[:60], "cree": time.time(), "messages": [], "lieu": _lieu_suivant}
+            sessions.append(cour)
+        cour["messages"].append({"role": "moi", "texte": texte, "quand": time.time()})
+        _ecrire(sessions)
+    _lieu_suivant, _courante = "", cour["id"]
     _arret.clear()
     _statut = _pg.texte("Je regarde l'écran…", "Looking at the screen…", "Miro la pantalla…")
     threading.Thread(target=_executer, args=(cour["id"],), name="pocketgeist-assistant", daemon=True).start()
@@ -413,20 +422,17 @@ def _lancer(texte: str) -> dict:
 
 
 def _repondre(sid: str, texte: str) -> None:
-    sessions = _sessions()
-    cour = _session(sessions, sid)
-    if cour is not None:
-        cour["messages"].append({"role": "ia", "texte": texte, "quand": time.time()})
-        _ecrire(sessions)
+    _changer(sid, lambda c: c["messages"].append({"role": "ia", "texte": texte, "quand": time.time()}))
 
 
 def _choisir_lieu(sid: str, lieu: str) -> None:
-    sessions = _sessions()
-    cour = _session(sessions, sid)
-    if cour is not None and cour.get("lieu", "") != lieu:
+    def changer(cour: dict):
+        if cour.get("lieu", "") == lieu:
+            return False
         cour["lieu"] = lieu
         cour.pop("serveur_session", None)   # l'IA d'un autre endroit repart avec le contexte
-        _ecrire(sessions)
+
+    _changer(sid, changer)
 
 
 def _executer(sid: str) -> None:
@@ -444,7 +450,11 @@ def _executer(sid: str) -> None:
                 ignoree("assistant._executer", exc)
         if _relance is None:
             break
-        _choisir_lieu(sid, _relance)
+        try:
+            _choisir_lieu(sid, _relance)
+        except OSError as exc:   # la conversation est tenue par un autre programme : on répond, l'assistant se libère
+            ignoree("assistant._executer", exc)
+            break
         _relance = None
         _arret.clear()
         time.sleep(0.8)   # le serveur finit d'arrêter la première
@@ -474,11 +484,7 @@ def _par_serveur(sid: str) -> str:
         return _pg.texte(f"Mon serveur ne répond pas : {exc}", f"My server does not answer: {exc}",
                          f"Mi servidor no responde: {exc}")
     if r.get("session"):
-        sessions = _sessions()
-        c2 = _session(sessions, sid)
-        if c2 is not None:
-            c2["serveur_session"] = r["session"]
-            _ecrire(sessions)
+        _changer(sid, lambda c: c.update(serveur_session=r["session"]))
     return str(r.get("resultat") or r.get("erreur") or "✓")
 
 

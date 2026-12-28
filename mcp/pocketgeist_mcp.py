@@ -25,6 +25,16 @@ FICHIER_TELEPHONES = os.path.expanduser(os.environ.get("POCKETGEIST_TELEPHONES",
 VERROU = os.path.join(DOSSIER_JETONS, ".verrou")
 
 
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Une redirection n'est jamais suivie : elle emporterait le jeton vers une autre adresse."""
+
+    def redirect_request(self, *a, **k):
+        return None
+
+
+OUVREUR = urllib.request.build_opener(SansRedirection)
+
+
 def telephones():
     """Relu à chaque appel : un appairage ajoute un téléphone sans redémarrer le serveur."""
     try:
@@ -141,7 +151,7 @@ def appel_simple(tel, methode, chemin, donnees=None, delai=45):  # 45 s : la pre
     req = urllib.request.Request(url, data=corps, method=methode,
                                  headers={"Authorization": f"Bearer {jeton}", "X-Pocketgeist-Session": SESSION_ID})
     try:
-        with urllib.request.urlopen(req, timeout=delai) as r:
+        with OUVREUR.open(req, timeout=delai) as r:
             reponse = json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise Erreur(f"Pocketgeist a répondu HTTP {e.code} sur {chemin}")
@@ -303,7 +313,11 @@ def faire_touche(tel, a):
 def faire_ecrire(tel, a):
     """Remplit le champ directement (champ actif, ou celui dont le texte/l'indice est « champ ») ; sinon tape au clavier."""
     effacer = a.get("effacer", True)
-    if effacer or a.get("champ"):
+    # « set_text » remplace tout le champ : pour ajouter au texte déjà là, le champ prend la main puis le clavier écrit
+    if not effacer and a.get("champ"):
+        appel(tel, "POST", "/click", {"text": a["champ"]})
+        time.sleep(0.4)
+    if effacer:
         donnees = {"value": a["texte"]}
         if a.get("champ"):
             donnees["text"] = a["champ"]
@@ -318,18 +332,27 @@ def faire_ecrire(tel, a):
     return "Texte saisi au clavier dans le champ actif."
 
 
+def paquet_de(paquets, demande):
+    """Le paquet d'une appli d'après son nom affiché (« Booking.com ») ou son paquet ; jamais au hasard entre plusieurs."""
+    cible = str(demande or "").strip()
+    if not cible:
+        raise Erreur("Donne le nom de l'appli.")
+    if any(p.get("packageName") == cible for p in paquets):
+        return cible
+    trouves = [p for p in paquets if (p.get("label") or "").lower() == cible.lower()] or \
+              [p for p in paquets if cible.lower() in (p.get("label") or "").lower()]
+    if len(trouves) == 1:
+        return trouves[0]["packageName"]
+    if trouves:
+        raise Erreur("Plusieurs applis : " + ", ".join(f"{p['label']} ({p['packageName']})" for p in trouves[:8]) + ". Donne le paquet.")
+    if re.fullmatch(r"[A-Za-z]\w*(\.\w+)+", cible):   # un paquet sans icône, absent de la liste
+        return cible
+    raise Erreur(f"Aucune appli nommée « {cible} ». Utilise telephone_applis.")
+
+
 def faire_ouvrir(tel, a):
-    cible = a["appli"]
-    if "." not in cible:
-        res = appel(tel, "GET", "/packages")
-        paquets = res.get("packages", res) if isinstance(res, dict) else res
-        trouves = [p for p in paquets if (p.get("label") or "").lower() == cible.lower()] or \
-                  [p for p in paquets if cible.lower() in (p.get("label") or "").lower()]
-        if not trouves:
-            raise Erreur(f"Aucune appli nommée « {cible} ». Utilise telephone_applis.")
-        if len(trouves) > 1 and trouves[0]["label"].lower() != cible.lower():
-            raise Erreur("Plusieurs applis : " + ", ".join(f"{p['label']} ({p['packageName']})" for p in trouves[:8]))
-        cible = trouves[0]["packageName"]
+    res = appel(tel, "GET", "/packages")
+    cible = paquet_de(res.get("packages", res) if isinstance(res, dict) else res, a["appli"])
     appel(tel, "POST", "/app", {"package": cible})
     return f"Appli {cible} lancée."
 
@@ -526,7 +549,7 @@ def _appel_brut(tel, chemin, donnees, delai=120) -> bytes:
     req = urllib.request.Request(url, data=urllib.parse.urlencode(donnees).encode(), method="POST",
                                  headers={"Authorization": f"Bearer {jeton}", "X-Pocketgeist-Session": SESSION_ID})
     try:
-        with urllib.request.urlopen(req, timeout=delai) as r:
+        with OUVREUR.open(req, timeout=delai) as r:
             corps, genre = r.read(), r.headers.get("Content-Type", "")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise Erreur(f"{tel} injoignable ({e})")
@@ -549,11 +572,13 @@ def outil_fichiers(a):
             r = appel(tel, "POST", "/fichiers/lister", {"type": a.get("type") or "tout", "dossier": a.get("dossier") or "",
                                                          "corbeille": "true" if a.get("corbeille", True) else "false", "debut": debut}, delai=180)
             r = r.get("result", r) if isinstance(r, dict) else r
+            if r.get("erreur"):   # un type inconnu passait pour « 0 fichiers »
+                raise Erreur(str(r["erreur"]))
             tous += r.get("fichiers", [])
             if not r.get("suite") or not r.get("fichiers"):
                 break
             debut = len(tous)
-        nom = f"liste-{(a.get('type') or 'tout')}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        nom = f"liste-{re.sub(r'[^a-z]', '', str(a.get('type') or 'tout').lower())}-{time.strftime('%Y%m%d-%H%M%S')}.json"
         chemin = os.path.join(dossier_local, nom)
         with open(chemin, "w") as f:
             json.dump(tous, f, ensure_ascii=False, indent=0)

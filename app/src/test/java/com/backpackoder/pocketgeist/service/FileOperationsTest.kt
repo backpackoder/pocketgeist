@@ -61,6 +61,24 @@ class FileOperationsTest {
         FakeHttpRegistry.clear()
     }
 
+    @Test
+    fun nomsOrdinairesAcceptes() {
+        assertTrue(fileOperations.resolvePath("Download/covid.txt").endsWith("covid.txt"))
+        assertTrue(fileOperations.resolvePath("Download/a..b.pdf").endsWith("a..b.pdf"))
+        for (refuse in listOf("id.txt", "Download/id.txt", "Download/../../x")) {
+            try {
+                fileOperations.resolvePath(refuse)
+                fail("accepté : $refuse")
+            } catch (_: SecurityException) {
+            }
+        }
+    }
+
+    @Test
+    fun espacesDoublesGardesDansLeNom() {
+        assertEquals("a  b.pdf", fileOperations.parseLsLine("-rw-rw---- 1 root everybody 12 2026-12-28 10:00 a  b.pdf")?.name)
+    }
+
     @After
     fun tearDown() {
         FakeHttpRegistry.clear()

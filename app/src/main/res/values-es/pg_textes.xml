@@ -76,7 +76,7 @@
     <string name="pg_limite_duree">Duración por tarea (máx. 120)</string>
     <string name="pg_limite_tokens_titre">Tokens como máximo</string>
     <string name="pg_limite_usd_titre">Gasto máximo (estimado)</string>
-    <string name="pg_limite_usd_note">Coste estimado con los precios públicos, o los tuyos abajo. Con una suscripción, no se factura nada más.</string>
+    <string name="pg_limite_usd_note">Coste estimado con los precios públicos, o los tuyos abajo. Con una suscripción, no se factura nada más. Para otro servicio que no sea Claude, este límite solo funciona con sus precios escritos abajo.</string>
     <string name="pg_par_tache">Por tarea</string>
     <string name="pg_par_jour">Por día</string>
     <string name="pg_par_semaine">Por semana</string>

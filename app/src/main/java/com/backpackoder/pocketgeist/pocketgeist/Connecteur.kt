@@ -47,12 +47,21 @@ object Connecteur {
         return a
     }
 
+    /** Tout ce qui ne vaut que chez le connecteur actuel : la fiche de cet appareil, son compte et ce qu'on y a lu. */
+    private fun oublier(e: android.content.SharedPreferences.Editor) =
+        listOf("id", "secret", "nomme", "compte", "appareils", "ias").forEach { e.remove(it) }
+
+    private val verrouFiche = Any() // l'adresse et la fiche qui va avec changent ensemble
+
     fun regler(c: Context, actif: Boolean, adresse: String) {
         val ancienne = adresse(c)
         val nouvelle = adresse.trim().trimEnd('/').ifBlank { ADRESSE_COMMUNE }
-        prefs(c).edit().putBoolean("actif", actif).putString("adresse", nouvelle).apply {
-            if (nouvelle != ancienne) remove("id").remove("secret") // autre connecteur : nouvelle inscription
-        }.apply()
+        synchronized(verrouFiche) {
+            prefs(c).edit().putBoolean("actif", actif).putString("adresse", nouvelle).apply {
+                if (nouvelle != ancienne) oublier(this) // autre connecteur : nouvelle inscription, et le compte de l'ancien n'y vaut rien
+            }.apply()
+        }
+        if (nouvelle != ancienne) Partage.arreter() // le partage d'écran restait branché sur l'ancien (audit du 28/12/2026)
         arreter()
         if (actif) demarrer(c)
     }
@@ -90,8 +99,12 @@ object Connecteur {
     @Synchronized
     private fun inscrire(c: Context) {
         if (prefs(c).getString("id", "").isNullOrBlank()) {
+            val ici = adresse(c)
             val r = appel(c, "/appareil/inscription", false, JSONObject().put("genre", "telephone").put("nom", nomAppareil(c)))
-            prefs(c).edit().putString("id", r.getString("appareil_id")).putString("secret", r.getString("secret")).putBoolean("nomme", true).apply()
+            synchronized(verrouFiche) {
+                check(adresse(c) == ici) { "adresse changée pendant l'inscription" } // cette fiche ne vaut rien chez l'autre connecteur
+                prefs(c).edit().putString("id", r.getString("appareil_id")).putString("secret", r.getString("secret")).putBoolean("nomme", true).apply()
+            }
         }
         // le nom de l'appareil, pour que l'IA le reconnaisse parmi plusieurs (inscriptions d'avant la 1.23)
         if (!prefs(c).getBoolean("nomme", false)) try {
@@ -108,21 +121,24 @@ object Connecteur {
         return (if (modele.startsWith(marque, ignoreCase = true)) modele else "$marque $modele").trim().take(40)
     }
 
+    @Synchronized
     private fun connecter() {
         val c = appli ?: return
         if (!actif(c) || client != null) return
         try {
+            val ici = adresse(c)
             inscrire(c)
-            val ws = URI(adresse(c).replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/appareil/ws")
+            val ws = URI(ici.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/appareil/ws")
             val entetes = mapOf("Authorization" to "Bearer ${prefs(c).getString("id", "")}:${prefs(c).getString("secret", "")}")
             val cl = object : WebSocketClient(ws, entetes) {
                 override fun onOpen(h: ServerHandshake?) {
+                    if (client !== this) { close(); return } // désactivé ou adresse changée pendant la connexion : l'IA n'a plus accès
                     connecte = true; attente = 5_000L
                     principal.post { surEtat?.invoke() }
                     garderEnVie(this)
                 }
                 override fun onMessage(message: String?) {
-                    if (message == null || message == "pong") return
+                    if (message == null || message == "pong" || client !== this) return
                     travail.execute { executer(this, message) }
                 }
                 override fun onClose(code: Int, raison: String?, distant: Boolean) {
@@ -135,6 +151,7 @@ object Connecteur {
             }
             if (ws.scheme == "wss") cl.setSocketFactory(javax.net.ssl.SSLSocketFactory.getDefault())
             client = cl
+            if (!actif(c) || adresse(c) != ici) { if (client === cl) client = null; if (actif(c)) perdu(); return }
             cl.connect()
         } catch (_: Exception) {
             client = null
@@ -298,6 +315,7 @@ object Connecteur {
         val r = appelCompte(c, "/compte/appareils", JSONObject())
         if (!r.has("erreur")) prefs(c).edit().putString("compte", r.optString("compte")) // retiré ailleurs : plus de compte ici
             .putString("appareils", r.optJSONArray("appareils")?.toString()).apply()
+        if (!r.has("erreur") && r.optString("compte").isBlank()) Partage.arreter()
         return r
     }
 
@@ -335,7 +353,8 @@ object Connecteur {
      *  oublie son identifiant (nouvelle inscription, sans aucune connexion, si le connecteur reste allumé). */
     fun revoquer(c: Context) {
         appel(c, "/appareil/revoquer", true)
-        prefs(c).edit().remove("id").remove("secret").remove("nomme").remove("compte").apply() // la fiche effacée quitte aussi le compte
+        prefs(c).edit().also { oublier(it) }.apply() // la fiche effacée quitte aussi le compte
+        Partage.arreter()
         arreter()
         if (actif(c)) demarrer(c)
     }

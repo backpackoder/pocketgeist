@@ -104,3 +104,25 @@ test("un appareil dont la fiche a été effacée l'apprend et peut se réinscrir
   const a = await demander(r, "/inscrire", {});
   assert.equal((await demander(r, "/compte_code", { id: a.appareil_id, secret: "faux", email_h: "h" })).raison, undefined);
 });
+
+// --- troisième audit du 28/12/2026
+test("une ancienne liaison qui n'en finit pas de se fermer ne sert plus", async () => {
+  const { Appareil } = await import("../src/index.js");
+  const recu = [];
+  const vieille = { readyState: 2, send() { throw new TypeError("Can't call WebSocket send() after close()."); }, close() {} };
+  const neuve = { readyState: 1, send: (m) => { recu.push(m); ap.webSocketMessage(neuve, JSON.stringify({ id: JSON.parse(m).id, result: "vu" })); } };
+  let liste = [vieille, neuve];
+  const ap = new Appareil({ setWebSocketAutoResponse() {}, getWebSockets: () => liste });
+  assert.equal((await demander(ap, "/appel", { methode: "state" })).result, "vu"); assert.equal(recu.length, 1);
+  liste = [vieille];
+  assert.equal((await demander(ap, "/en_ligne", {})).ok, false);
+});
+
+test("la fin tardive de l'ancienne liaison ne ferme pas les écrans ouverts depuis", () => {
+  const fermes = [];
+  const vieille = { t: ["source"], readyState: 3 }, neuve = { t: ["source"], readyState: 1 }, ecran = { t: ["v", "v2"], readyState: 1, close: (c) => fermes.push(c) };
+  let toutes = [neuve, ecran];
+  const t = new Tunnel({ storage: stockage(), setWebSocketAutoResponse() {}, getTags: (w) => w.t, getWebSockets: (x) => toutes.filter((w) => w.t.includes(x)) });
+  t.webSocketClose(vieille); assert.deepEqual(fermes, []);
+  toutes = [ecran]; t.webSocketClose(neuve); assert.deepEqual(fermes, [1001]);
+});

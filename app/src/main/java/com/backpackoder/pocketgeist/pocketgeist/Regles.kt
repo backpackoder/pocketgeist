@@ -22,6 +22,11 @@ object Regles {
         "confirmar (y pagar|transferencia)")
     val MOTS_SENSIBLES = Regex("^(" + VERBES_SENSIBLES.joinToString("|") + ")( .*)?$", RegexOption.IGNORE_CASE)
 
+    /** L'IA rappelle « autoriser » pour attendre encore : la même demande est toujours à l'écran, ou sa réponse n'a pas encore
+     *  été lue. Rien n'est reposé (un « non » donné entre deux appels se perdait ; audit du 28/12/2026). */
+    fun droitDejaPose(enCours: String?, repondu: String?, lu: Boolean, cle: String): Boolean =
+        enCours == cle || (enCours == null && repondu == cle && !lu)
+
     /** Le libellé tel qu'on le compare : espaces resserrés, apostrophe droite, sans ponctuation finale. */
     fun normaliser(texte: String): String = texte.replace('\u2019', '\'').replace(Regex("[\\s\\u00a0\\u202f]+"), " ").trim()
         .trimEnd('.', '…', '!', '?', ':', ' ', '\u00a0').trim()

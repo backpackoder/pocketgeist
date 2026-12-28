@@ -175,6 +175,7 @@ export default {
         if (!email) return json({ erreur: "adresse" }, 400);
         const r = await rpc(registre(env), "/compte_lier", { id, secret, email_h: await empreinte(email), masque: adresseMasquee(email),
           code: String(d.code || "").replace(/\s/g, ""), ip: reseau(req) });
+        await fermerPages(env, r.anciens); // passé d'un compte à un autre : l'ancien n'y a plus accès (28/12/2026)
         return r.ok ? json({ ok: true, compte: r.masque }) : json({ erreur: r.raison || "refusé" }, r.raison === "trop" ? 429 : 401);
       }
       if (p === "/compte/appareils" && req.method === "POST") {
@@ -802,7 +803,11 @@ export class Registre {
         const v = await this.verifierCodeCompte(d);
         if (!v.ok) return json(v);
         const app = await this.s.get("app:" + d.id);
-        if (app.compte && app.compte !== d.email_h) await this.quitterCompte(d.id); // un appareil n'a qu'un compte
+        let anciens = [];
+        if (app.compte && app.compte !== d.email_h) { // un appareil n'a qu'un compte
+          anciens = (await this.s.get("compte:" + app.compte))?.appareils || [d.id];
+          await this.quitterCompte(d.id);
+        }
         const k = "compte:" + d.email_h;
         const c = (await this.s.get(k)) || { appareils: [], cree: maintenant, masque: d.masque };
         if (!c.appareils.includes(d.id)) c.appareils.push(d.id);
@@ -813,7 +818,7 @@ export class Registre {
         const g = groupeDuCompte(d.email_h);
         if (!(await this.s.get("groupe:" + g))) await this.s.put("groupe:" + g, { appareils: [], dernier: {}, cree: Date.now() / 1000, compte: d.email_h });
         await this.ajouter(g, d.id);
-        return json({ ok: true, masque: c.masque });
+        return json({ ok: true, masque: c.masque, anciens });
       }
       case "/compte_appareils": {
         if (!(await okApp())) return json({ ok: false });
@@ -934,6 +939,9 @@ export class Registre {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Appareil : garde la connexion WebSocket du téléphone et lui transmet les gestes
+// La liaison en cours d'un appareil : la dernière ouverte. Cloudflare rend encore celles déjà fermées ici tant que l'autre
+// côté n'a pas répondu (téléphone passé du Wi-Fi à la 4G) : elles ne comptent plus (28/12/2026).
+const vivante = (liste) => liste.filter((w) => w.readyState === undefined || w.readyState === 1).pop();
 export class Appareil {
   constructor(state) { this.state = state; this.attente = new Map(); this.n = 0;
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
@@ -945,14 +953,14 @@ export class Appareil {
       this.state.acceptWebSocket(serveur);
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (url.pathname === "/en_ligne") return json({ ok: this.state.getWebSockets().length > 0 });
+    if (url.pathname === "/en_ligne") return json({ ok: !!vivante(this.state.getWebSockets()) });
     if (url.pathname === "/fermer") { // fiche effacée : la liaison de l'appareil est coupée
       for (const w of this.state.getWebSockets()) { try { w.close(4401, "efface"); } catch (_) {} }
       return json({ ok: true });
     }
     if (url.pathname === "/appel") {
       const { methode, params, delai } = await req.json();
-      const ws = this.state.getWebSockets()[0];
+      const ws = vivante(this.state.getWebSockets());
       if (!ws) return json({ erreur: "L'appareil n'est pas connecté (Pocketgeist fermé, sans réseau, ou connecteur désactivé)." });
       const id = ++this.n;
       // minuteur annulé dès la réponse : en attente, il empêche l'objet de dormir et tout ce temps est compté dans l'offre gratuite
@@ -1084,22 +1092,31 @@ async function appui(stub, a) {
   else await geste(stub, "tap", { x: a.x, y: a.y });
   return `Appui à (${a.x},${a.y}).`;
 }
-async function ecrire(stub, a) {
-  try { await geste(stub, "set_text", a.champ ? { value: a.texte, text: a.champ } : { value: a.texte }); return "Texte écrit dans le champ."; }
-  catch (e) { if (String(e.message).includes("PAUSE") || a.champ) throw e; }
+export async function ecrire(stub, a) {
+  // « set_text » remplace tout le champ : pour ajouter au texte déjà là, le champ prend la main puis le clavier écrit (audit du 28/12/2026)
+  if (a.effacer !== false) {
+    try { await geste(stub, "set_text", a.champ ? { value: a.texte, text: a.champ } : { value: a.texte }); return "Texte écrit dans le champ."; }
+    catch (e) { if (String(e.message).includes("PAUSE") || a.champ) throw e; }
+  } else if (a.champ) { await geste(stub, "click", { text: a.champ }); await attendre(400); }
   await geste(stub, "keyboard/input", { base64_text: btoa(unescape(encodeURIComponent(a.texte))), clear: a.effacer !== false });
   return "Texte saisi au clavier.";
 }
+/** Le paquet d'une appli d'après son nom affiché (« Booking.com ») ou son paquet ; jamais au hasard entre plusieurs. Même règle que le MCP. */
+export function paquetDe(paquets, demande) {
+  const cible = String(demande || "").trim(), bas = cible.toLowerCase();
+  if (!bas) throw new Erreur("Donne le nom de l'appli.");
+  if (paquets.some((x) => x.packageName === cible)) return cible;
+  const nom = (x) => (x.label || "").toLowerCase();
+  const exact = paquets.filter((x) => nom(x) === bas);
+  const t = exact.length ? exact : paquets.filter((x) => nom(x).includes(bas));
+  if (t.length === 1) return t[0].packageName;
+  if (t.length) throw new Erreur("Plusieurs applis : " + t.slice(0, 8).map((x) => `${x.label} (${x.packageName})`).join(", ") + ". Donne le paquet.");
+  if (/^[a-z]\w*(\.\w+)+$/i.test(cible)) return cible;   // un paquet sans icône, absent de la liste
+  throw new Erreur(`Aucune appli nommée « ${cible} ». Utilise l'action « applis ».`);
+}
 async function ouvrir(stub, a) {
-  let cible = a.appli;
-  if (!cible.includes(".")) {
-    const r = await geste(stub, "packages", {});
-    const paquets = (r && r.packages) || r || [];
-    let t = paquets.filter((x) => (x.label || "").toLowerCase() === cible.toLowerCase());
-    if (!t.length) t = paquets.filter((x) => (x.label || "").toLowerCase().includes(cible.toLowerCase()));
-    if (!t.length) throw new Erreur(`Aucune appli nommée « ${cible} ». Utilise l'action « applis ».`);
-    cible = t[0].packageName;
-  }
+  const r = await geste(stub, "packages", {});
+  const cible = paquetDe((r && r.packages) || r || [], a.appli);
   await geste(stub, "app", { package: cible });
   return `Appli ${cible} lancée.`;
 }
@@ -1372,7 +1389,9 @@ async function actionConnexion(ctx, action, a) {
   }
   const liste = await listeAppareils(ctx);
   const n = sansAccent(a.appareil);
-  const x = liste.find((y) => sansAccent(y.nom_affiche) === n) || liste.find((y) => n && sansAccent(y.nom_affiche).includes(n));
+  const proches = liste.filter((y) => n && sansAccent(y.nom_affiche).includes(n));
+  const x = liste.find((y) => sansAccent(y.nom_affiche) === n) || (proches.length === 1 ? proches[0] : null);
+  if (!x && proches.length > 1) throw new Erreur(`« ${a.appareil} » désigne plusieurs appareils : ${proches.map((y) => y.nom_affiche).join(", ")}. Donne le nom entier.`);
   if (!x) throw new Erreur(`Aucun appareil « ${a.appareil || ""} ». Appareils reliés : ${liste.map((y) => y.nom_affiche).join(", ") || "aucun"}.`);
   if (action === "renommer") {
     if (!String(a.nom || "").trim()) throw new Erreur("Donne le nouveau nom dans « nom ».");
@@ -1428,7 +1447,7 @@ async function traiterMcp(m, ctx) {
     const demande = a.appareil; delete a.appareil;
     try {
       if (action === "navigateur") return rep({ content: await actionNavigateur(ctx, a) });
-      if (action in ACTIONS_CONNEXION) return rep({ content: [{ type: "text", text: await actionConnexion(ctx, action, { ...a, appareil: demande }) }] });
+      if (Object.hasOwn(ACTIONS_CONNEXION, action)) return rep({ content: [{ type: "text", text: await actionConnexion(ctx, action, { ...a, appareil: demande }) }] });
       const genre = ACTIONS_TEL.includes(action) || params.name === "pocketgeist" && !action ? "telephone" : "pc";
       if (!action) throw new Erreur("Donne « action ».");
       const liste = await listeAppareils(ctx);
@@ -1483,11 +1502,13 @@ export class Tunnel {
     this.n = 1 + Math.max(0, ...state.getWebSockets("v").flatMap((w) => state.getTags(w)).map((t) => +t.slice(1) || 0));
     // le « ping » de 30 s du kit est rendu sans réveiller l'objet (les trois clients ignorent ce texte)
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
-  source() { return this.state.getWebSockets("source")[0]; }
+  source() { return vivante(this.state.getWebSockets("source")); }
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === "/source") { // le kit se branche (un seul à la fois)
-      for (const w of this.state.getWebSockets("source")) try { w.close(1000, "remplacé"); } catch {}
+      const anciennes = this.state.getWebSockets("source");
+      for (const w of anciennes) try { w.close(1000, "remplacé"); } catch {}
+      if (anciennes.length) this.couper(); // tout de suite : la fin de l'ancienne liaison peut arriver bien après
       const [c, s] = Object.values(new WebSocketPair());
       this.state.acceptWebSocket(s, ["source"]);
       return new Response(null, { status: 101, webSocket: c });
@@ -1581,12 +1602,16 @@ export class Tunnel {
     if (typeof msg === "string") src.send(trame(T.WS_TEXTE, id, msg));
     else for (let i = 0; i < msg.byteLength; i += MORCEAU) src.send(trame(T.WS_BINAIRE, id, new Uint8Array(msg).subarray(i, i + MORCEAU)));
   }
+  /** Ce qui passait par la liaison perdue s'arrête : demandes en cours et écrans ouverts. */
+  couper() {
+    for (const [, r] of this.reps) { if (r.ecrivain) r.ecrivain.abort("coupé").catch(() => {}); else r.debut({ erreur: "L'appareil s'est déconnecté." }); }
+    this.reps.clear();
+    for (const v of this.state.getWebSockets("v")) try { v.close(1001, "appareil déconnecté"); } catch {}
+  }
   webSocketClose(ws) {
     const tags = this.state.getTags(ws);
     if (tags.includes("source")) {
-      for (const [, r] of this.reps) { if (r.ecrivain) r.ecrivain.abort("coupé").catch(() => {}); else r.debut({ erreur: "L'appareil s'est déconnecté." }); }
-      this.reps.clear();
-      for (const v of this.state.getWebSockets("v")) try { v.close(1001, "appareil déconnecté"); } catch {}
+      if (!vivante(this.state.getWebSockets("source").filter((w) => w !== ws))) this.couper(); // sinon il s'est déjà rebranché
       return;
     }
     const vid = tags.find((t) => t.startsWith("v") && t !== "v");

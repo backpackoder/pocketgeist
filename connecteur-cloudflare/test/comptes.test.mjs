@@ -168,3 +168,11 @@ test("renommer un appareil du compte : soi-même, un autre, jamais celui d'un au
   assert.equal((await appel(r, "/compte_renommer", { ...a, autre: b.id, nom: "Volé" })).ok, false);
   assert.equal((await appel(r, "/compte_renommer", { id: a.id, secret: "faux", nom: "X" })).ok, false);
 });
+
+test("passer d'un compte à un autre : tous ceux de l'ancien compte sont rendus, pour fermer leurs pages ouvertes", async () => {
+  const { r, a, b } = await deux();
+  assert.deepEqual((await lier(r, a)).anciens, []);
+  await lier(r, b);
+  assert.deepEqual((await lier(r, b)).anciens, []); // le même compte : rien à fermer
+  assert.deepEqual((await lier(r, a, H2)).anciens.sort(), [a.id, b.id].sort());
+});

@@ -1241,7 +1241,7 @@ const TA = {
     tel_unique: 'Ce serveur ne peut faire tourner qu\'un téléphone.',
     q_supprimer: n => 'Supprimer « ' + n + ' » ? Ses données (connexions aux sites, ou applis et comptes) sont effacées ; les téléchargements partagés restent.',
     nom: 'Nom', enregistrer: 'Enregistrer', oui: 'Supprimer', non: 'Annuler',
-    e: { base_allumee: 'Quelqu\'un se sert de la session principale : elle ne se copie pas pendant ce temps.', trop: 'Huit au plus par genre.',
+    e: { action_en_cours: 'Une action est déjà en cours.', base_allumee: 'Quelqu\'un se sert de la session principale : elle ne se copie pas pendant ce temps.', trop: 'Huit au plus par genre.',
          format_ancien_kit: 'Le format demande la dernière version du kit sur ton serveur.', telephone_unique: 'Un seul téléphone sur ce serveur.', creation_en_cours: 'Une création est déjà en cours.' } },
   en: { ensemble_court: 'Shared', qui_touche: 'Who can touch', un_seul: 'One device at a time', d_un_seul: 'The others watch and ask for control.',
     ensemble: 'Several devices together', d_ensemble: 'The pointer and the keyboard are shared.', format: 'Format', f_ordinateur: 'Computer', f_telephone: 'Phone',
@@ -1255,7 +1255,7 @@ const TA = {
     tel_unique: 'This server can only run one phone.',
     q_supprimer: n => 'Delete “' + n + '”? Its data (sign-ins to websites, or apps and accounts) is erased; shared downloads stay.',
     nom: 'Name', enregistrer: 'Save', oui: 'Delete', non: 'Cancel',
-    e: { base_allumee: 'Someone is using the main session: it cannot be copied meanwhile.', trop: 'Eight at most of each kind.',
+    e: { action_en_cours: 'An action is already running.', base_allumee: 'Someone is using the main session: it cannot be copied meanwhile.', trop: 'Eight at most of each kind.',
          format_ancien_kit: 'The format needs the latest version of the kit on your server.', telephone_unique: 'Only one phone on this server.', creation_en_cours: 'A creation is already in progress.' } },
   es: { ensemble_court: 'Compartida', qui_touche: 'Quién puede tocar', un_seul: 'Un dispositivo a la vez', d_un_seul: 'Los demás miran y piden el control.',
     ensemble: 'Varios dispositivos juntos', d_ensemble: 'El cursor y el teclado son comunes.', format: 'Formato', f_ordinateur: 'Ordenador', f_telephone: 'Teléfono',
@@ -1269,7 +1269,7 @@ const TA = {
     tel_unique: 'Este servidor solo puede tener un teléfono.',
     q_supprimer: n => '¿Eliminar «' + n + '»? Se borran sus datos (sesiones, o apps y cuentas); las descargas compartidas se quedan.',
     nom: 'Nombre', enregistrer: 'Guardar', oui: 'Eliminar', non: 'Cancelar',
-    e: { base_allumee: 'Alguien usa la sesión principal: no se puede copiar mientras tanto.', trop: 'Ocho como máximo de cada tipo.',
+    e: { action_en_cours: 'Ya hay una acción en curso.', base_allumee: 'Alguien usa la sesión principal: no se puede copiar mientras tanto.', trop: 'Ocho como máximo de cada tipo.',
          format_ancien_kit: 'El formato necesita la última versión del kit en tu servidor.', telephone_unique: 'Un solo teléfono en este servidor.', creation_en_cours: 'Ya hay una creación en curso.' } },
 };
 const ta = (k, ...a) => { const x = (TA[langue] || TA.en)[k]; return typeof x === 'function' ? x(...a) : x; };

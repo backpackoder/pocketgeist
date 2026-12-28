@@ -99,14 +99,7 @@ def resume() -> dict:
 
 
 # ---- appels au serveur ----------------------------------------------------------------------------------------
-class _SansRedirection(urllib.request.HTTPRedirectHandler):
-    """Une redirection n'est jamais suivie : elle emporterait le jeton (en-tête Authorization) vers une autre adresse."""
-
-    def redirect_request(self, *a, **k):
-        return None
-
-
-_ouvreur = urllib.request.build_opener(_SansRedirection)
+from windows_mcp.pocketgeist.reseau import ouvreur as _ouvreur  # noqa: E402
 
 
 def _appel(url: str, corps: dict | None = None, jeton: str = "", delai: float = 10) -> tuple[int, dict]:
@@ -204,6 +197,10 @@ def appairer(adresse_saisie: str, code: str) -> dict:
     return {"ok": True}
 
 
+def _hote(a: str) -> str:
+    return (urlparse(a).hostname or "").lower()
+
+
 def regler_a_la_main(adresse_distant: str, jeton: str) -> dict:
     """« Autre façon » : l'adresse du navigateur de l'IA (Distant) et le jeton, comme avant l'appairage par code."""
     refus = _session_sans_geste()
@@ -220,6 +217,9 @@ def regler_a_la_main(adresse_distant: str, jeton: str) -> dict:
                              "El token es demasiado corto: cópialo entero.")}
     if not j and not _pg.R.get("distant_jeton"):
         return {"erreur": _t("Il manque le jeton.", "The token is missing.", "Falta el token.")}
+    if not j and _hote(a) != _hote(str(_pg.R.get("distant_adresse") or "")):
+        return {"erreur": _t("C'est un autre serveur : colle aussi son jeton.", "This is another server: paste its token too.",
+                             "Es otro servidor: pega también su token.")}  # l'ancien jeton ne part jamais chez un autre
     # une autre adresse à la main : l'ancien Mon cloud relié par code ne vaut plus (il se redéduit de VOIR)
     valeurs = {"distant_adresse": a, "moncloud_adresse": "", "moncloud_nom": ""}
     if j:

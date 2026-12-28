@@ -109,6 +109,8 @@ object NotifDemandes {
             .setSilent(!d.alerte)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(contenu)
+            // depuis Android 14, elle se glisse quand même : la bulle prend le relais, pour pouvoir toujours répondre
+            .setDeleteIntent(diffusion(c, MONTRER_BULLE, jeton, 7094))
             .apply {
                 d.boutons.forEach { b ->
                     val pi = when (b) {

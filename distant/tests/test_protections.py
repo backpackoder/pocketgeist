@@ -127,5 +127,67 @@ class Protections(unittest.TestCase):
             self.assertTrue(all(l.startswith("{") for l in lignes))
 
 
+    # --- 28/12/2026
+    def test_un_cadre_du_serveur_ne_se_voit_ni_ne_se_touche(self):
+        S.faire("ouvrir", {"adresse": self.base + "/cadre"})
+        S.faire("cliquer_ici", {"x": 5, "y": 5})
+        S._interne_vu.cache_clear(); self.addCleanup(S._interne_vu.cache_clear)
+        with mock.patch.object(S, "hote_interne", lambda h: h == "interdit.test"):
+            for a, d in (("capture", {}), ("cliquer_ici", {"x": 5, "y": 5}), ("taper", {"texte": "a"}), ("touche", {"nom": "Tab"})):
+                self.refuse("SITE_PROTEGE", a, **d)
+
+    def test_une_espace_tapee_n_actionne_pas_un_bouton_payer(self):
+        self.p.set_content("<button id=b onclick='window.paye=1'>Payer 12 €</button><input id=i>")
+        self.p.focus("#b")
+        self.refuse("ENVOI_PROTEGE", "taper", texte=" ")
+        self.assertIsNone(self.p.evaluate("window.paye || null"))
+        self.p.focus("#i"); S.faire("taper", {"texte": "un deux, plus de vingt lettres"})
+        self.assertEqual(self.p.input_value("#i"), "un deux, plus de vingt lettres")
+
+    def test_arret_au_milieu_d_un_long_texte(self):
+        self.p.set_content("<input id=i>"); self.p.focus("#i")
+        S.changer(etat="accepte", arret=0.0, pause=None); self.addCleanup(lambda: S.changer(etat="libre", arret=0.0))
+        n = []
+
+        def permis():
+            n.append(1)
+            if len(n) == 3:
+                raise S.Refus("STOPPED")
+        with mock.patch.object(S, "encore_permis", permis):
+            self.refuse("STOPPED", "taper", texte="a" * 200, _arretable=True)
+        self.assertEqual(len(self.p.input_value("#i")), 40)
+
+    def test_reglages_illisibles_gardent_les_sites_interdits(self):
+        mock.patch.stopall()
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "REGLAGES", t + "/r.json"), mock.patch.object(S, "derniers_reglages", None):
+            self.assertEqual(S.reglages(), S.DEFAUTS)
+            Path(t, "r.json").write_text('{"sites_inter')
+            self.assertRaises(S.Refus, S.reglages)
+            Path(t, "r.json").write_text('{"sites_interdits": ["banque.test"]}')
+            self.assertEqual(S.reglages()["sites_interdits"], ["banque.test"])
+            Path(t, "r.json").write_text("")
+            self.assertEqual(S.reglages()["sites_interdits"], ["banque.test"])
+
+
+@unittest.skipIf(S is None, "Playwright absent")
+class ArretEnFile(unittest.TestCase):
+    def test_une_action_en_file_ne_se_fait_plus_apres_arret_ou_pause(self):
+        import queue
+        for etat, attendu in (({"etat": "libre", "arret": S.time.time(), "pause": None}, "STOPPED"),
+                              ({"etat": "accepte", "arret": 0.0, "pause": "manuelle"}, "PAUSE"),
+                              ({"etat": "accepte", "arret": 0.0, "pause": None}, "fait")):
+            travaux, fait = queue.Queue(), []
+            S.changer(**etat)
+            with mock.patch.object(S, "travaux", travaux), mock.patch.object(S, "sync_playwright"), \
+                 mock.patch.object(S, "faire", lambda a, d: fait.append(a) or "fait"):
+                sortie = queue.Queue()
+                travaux.put(("cliquer", {"_ia": True, "_seance": True}, sortie, S.time.time() + 9))
+                threading.Thread(target=S.ouvrier, daemon=True).start()
+                ok, r = sortie.get(timeout=5)
+            self.assertTrue(str(r).startswith(attendu), r)
+            self.assertEqual(fait, ["cliquer"] if attendu == "fait" else [])
+        S.changer(etat="libre", arret=0.0, pause=None)
+
+
 if __name__ == "__main__":
     unittest.main()

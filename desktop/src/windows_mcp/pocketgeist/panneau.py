@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist import fichiers
 from windows_mcp.pocketgeist.erreurs import ignoree
 
 FOND, CARTE, TEXTE, ACCENT, DOUX, LILAS, VERT, AMBRE = (
@@ -191,9 +192,9 @@ def _lire_etat() -> dict:
 
 def _ecrire_etat(d: dict) -> None:
     try:
-        tout = _lire_etat()
+        tout = fichiers.lire(ETAT_FICHIER, {})
         tout.update(d)  # la place de la bulle et celle de la barre des raccourcis, sans s'effacer l'une l'autre
-        ETAT_FICHIER.write_text(json.dumps(tout), encoding="utf-8")
+        fichiers.ecrire(ETAT_FICHIER, tout)
     except OSError as e:
         ignoree("panneau._ecrire_etat", e)
 
@@ -1336,7 +1337,9 @@ def _boucle_tk() -> None:
     replier.bind("<ButtonRelease-1>", lambda e: basculer_detail(False))
 
     def basculer_detail(detail: bool):
-        """Texte court ↔ boîte, en fondu."""
+        """Texte court ↔ boîte, en fondu. Une demande s'affiche toujours en entier : rien à ouvrir."""
+        if detail and (s.pause == "a_toi" or s.demande_droit or s.demande_en_cours()):
+            return
         def apres():
             _pg.regler(texte_detail=detail)
             etat["cle_texte"] = etat["cle_boite"] = None

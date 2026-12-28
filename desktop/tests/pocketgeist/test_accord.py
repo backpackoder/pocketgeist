@@ -108,7 +108,7 @@ class Connecteur(unittest.TestCase):
             connecteur.changer_adresse("")
             fermer.assert_not_called()
             connecteur.changer_adresse("https://le-mien.example")
-            regler.assert_called_once_with(connecteur_adresse="https://le-mien.example")
+            regler.assert_called_once_with(connecteur_adresse="https://le-mien.example", compte="", compte_nom="")
             fermer.assert_called_once()
 
 

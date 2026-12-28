@@ -116,6 +116,18 @@ class TestMessagePendantUneAttente(unittest.TestCase):
         self.assertEqual(len(sons), 1)
         self.assertIsNone(s.demande_droit)
 
+    def test_refus_donne_avant_le_rappel_n_est_pas_repose(self):
+        s = seance_acceptee(self.h)
+        with self.ecrire_pendant(s, "non merci"):
+            s.demander_droit("envoi_ia", "envoyer le mail")
+        s.repondre_droit("non")
+
+        def pas_d_attente(_):
+            raise AssertionError("la demande est reposée")
+
+        with mock.patch("windows_mcp.pocketgeist.time.sleep", pas_d_attente):
+            self.assertTrue(s.demander_droit("envoi_ia", "envoyer le mail").startswith("REFUSED"))
+
     def test_commande_rend_le_message_sans_rien_lancer(self):
         s = seance_acceptee(self.h)
         with self.ecrire_pendant(s, "non, pas ce dossier"):

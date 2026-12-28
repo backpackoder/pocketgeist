@@ -426,19 +426,10 @@ class PocketgeistAccessibilityService : AccessibilityService(), ConfigManager.Co
         }
     }
 
-    private fun clearElementList() {
-        for (element in visibleElements) {
-            try {
-                element.nodeInfo.recycle()
-            } catch (e: Exception) {
-                Log.e(TAG, "Error recycling node: ${e.message}")
-            }
-        }
+    /** La liste gardée est lue et remplacée par plusieurs fils : toujours sous son verrou. Ses éléments ne sont pas rendus
+     *  au système (recycle) : une requête en cours peut encore s'en servir. */
+    private fun clearVisibleElementSnapshot() = synchronized(visibleElements) {
         visibleElements.clear()
-    }
-
-    private fun clearVisibleElementSnapshot() {
-        clearElementList()
         visibleElementsSnapshotTimeMs = 0L
         visibleElementsSnapshotPackageName = ""
         visibleElementsSnapshotActivityName = ""
@@ -1445,11 +1436,9 @@ class PocketgeistAccessibilityService : AccessibilityService(), ConfigManager.Co
     }
 
     override fun onInterrupt() {
+        // « Tais-toi », pour un lecteur d'écran : n'importe quelle appli peut l'envoyer. Rien à arrêter ici (avant le
+        // 28/12/2026, les serveurs s'arrêtaient pour de bon et le téléphone devenait injoignable).
         Log.d(TAG, "Accessibility service interrupted")
-        stopPeriodicUpdates()
-        stopSocketServer()
-        stopWebSocketServer()
-        hideLocalWebSocketConnectionNotification()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {

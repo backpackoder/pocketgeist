@@ -19,13 +19,36 @@ object Conso {
     private const val PREFS = "pg_conso"
     private const val MAX_LIGNES = 2000
 
-    /** Prix publics Anthropic en dollars par million de tokens : entrée, sortie, lecture du cache (10/2026). */
+    /** Prix publics Anthropic en dollars par million de tokens : entrée, sortie, lecture du cache (12/2026). */
     private val PRIX_CLAUDE = mapOf(
         "claude-haiku-5-5" to Triple(0.10, 0.50, 0.01),
-        "claude-sonnet-5-5" to Triple(2.0, 10.0, 0.20),
+        "claude-haiku-4-5" to Triple(1.0, 5.0, 0.10),
+        "claude-sonnet-5-6" to Triple(2.0, 10.0, 0.10),
+        "claude-sonnet-5-5" to Triple(2.0, 10.0, 0.10),
+        "claude-sonnet-5" to Triple(2.0, 10.0, 0.20),
+        "claude-sonnet-4-6" to Triple(3.0, 15.0, 0.30),
+        "claude-opus-5-6" to Triple(4.0, 20.0, 0.20),
         "claude-opus-5-5" to Triple(4.0, 20.0, 0.20),
+        "claude-opus-5" to Triple(5.0, 25.0, 0.50),
+        "claude-opus-4-8" to Triple(5.0, 25.0, 0.50),
+        "claude-opus-4-7" to Triple(5.0, 25.0, 0.50),
+        "claude-opus-4-6" to Triple(5.0, 25.0, 0.50),
+        "claude-fable-5-2" to Triple(8.0, 40.0, 0.20),
         "claude-fable-5-1" to Triple(10.0, 50.0, 0.25),
+        "claude-fable-5" to Triple(10.0, 50.0, 1.0),
     )
+    /** Haiku 5.5 coûte cinq fois plus au-delà de 100 000 tokens d'entrée. */
+    private val HAIKU_LONG = Triple(0.50, 2.50, 0.05)
+    /** Un modèle Claude sorti après cette version : compté au tarif le plus cher. Sans prix, la limite en dollars ne
+     *  s'appliquait pas du tout, sans rien dire (audit du 28/12/2026). */
+    private val PRIX_INCONNU = Triple(10.0, 50.0, 1.0)
+
+    internal fun coutClaude(modele: String, entree: Long, sortie: Long, cache: Long): Double {
+        val m = modele.trim().lowercase()
+        val p = if (m.startsWith("claude-haiku-5-5") && entree + cache > 100_000) HAIKU_LONG
+            else PRIX_CLAUDE[m] ?: PRIX_CLAUDE[m.replace(Regex("-\\d{8}$"), "")] ?: PRIX_INCONNU
+        return (entree * p.first + sortie * p.second + cache * p.third) / 1_000_000.0
+    }
 
     class Ligne(val date: Long, val fournisseur: String, val modele: String, val entree: Long, val sortie: Long,
                 val cache: Long, val coutUsd: Double?, val abonnement: Boolean, val demande: String) {
@@ -44,10 +67,7 @@ object Conso {
 
     /** Coût estimé d'un appel, ou null si on ne connaît pas les prix. */
     fun estimer(c: Context, type: FournisseurIA.Type, modele: String, entree: Long, sortie: Long, cache: Long): Double? {
-        if (type == FournisseurIA.Type.CLAUDE) {
-            val p = PRIX_CLAUDE[modele] ?: return null
-            return (entree * p.first + sortie * p.second + cache * p.third) / 1_000_000.0
-        }
+        if (type == FournisseurIA.Type.CLAUDE) return coutClaude(modele, entree, sortie, cache)
         val (pe, ps) = prixPerso(c)
         if (pe <= 0 && ps <= 0) return null
         return ((entree + cache) * pe + sortie * ps) / 1_000_000.0

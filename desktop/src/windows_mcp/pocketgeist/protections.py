@@ -196,7 +196,7 @@ def _bouton_sensible(x: int, y: int) -> str | None:
 
         c = ControlFromPoint(int(x), int(y))
         for _ in range(3):  # le texte dans le bouton, ou le bouton lui-même
-            if c is None:
+            if c is None or c.ControlTypeName in CHAMPS:   # un champ « Envoyer un message » n'est pas un bouton
                 return None
             nom = (c.Name or "").strip()
             if libelle_sensible(nom):
@@ -225,7 +225,7 @@ def _bouton_de_connexion(x: int, y: int) -> str | None:
 
         c = ControlFromPoint(int(x), int(y))
         for _ in range(3):  # le texte dans le bouton, ou le bouton lui-même
-            if c is None:
+            if c is None or c.ControlTypeName in CHAMPS:   # un champ « Envoyer un message » n'est pas un bouton
                 return None
             nom = (c.Name or "").strip().rstrip(".… ")
             if nom and MOTS_CONNEXION.match(nom):
@@ -516,8 +516,10 @@ def verifier(nom: str, args: dict) -> None:
                                 "faire ce geste elle-même (outil AToi).")
             if _fenetre_pocketgeist(tit):
                 raise _pg.Refus("REGLAGES_PROTEGES: c'est la fenêtre de Pocketgeist : l'IA n'y agit pas.")
+    # écrire dans un champ clique d'abord dessus, et un glisser presse la souris à son départ : ils valent un clic (28/12/2026)
+    clique = nom in ("Click", "MultiSelect", "Type", "MultiEdit") or (nom == "Move" and _vrai(args.get("drag")))
     if not _pg.autorise("connexion_ia"):
-        bouton = next((b for b in (_bouton_de_connexion(*p) for p in points) if b), None) if nom in ("Click", "MultiSelect") else None
+        bouton = next((b for b in (_bouton_de_connexion(*p) for p in points) if b), None) if clique else None
         valider = (nom == "Type" and (_vrai(args.get("press_enter")) or any(ch in str(args.get("text") or "") for ch in "\n\r"))) or (
             nom == "MultiEdit" and any("\n" in t or "\r" in t for t in _textes_multiedit(args))) or (
             nom == "Shortcut" and bool(cles & (TOUCHES_VALIDER | {"space"})))
@@ -545,7 +547,7 @@ def verifier(nom: str, args: dict) -> None:
                 "qu'elle t'a demandé, propose de l'activer pour cette séance (outil Autoriser, reglage=envoi_ia, raison = ce "
                 "que tu envoies et à qui), ou demande-lui d'envoyer elle-même (outil AToi). Pour aller à une adresse web, "
                 "utilise l'outil Page (action ouvrir) ou la barre d'adresse.")
-    if not _pg.autorise("envoi_ia") and nom in ("Click", "MultiSelect"):
+    if not _pg.autorise("envoi_ia") and clique:
         bouton = next((b for b in (_bouton_sensible(*p) for p in points) if b), None)
         if bouton:
             raise _pg.Refus(

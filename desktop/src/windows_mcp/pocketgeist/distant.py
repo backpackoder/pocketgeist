@@ -103,7 +103,9 @@ def _appel(chemin: str, corps: dict | None, delai: float, base: str = "") -> dic
                                data=None if corps is None else json.dumps(corps).encode(), method="GET" if corps is None else "POST",
                                headers={"Authorization": "Bearer " + _pg.R.get("distant_jeton", ""),
                                         "Content-Type": "application/json", "User-Agent": "Pocketgeist-Desktop/1.0"})
-    with urllib.request.urlopen(r, timeout=delai) as x:
+    from windows_mcp.pocketgeist import moncloud
+
+    with moncloud._ouvreur.open(r, timeout=delai) as x:  # sans suivre une redirection : elle emporterait le jeton ailleurs
         return json.loads(x.read())
 
 

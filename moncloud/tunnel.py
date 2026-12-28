@@ -65,6 +65,8 @@ class WS:
             raise ConnectionError(lignes[0])
         self.entetes = {l.split(":", 1)[0].strip().lower(): l.split(":", 1)[1].strip() for l in lignes[1:] if ":" in l}
         s.settimeout(None)
+        if hasattr(socket, "TCP_USER_TIMEOUT"):   # réseau disparu sans prévenir : le « ping » resté sans accusé coupe en 1 min
+            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 60_000)   # (avant : un quart d'heure injoignable)
         self.s = s
         self.verrou = threading.Lock()
         self.ferme = False
@@ -119,6 +121,18 @@ class WS:
                 tout = b"".join(morceaux)
                 return (1, tout.decode("utf-8", "replace")) if code0 == 1 else (2, tout)
 
+    def couper(self):
+        """Ferme d'un autre fil : « close » seul ne réveille pas celui qui attend un message."""
+        try:
+            self.envoyer(b"", 8)
+        except OSError:
+            pass
+        self.ferme = True
+        try:
+            self.s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
     def fermer(self):
         if self.ferme:
             return
@@ -148,7 +162,15 @@ class Tunnel:
         self.flux = {}       # requêtes en cours : numéro → [méta, corps]
         self.locaux = {}     # WebSockets locales : numéro → WS
         self.etat = "arrete"
+        self.ident = None    # l'identifiant de la liaison ouverte
         threading.Thread(target=self._boucle, daemon=True).start()
+
+    def verifier(self):
+        """Le compte a changé (quitté, retiré d'ailleurs, fiche refaite) : la liaison ouverte avec l'ancien se ferme tout de
+        suite (elle restait ouverte jusqu'à la prochaine coupure ; audit du 28/12/2026)."""
+        ws, i = self.ws, self.compte.identite()
+        if ws is not None and not ws.ferme and (not i.get("compte") or i.get("id") != self.ident):
+            ws.couper()
 
     def _boucle(self):
         attente = 2
@@ -162,6 +184,8 @@ class Tunnel:
             url = ("wss://" + base[8:] if base.startswith("https://") else "ws://" + base[7:]) + "/tunnel/source"
             try:
                 self.ws = WS(url, {"Authorization": f"Bearer {ident['id']}:{ident['secret']}", "User-Agent": "Pocketgeist-Linux/1.0"})
+                self.ident = ident["id"]
+                self.verifier()   # quitté pendant la connexion
                 self.etat, attente = "relie", 2
                 self.journal("tunnel : relié au connecteur")
                 threading.Thread(target=self._garder_en_vie, args=(self.ws,), daemon=True).start()
@@ -188,9 +212,10 @@ class Tunnel:
             except OSError:
                 return
 
-    def _envoyer(self, genre, id_, contenu=b""):
+    def _envoyer(self, ws, genre, id_, contenu=b""):
+        """Répond par la liaison d'où venait la demande, jamais par une nouvelle : les numéros y désignent autre chose."""
         try:
-            self.ws.envoyer(trame(genre, id_, contenu))
+            ws.envoyer(trame(genre, id_, contenu))
         except (OSError, AttributeError):
             pass
 
@@ -207,9 +232,9 @@ class Tunnel:
             self.flux[id_][1] += contenu
         elif genre == T["REQ_FIN"] and id_ in self.flux:
             meta, corps = self.flux.pop(id_)
-            threading.Thread(target=self._requete, args=(id_, meta, bytes(corps)), daemon=True).start()
+            threading.Thread(target=self._requete, args=(self.ws, id_, meta, bytes(corps)), daemon=True).start()
         elif genre == T["WS_OUVRIR"]:
-            threading.Thread(target=self._ouvrir_ws, args=(id_, json.loads(contenu)), daemon=True).start()
+            threading.Thread(target=self._ouvrir_ws, args=(self.ws, id_, json.loads(contenu)), daemon=True).start()
         elif genre in (T["WS_TEXTE"], T["WS_BINAIRE"]) and id_ in self.locaux:
             try:
                 self.locaux[id_].envoyer(contenu.decode("utf-8", "replace") if genre == T["WS_TEXTE"] else contenu)
@@ -218,39 +243,43 @@ class Tunnel:
         elif genre == T["WS_FERMER"] and id_ in self.locaux:
             self.locaux.pop(id_).fermer()
 
-    def _requete(self, id_, meta, corps):
+    def _requete(self, ws, id_, meta, corps):
         try:
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=300)   # un Distant peut faire attendre 4 min 30
             c.request(meta.get("methode", "GET"), meta.get("chemin", "/"), body=corps or None, headers=self._entetes(meta.get("entetes")))
             r = c.getresponse()
-            self._envoyer(T["REP"], id_, json.dumps({"statut": r.status, "entetes": dict(r.getheaders())}))
+            self._envoyer(ws, T["REP"], id_, json.dumps({"statut": r.status, "entetes": dict(r.getheaders())}))
             while True:
                 bout = r.read(MORCEAU)
                 if not bout:
                     break
-                self._envoyer(T["REP_MORCEAU"], id_, bout)
-            self._envoyer(T["REP_FIN"], id_)
+                self._envoyer(ws, T["REP_MORCEAU"], id_, bout)
+            self._envoyer(ws, T["REP_FIN"], id_)
             c.close()
         except Exception as e:
-            self._envoyer(T["REP_ERREUR"], id_, str(e)[:200])
+            self._envoyer(ws, T["REP_ERREUR"], id_, str(e)[:200])
 
-    def _ouvrir_ws(self, id_, meta):
+    def _ouvrir_ws(self, ws, id_, meta):
         h = self._entetes(meta.get("entetes"))
         h.pop("origin", None); h.pop("Origin", None)
         try:
             w = WS(f"ws://127.0.0.1:{self.port}{meta.get('chemin', '/')}", h)
         except Exception:
-            self._envoyer(T["WS_REFUS"], id_)
+            self._envoyer(ws, T["WS_REFUS"], id_)
+            return
+        if ws is not self.ws or ws.ferme:   # la liaison a été coupée entre-temps
+            w.fermer()
             return
         self.locaux[id_] = w
-        self._envoyer(T["WS_OK"], id_, json.dumps({"protocole": w.entetes.get("sec-websocket-protocol", "")}))
+        self._envoyer(ws, T["WS_OK"], id_, json.dumps({"protocole": w.entetes.get("sec-websocket-protocol", "")}))
         try:
             while True:
                 m = w.recevoir()
                 if m is None:
                     break
-                self._envoyer(T["WS_TEXTE"] if m[0] == 1 else T["WS_BINAIRE"], id_, m[1])
+                self._envoyer(ws, T["WS_TEXTE"] if m[0] == 1 else T["WS_BINAIRE"], id_, m[1])
         except Exception:
             pass
-        if self.locaux.pop(id_, None) is not None:
-            self._envoyer(T["WS_FERMER"], id_)
+        if self.locaux.get(id_) is w:
+            self.locaux.pop(id_, None)
+            self._envoyer(ws, T["WS_FERMER"], id_)

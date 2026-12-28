@@ -129,7 +129,10 @@ object Partage {
         val (id, secret) = Connecteur.identite(c) ?: return
         val url = URI(Connecteur.adresse(c).replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/tunnel/source")
         val cl = object : WebSocketClient(url, mapOf("Authorization" to "Bearer $id:$secret", "User-Agent" to "Pocketgeist-Android")) {
-            override fun onOpen(h: ServerHandshake?) { attenteReconnexion = 5_000L; garderEnVie(this) }
+            override fun onOpen(h: ServerHandshake?) {
+                if (ws !== this) { close(); return } // partage coupé pendant la connexion
+                attenteReconnexion = 5_000L; garderEnVie(this)
+            }
             override fun onMessage(message: String?) { }
             override fun onMessage(b: ByteBuffer) { try { trame(this, b) } catch (e: Exception) { Journal.note("partage_erreur", "erreur" to (e.message ?: "")) } }
             override fun onClose(code: Int, raison: String?, distant: Boolean) {
@@ -141,14 +144,23 @@ object Partage {
                 // une autre installation avec la même identité (appareil cloné ou restauré) a pris le tunnel : on ne
                 // se le dispute pas toutes les 5 s
                 if (raison == "remplacé") attenteReconnexion = maxOf(attenteReconnexion, 60_000L)
-                if (voulu) { minuteur.postDelayed({ if (voulu) liaison.execute { if (ws == null) connecter(c) } }, attenteReconnexion)
-                    attenteReconnexion = (attenteReconnexion * 2).coerceAtMost(300_000L) }
+                reessayer(c)
             }
             override fun onError(ex: Exception?) { android.util.Log.w("PgPartage", "tunnel : " + ex?.toString()) }
         }
         if (url.scheme == "wss") cl.setSocketFactory(javax.net.ssl.SSLSocketFactory.getDefault())
         ws = cl
-        try { if (!cl.connectBlocking(20, TimeUnit.SECONDS)) { if (ws === cl) ws = null; cl.close() } } catch (_: Exception) { if (ws === cl) ws = null }
+        if (!voulu) { ws = null; return } // coupé juste avant
+        val ouvert = try { cl.connectBlocking(20, TimeUnit.SECONDS) } catch (_: Exception) { false }
+        // réseau mort : la tentative n'a pas fini d'échouer, « onClose » ne la comptera plus (elle n'était jamais refaite, 28/12/2026)
+        if (!ouvert && ws === cl) { ws = null; reessayer(c) }
+        if (!ouvert) try { cl.close() } catch (_: Exception) { }
+    }
+
+    private fun reessayer(c: Context) {
+        if (!voulu) return
+        minuteur.postDelayed({ if (voulu) liaison.execute { if (ws == null) connecter(c) } }, attenteReconnexion)
+        attenteReconnexion = (attenteReconnexion * 2).coerceAtMost(300_000L)
     }
 
     private fun garderEnVie(cl: WebSocketClient) {
@@ -222,7 +234,7 @@ object Partage {
         val recent = (acceptes[s.de] ?: 0L) > SystemClock.elapsedRealtime() - MEMOIRE_ACCORD_MS
         val oui = when {
             sansDemander || recent -> true   // un autre appareil, même pendant un partage en cours, est toujours demandé
-            else -> { envoyerTexte(id, JSONObject().put("type", "attente")); demanderAccord(c, s.de) }
+            else -> { envoyerTexte(id, JSONObject().put("type", "attente")); demanderAccord(c, s.de) { spectateurs[id] === s } }
         }
         if (spectateurs[id] !== s) return   // parti pendant la demande
         if (oui != true) {
@@ -331,10 +343,11 @@ object Partage {
 
     /** Demande l'accord ici (feuille et notification) ; bloque jusqu'à la réponse (90 s au plus). Une demande à la fois.
      *  Renvoie null sans réponse. */
-    private fun demanderAccord(c: Context, de: String): Boolean? {
+    private fun demanderAccord(c: Context, de: String, encore: () -> Boolean): Boolean? {
         val d = synchronized(verrouAccord) {
             attente?.takeIf { it.de == de } ?: run {
                 attente?.let { it.fin.await(ATTENTE_ACCORD_S, TimeUnit.SECONDS) }
+                if (!encore()) return null   // parti pendant la demande d'un autre : rien à montrer
                 Demande(de).also { attente = it; notifierDemande(c, de) }
             }
         }
@@ -441,6 +454,10 @@ object Partage {
         filImages = HandlerThread("pg-partage-images").also { it.start() }
         preparerAffichage(c)
         spectateurs.values.filter { it.accepte }.forEach { envoyerTexte(it.id, info(c)) }
+        // celui qui demandait est peut-être parti pendant la confirmation d'Android : sans personne d'ici 15 s, la capture
+        // s'arrête (elle restait allumée sans fin ; audit du 28/12/2026)
+        gardeJusqua = maxOf(gardeJusqua, SystemClock.elapsedRealtime() + 15_000)
+        lancerCapture(c)
     }
 
     private fun dimensions(multiple: Int = 2): Triple<Int, Int, Int> {
@@ -470,6 +487,7 @@ object Partage {
         try { lecteur?.close() } catch (_: Exception) { }
         lecteur = null
         filImages?.quitSafely(); filImages = null
+        dernierePrise = null   // l'écran d'un partage fini n'est pas montré au suivant
     }
 
     private fun finProjection(service: Boolean = true) {
@@ -516,7 +534,8 @@ object Partage {
             val image = try { if (fluide) imageProjection() else imageAccessibilite() } catch (_: Exception) { null }
             if (image == null) { Thread.sleep(if (fluide) 30 else 400); continue }
             val sig = signatureDe(image)
-            if (sig == signature && maintenant - dernierEnvoi < 2_000) { image.recycle(); Thread.sleep(if (fluide) 40 else 350); continue }
+            if (sig == signature && maintenant - dernierEnvoi < 2_000 && prets.none { it.envoyeA == 0L })   // le nouveau venu voit tout de suite
+                { image.recycle(); Thread.sleep(if (fluide) 40 else 350); continue }
             val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, QUALITE, it) }.toByteArray()
             image.recycle()
             signature = sig; dernierEnvoi = maintenant
@@ -612,12 +631,10 @@ object Partage {
         return resultat
     }
 
-    /** Une empreinte rapide de l'image (une grille de 24 × 24 points) : sert seulement à ne pas renvoyer la même. */
+    /** Une empreinte de l'image entière (une grille de 24 × 24 points ratait un petit changement : une lettre, l'heure) : sert seulement à ne pas renvoyer la même. */
     private fun signatureDe(b: Bitmap): Long {
-        var h = 1125899906842597L
-        val pasX = maxOf(1, b.width / 24); val pasY = maxOf(1, b.height / 24)
-        var y = pasY / 2
-        while (y < b.height) { var x = pasX / 2; while (x < b.width) { h = 31 * h + b.getPixel(x, y); x += pasX }; y += pasY }
-        return h
+        val points = IntArray(b.width * b.height)
+        b.getPixels(points, 0, b.width, 0, 0, b.width, b.height)
+        return points.contentHashCode().toLong()
     }
 }

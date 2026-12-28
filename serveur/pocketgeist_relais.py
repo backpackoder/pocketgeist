@@ -157,8 +157,11 @@ def lancer_une_fois(args, consigne, modele, delai, session="", budget=0.0):
             morceaux.append(m.replace("{consigne}", consigne).replace("{modele}", modele))
     if budget and budget > 0 and args.commande_par_defaut:
         morceaux += ["--max-budget-usd", f"{budget:.2f}"]  # limite de dépense réglée dans l'appli
-    proc = subprocess.Popen(morceaux, cwd=os.path.expanduser(args.dossier), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    try:
+        proc = subprocess.Popen(morceaux, cwd=os.path.expanduser(args.dossier), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    except OSError as e:   # programme absent ou déplacé : l'appli reçoit la raison, pas une coupure
+        return None, f"Le programme de l'IA ne se lance pas sur ton serveur : {e.strerror or e} ({morceaux[0]}).", "ECHEC", False
     en_cours["proc"] = proc
     if en_cours["arrete"]:   # touché pendant le lancement : /arreter n'avait encore rien à arrêter
         tuer(proc)
@@ -356,6 +359,8 @@ def executer_pc(args, nom, but, limite_minutes, session="", modele=""):
         if en_cours["arrete"]:
             tuer(proc)
         sortie, _ = proc.communicate(timeout=min(args.delai, (limite_minutes or 10) * 60 + 120))
+    except OSError as e:
+        return {"resultat": f"pc_faire.py ne se lance pas : {e.strerror or e}.", "statut": "ECHEC", "session": session}
     except subprocess.TimeoutExpired:
         tuer(proc)
         proc.communicate()

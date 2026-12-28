@@ -393,6 +393,7 @@ class VoirActivity : Activity() {
     override fun onDestroy() {
         if (courante?.get() === this) courante = null
         com.backpackoder.pocketgeist.pocketgeist.Pilotage.vueChangee()
+        (page.parent as? android.view.ViewGroup)?.removeView(page); page.destroy() // sinon l'écran distant continue d'arriver
         super.onDestroy()
     }
 }

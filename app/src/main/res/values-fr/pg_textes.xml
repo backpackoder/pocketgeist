@@ -76,7 +76,7 @@
     <string name="pg_limite_duree">Durée par tâche (max 120)</string>
     <string name="pg_limite_tokens_titre">Tokens au maximum</string>
     <string name="pg_limite_usd_titre">Dépense au maximum (estimée)</string>
-    <string name="pg_limite_usd_note">Coût estimé d\'après les prix publics, ou les tiens ci-dessous. Avec un abonnement, rien n\'est facturé en plus.</string>
+    <string name="pg_limite_usd_note">Coût estimé d\'après les prix publics, ou les tiens ci-dessous. Avec un abonnement, rien n\'est facturé en plus. Pour un autre service que Claude, cette limite ne marche qu\'avec ses prix saisis ci-dessous.</string>
     <string name="pg_par_tache">Par tâche</string>
     <string name="pg_par_jour">Par jour</string>
     <string name="pg_par_semaine">Par semaine</string>

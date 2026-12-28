@@ -68,6 +68,7 @@ class OverlayManager(private val context: Context) {
     
     // Add method to adjust the vertical offset
     fun setPositionOffsetY(offsetY: Int) {
+        val avant = positionOffsetY
         this.positionOffsetY = offsetY
         // Redraw existing elements with the new offset
         val existingElements = ArrayList(elementRects)
@@ -77,14 +78,15 @@ class OverlayManager(private val context: Context) {
         for (element in existingElements) {
             val originalRect = Rect(element.rect)
             // Adjust back to original position by removing the old offset
-            originalRect.offset(0, -positionOffsetY)
+            originalRect.offset(0, -avant)
             // Add again with new offset
             addElement(
                 rect = originalRect,
                 type = element.type,
                 text = element.text,
                 depth = element.depth,
-                color = element.color
+                color = element.color,
+                index = element.index
             )
         }
         

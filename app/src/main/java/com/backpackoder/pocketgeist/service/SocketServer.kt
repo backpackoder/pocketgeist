@@ -175,8 +175,10 @@ class SocketServer(
                 // Consume headers
                 var line = LectureHttp.ligne(entree)
                 var contentLength = 0
+                var lignes = 0
                 
                 while (!line.isNullOrEmpty()) {
+                    if (++lignes > LectureHttp.LIGNES_MAX) return sendErrorResponse(outputStream, HTTP_STATUS_BAD_REQUEST, "Too many headers")
                     if (line.startsWith("X-Pocketgeist-Session:", ignoreCase = true)) {
                         sessionIA = line.substringAfter(':').trim().take(64)
                     } else if (line.startsWith(AUTHORIZATION_HEADER_PREFIX, ignoreCase = true)) {

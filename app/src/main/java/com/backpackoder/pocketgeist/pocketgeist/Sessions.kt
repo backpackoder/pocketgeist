@@ -47,7 +47,7 @@ object Sessions {
             val tab = racine.optJSONArray("sessions") ?: JSONArray()
             for (i in 0 until tab.length()) {
                 val s = tab.getJSONObject(i)
-                val msgs = ArrayList<Message>()
+                val msgs = java.util.concurrent.CopyOnWriteArrayList<Message>() // lue par l'écran pendant que l'IA écrit
                 val m = s.optJSONArray("messages") ?: JSONArray()
                 for (j in 0 until m.length()) m.getJSONObject(j).let { msgs.add(Message(it.optString("role"), it.optString("texte"), it.optLong("date"), it.optString("details"))) }
                 liste.add(Session(s.optString("id"), s.optLong("debut"), s.optString("serveur"), s.optString("etat"), msgs, s.optString("lieu")))
@@ -112,18 +112,22 @@ object Sessions {
     @Synchronized
     fun liste(c: Context): List<Session> = toutes(c).filter { it.messages.isNotEmpty() }.reversed()
 
+    /** Remet la conversation [s] en tête, seulement si elle est encore là : supprimée pendant que l'IA travaillait, sa réponse
+     *  ne la fait pas revenir dans l'historique (audit du 28/12/2026). */
+    internal fun remettreEnTete(liste: MutableList<Session>, s: Session) { if (liste.remove(s)) liste.add(s) }
+
     /** Ajoute un message à la session en cours (la crée au premier message). */
     @Synchronized
     fun ajouter(c: Context, role: String, texte: String, etat: String? = null, dans: Session? = null, details: String = ""): Session {
         val liste = toutes(c)
         var s = dans ?: courante(c)
         if (s == null) {
-            s = Session(UUID.randomUUID().toString(), System.currentTimeMillis(), "", ETAT_EN_COURS, ArrayList(), lieuSuivant)
+            s = Session(UUID.randomUUID().toString(), System.currentTimeMillis(), "", ETAT_EN_COURS, java.util.concurrent.CopyOnWriteArrayList(), lieuSuivant)
             lieuSuivant = Lieux.AUTO
             liste.add(s)
             courante = s.id
         } else {
-            liste.remove(s); liste.add(s) // la session active passe en tête de l'historique
+            remettreEnTete(liste, s) // la session active passe en tête de l'historique
             if (dans == null) courante = s.id
         }
         s.messages.add(Message(role, texte, System.currentTimeMillis(), details))

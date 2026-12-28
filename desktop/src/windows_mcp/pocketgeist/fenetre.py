@@ -21,14 +21,16 @@ import threading
 import time
 
 from windows_mcp import pocketgeist as _pg
+from windows_mcp.pocketgeist import fichiers
 from windows_mcp.pocketgeist.erreurs import ignoree
+
 
 def _jeton() -> str:
     """Le même d'un démarrage à l'autre (une fenêtre restée ouverte se reconnecte) ; tiré au hasard la première fois,
     gardé dans %USERPROFILE%\\.windows-mcp\\fenetre-jeton (un site web ne peut pas le lire)."""
     f = _pg.DOSSIER / "fenetre-jeton"
     try:
-        j = f.read_text(encoding="utf-8").strip()
+        j = fichiers.octets(f).decode("utf-8", "replace").strip()
         if len(j) >= 20:
             return j
     except OSError as e:
@@ -391,6 +393,9 @@ def commande_connecteur(d: dict) -> dict:
         return {"code": connecteur.code(), "expire_s": 120}
     elif quoi == "revoquer":
         connecteur.revoquer()
+        from windows_mcp.pocketgeist import partage
+
+        partage.arreter()    # la fiche effacée quitte aussi le compte
     elif quoi == "compte_code":
         return connecteur.compte_code(str(d.get("email", "")))
     elif quoi == "compte_connexion":

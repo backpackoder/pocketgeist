@@ -56,6 +56,16 @@ TEL_POSSIBLE, TEL_RAISON = L.telephone_possible(os.environ)
 TEL_BINDER = L.suffixe_binder(os.environ.get("TELEPHONE_BINDER"))
 UDID_TEL = "telephone:5555"           # le téléphone tel qu'adb le voit depuis son écran (réseau du kit)
 COMPTE = C.Compte(DOSSIER, NOM)
+
+
+def verifier_tunnel():
+    """Un peu après : la réponse à « quitter le compte » peut passer elle-même par ce tunnel."""
+    if TUNNEL:
+        m = threading.Timer(3, TUNNEL.verifier)
+        m.daemon = True
+        m.start()
+
+
 TUNNEL = None   # tunnel.Tunnel, créé au démarrage   # le compte Pocketgeist de ce cloud (16/12/2026)
 LIENS = {}  # liens de connexion à usage unique (en mémoire : un redémarrage les annule)
 VERROU = threading.RLock()
@@ -70,8 +80,15 @@ def journal(*a):
 def charger():
     try:
         with open(FICHIER_ETAT) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            d = json.load(f)
+        if isinstance(d, dict):
+            return d
+        raise ValueError("pas un objet")
+    except FileNotFoundError:
+        return {}
+    except ValueError as ex:   # abîmé : gardé à côté, jamais écrasé en silence (la liste des sessions y est)
+        journal("état illisible, mis de côté :", repr(ex))
+        os.replace(FICHIER_ETAT, FICHIER_ETAT + ".abime")
         return {}
 
 
@@ -242,6 +259,7 @@ def une_a_la_fois(f):
             return f(appareil, *a, **k)
         finally:
             ACTION[appareil].release()
+    g.sans_verrou = f   # pour qui tient déjà le verrou (la copie)
     return g
 
 
@@ -431,14 +449,19 @@ def relier_ecran(appareil):
 def creer_copie(g, mode, nom, base_allumee, qui="", fmt="ordinateur"):
     """[g] : navigateur ou telephone. Une copie se fait appareil éteint : allumé et libre, il s'éteint le temps de la
     copie puis se rallume tout seul (27/12/2026 : la personne n'a pas à y penser) ; quelqu'un d'autre s'en sert : refus."""
-    arrete = False
+    arrete = tenu = False
     try:
+        if mode == "copie":   # le verrou pendant toute la copie : personne ne peut l'allumer au milieu
+            if not ACTION[g].acquire(blocking=False):
+                raise RuntimeError("action_en_cours")
+            tenu = True
+            base_allumee = MARCHE.get(g) in ("allume", "demarrage")
         if mode == "copie" and base_allumee:
             with VERROU:
                 m = A.info(g).get("main")
             if m and m["qui"] != qui:
                 raise RuntimeError("base_allumee")
-            ok, msg = eteindre(g, qui or "copie", "eteint_copie")
+            ok, msg = eteindre.sans_verrou(g, qui or "copie", "eteint_copie")
             if not ok:
                 raise RuntimeError(msg or "base_allumee")
             arrete, base_allumee = True, False
@@ -453,6 +476,8 @@ def creer_copie(g, mode, nom, base_allumee, qui="", fmt="ordinateur"):
         journal("copies :", repr(ex))
         CREATION.update({"en_cours": False, "erreur": str(ex)[:120]})
     finally:
+        if tenu:
+            ACTION[g].release()
         if arrete:
             OCCUPE[g] = None
             allumer(g, qui or "copie")
@@ -588,8 +613,12 @@ class Requete(BaseHTTPRequestHandler):
         return not changement or L.origine_ok(self.headers.get("Origin"), self.headers.get("Host"))
 
     def corps(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n > 65536:
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 65536:   # négatif : la lecture ne finirait jamais
+            self.close_connection = True
             return {}
         try:
             d = json.loads(self.rfile.read(n) or b"{}")
@@ -629,7 +658,10 @@ class Requete(BaseHTTPRequestHandler):
                 qui = A.e.get("clients", {}).get(L.cle_valide(self.headers.get("X-Pg-Cle")), {}).get("nom")
                 return self.repondre(200, {**resume(), **({"toi": qui} if qui else {})})
         if chemin == "/api/compte":   # le compte Pocketgeist de ce cloud, ses appareils, et l'état du tunnel
-            return self.repondre(200, {**COMPTE.appareils(), "tunnel": TUNNEL.etat if TUNNEL else "arrete"})
+            avant, r = COMPTE.masque(), COMPTE.appareils()
+            if avant and not COMPTE.masque():   # retiré du compte depuis un autre appareil
+                verifier_tunnel()
+            return self.repondre(200, {**r, "tunnel": TUNNEL.etat if TUNNEL else "arrete"})
         if chemin == "/api/historique":
             try:
                 jours = max(1, min(int(q.get("jours", 14)), HISTORIQUE_JOURS))
@@ -686,7 +718,12 @@ class Requete(BaseHTTPRequestHandler):
                  "/api/compte/connexion": lambda: COMPTE.connexion(d.get("email", ""), d.get("code", "")),
                  "/api/compte/ouvrir": lambda: COMPTE.ouvrir(d.get("appareil", "")),
                  "/api/compte/retirer": lambda: COMPTE.retirer(str(d.get("appareil") or "") or None)}.get(chemin)
-            return self.repondre(200, r()) if r else self.repondre(404, {"erreur": "introuvable"})
+            if not r:
+                return self.repondre(404, {"erreur": "introuvable"})
+            fait = r()
+            if chemin != "/api/compte/ouvrir":
+                verifier_tunnel()
+            return self.repondre(200, fait)
         if chemin.startswith("/api/copies/"):   # navigateurs et téléphones en plus (16/12/2026)
             return self.copies(chemin, d)
         with VERROU:
@@ -879,7 +916,7 @@ class Requete(BaseHTTPRequestHandler):
         if filtre and self.command not in ("GET", "HEAD") and not filtre.peut():
             return self.repondre(409, {"erreur": "occupe"})
         n = int(self.headers.get("Content-Length") or 0)
-        corps = self.rfile.read(n) if n else None
+        corps = self.rfile.read(n) if n > 0 else None
         try:
             # un Distant fait attendre l'IA (accord, « attendre », question) jusqu'à 4 min 30 : pas l'écran
             c = http.client.HTTPConnection(hote, port, timeout=290 if distant else 30)
