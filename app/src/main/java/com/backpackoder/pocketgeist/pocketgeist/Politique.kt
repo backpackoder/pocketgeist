@@ -112,7 +112,7 @@ object Politique {
     /** Les actions qui écrivent dans un champ : refusées dans un champ de mot de passe sans « mots de passe » accordé. */
     val SAISIES: Set<String> = setOf("keyboard/input", "keyboard/key", "set_text", "clipboard/set")
     /** Les gestes qui peuvent appuyer sur le bouton d'une page de connexion. */
-    val GESTES_CONNEXION: Set<String> = setOf("tap", "click", "keyboard/key", "swipe", "gesture")
+    val GESTES_CONNEXION: Set<String> = setOf("tap", "click", "keyboard/key", "swipe", "gesture", "global", "keyboard/input")
     /** Les gestes qui peuvent actionner un bouton d'envoi, de paiement, de suppression ou de publication (ou Entrée). */
     val GESTES_ENVOI: Set<String> = setOf("tap", "click", "swipe", "gesture", "keyboard/key", "global", "keyboard/input")
 

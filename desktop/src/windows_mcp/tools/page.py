@@ -24,7 +24,7 @@ DESCRIPTION = (
     "CSS selector, on-screen first; hidden menu links are listed too: go to their href with ouvrir instead of opening "
     "menus); texte {selecteur?, depuis?, max?} (the readable text of the page or of one part); "
     "cliquer {n | selecteur | texte}; ecrire {n | selecteur | champ, texte, entree?, ajouter?} (also lists and "
-    "checkboxes); defiler {vers: haut|bas|fin | dy | n}; attendre {jusqu_a, secondes?} (until the address or the page "
+    "checkboxes); defiler {vers: haut|bas (one screen)|debut|fin | dy | n}; attendre {jusqu_a, secondes?} (until the address or the page "
     "shows this text); telechargements {depuis?: unix time, attendre?: seconds} (recent downloads, file path, state; "
     "with attendre it waits until they are finished); script {code} (JavaScript in the page, body of an async function, "
     "`return` a value; needs the setting console_ia). onglet = tab id (default: the tab shown). n numbers come from the "

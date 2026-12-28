@@ -290,7 +290,13 @@ class ActionDispatcher(
                     actionVue = "tap"; paramsVus = JSONObject().put("x", p0.first).put("y", p0.second)
                 } else actionVue = null
             }
-            actionVue?.let { pilote.gesteDeConnexion(service, it, paramsVus) }?.let { bouton ->
+            // OK du pavé (action globale 20) et un retour à la ligne tapé valident comme Entrée
+            if (nomAction == "global") if (params.optInt("action", 0) == 20) { actionVue = "keyboard/key"; paramsVus = JSONObject().put("key_code", 23) } else actionVue = null
+            if (nomAction == "keyboard/input") if ((decodeUtf8Base64(params.optString("base64_text")) ?: "").any { it == '\n' || it == '\r' }) {
+                actionVue = "keyboard/key"; paramsVus = JSONObject().put("key_code", 66) } else actionVue = null
+            val refuse = if (actionVue != null) pilote.gesteDeConnexion(service, actionVue, paramsVus)
+                else if (nomAction == "swipe" || nomAction == "gesture") pilote.traitsDeConnexion(service, traitsDuGeste(nomAction, params)) else null
+            refuse?.let { bouton ->
                 return ApiResponse.Error("PROTEGE: CONNEXION : c'est une page de connexion et l'utilisateur n'a pas autorisé l'IA à se connecter à ses comptes. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=connexion_ia). " +
                     "Demande-lui d'appuyer lui-même sur « $bouton » (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist), avec element=« $bouton ».")
             }
@@ -334,7 +340,8 @@ class ActionDispatcher(
                 com.backpackoder.pocketgeist.pocketgeist.Pilotage.garderNom(sessionDe(params), params.optString("ia"))
                 // le nom sert à la bulle (« Claude demande ton accord ») ; la séance s'ouvre seulement une fois l'accord donné
                 val sv = PocketgeistAccessibilityService.getInstance()
-                if (sv == null || com.backpackoder.pocketgeist.pocketgeist.Pilotage.accordAcquis(sv)) com.backpackoder.pocketgeist.pocketgeist.Pilotage.ouvrirSeance()
+                if (sv == null || (com.backpackoder.pocketgeist.pocketgeist.Pilotage.accordAcquis(sv) &&
+                        com.backpackoder.pocketgeist.pocketgeist.Pilotage.annonceDeLaSessionQuiPilote(sessionDe(params)))) com.backpackoder.pocketgeist.pocketgeist.Pilotage.ouvrirSeance()
                 ApiResponse.Success("Session started")
             }
             "session/end" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.fermerSeanceDe(sessionDe(params)); ApiResponse.Success("Session ended") }
@@ -373,15 +380,18 @@ class ActionDispatcher(
             // Pocketgeist : l'IA demande un geste à la personne ; pause jusqu'à ce qu'elle appuie sur ▶
             "session/autoriser" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                // une autre IA pilote : celle-ci ne demande rien à la personne au nom de la première
+                if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.piloteVraiment(sessionDe(params))) return ApiResponse.Success("sans_seance")
                 ApiResponse.Success(com.backpackoder.pocketgeist.pocketgeist.Pilotage.demanderDroit(c, params.optString("reglage"), params.optString("raison")))
             }
-            "session/droit_etat" -> ApiResponse.RawObject(org.json.JSONObject().put("reponse", com.backpackoder.pocketgeist.pocketgeist.Pilotage.etatDroit() ?: org.json.JSONObject.NULL))
+            "session/droit_etat" -> ApiResponse.RawObject(org.json.JSONObject().put("reponse",
+                (if (com.backpackoder.pocketgeist.pocketgeist.Pilotage.piloteVraiment(sessionDe(params))) com.backpackoder.pocketgeist.pocketgeist.Pilotage.etatDroit() else null) ?: org.json.JSONObject.NULL))
             "session/a_toi" -> {
                 // passe même en pause : la personne a touché l'écran juste avant, c'est à elle, le bouton doit s'entourer quand même.
                 // Il faut une séance acceptée, et jamais après ■
                 val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
-                if (!pilote.accordAcquis(PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")))
-                    return ApiResponse.Error("PAUSE: en attente de l'accord de l'utilisateur")
+                pilote.accord(PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available"), sessionDe(params))
+                    ?.let { return ApiResponse.Error(it) } // l'accord de CETTE IA, pas celui d'une autre
                 if (pilote.enPause() && pilote.raisonPause == "arret") return ApiResponse.Error("STOPPED: l'utilisateur a arrêté le pilotage")
                 pilote.aToi(params.optString("texte"), params.optString("element")); ApiResponse.Success("Asked")
             }
@@ -395,14 +405,16 @@ class ActionDispatcher(
                 if (texte.isEmpty()) return ApiResponse.Error("Question vide.")
                 val choix = params.optString("choix").split('|').map { it.trim() }.filter { it.isNotEmpty() }
                 pilote.presenceIA()
+                pilote.noterQuestionDe(sessionDe(params))
                 ApiResponse.RawObject(org.json.JSONObject().put("numero", pilote.question(texte, choix)))
             }
             "session/question_etat" -> {
                 val pilote = com.backpackoder.pocketgeist.pocketgeist.Pilotage
-                pilote.presenceIA()
+                val sess = sessionDe(params); val aElle = pilote.questionEstDe(sess)
+                if (pilote.piloteVraiment(sess)) pilote.presenceIA()
                 ApiResponse.RawObject(org.json.JSONObject().put("numero", pilote.questionNum)
-                    .put("etat", if (pilote.enPause() && pilote.raisonPause == "arret") "arret" else pilote.questionEtat)
-                    .put("reponse", if (pilote.questionEtat == "repondue") pilote.questionReponse else ""))
+                    .put("etat", if (pilote.enPause() && pilote.raisonPause == "arret") "arret" else if (aElle) pilote.questionEtat else "retiree")
+                    .put("reponse", if (aElle && pilote.questionEtat == "repondue") pilote.questionReponse else ""))
             }
             "session/reponse" -> { // l'IA répond à un message de la personne : dans sa bulle et la page des échanges
                 val c = com.backpackoder.pocketgeist.pocketgeist.Pilotage.contexte()
@@ -418,19 +430,23 @@ class ActionDispatcher(
                 val donnees = params.opt("donnees").let { d -> d as? JSONObject ?: runCatching { JSONObject(d.toString()) }.getOrDefault(JSONObject()) }
                 ApiResponse.RawObject(agent.navigateur(c, params.optString("action"), donnees, params.optString("navigateur").ifBlank { "navigateur" }))
             }
-            "session/question_retirer" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.retirerQuestion(); ApiResponse.Success("ok") }
-            "session/etat" -> { com.backpackoder.pocketgeist.pocketgeist.Pilotage.presenceIA(); ApiResponse.RawObject(org.json.JSONObject()
+            "session/question_retirer" -> { if (com.backpackoder.pocketgeist.pocketgeist.Pilotage.questionEstDe(sessionDe(params))) com.backpackoder.pocketgeist.pocketgeist.Pilotage.retirerQuestion(); ApiResponse.Success("ok") }
+            "session/etat" -> { val aElle = com.backpackoder.pocketgeist.pocketgeist.Pilotage.piloteVraiment(sessionDe(params))
+                if (aElle) com.backpackoder.pocketgeist.pocketgeist.Pilotage.presenceIA(); ApiResponse.RawObject(org.json.JSONObject()
+                .put("pilote", aElle)
                 .put("pause", com.backpackoder.pocketgeist.pocketgeist.Pilotage.enPause())
                 .put("raison", com.backpackoder.pocketgeist.pocketgeist.Pilotage.raisonPause ?: org.json.JSONObject.NULL)
                 .put("gestes", org.json.JSONArray(com.backpackoder.pocketgeist.pocketgeist.Pilotage.derniersGestes()))
                 .put("geste_ms", com.backpackoder.pocketgeist.pocketgeist.Pilotage.msDepuisGeste())) }
             // ce que la personne a écrit à l'IA : remis une seule fois, à l'outil qui le lit (26/11/2026)
             "session/messages" -> ApiResponse.RawObject(org.json.JSONObject()
-                .put("messages", org.json.JSONArray(com.backpackoder.pocketgeist.pocketgeist.Pilotage.prendreMessages())))
+                .put("messages", org.json.JSONArray(
+                    if (com.backpackoder.pocketgeist.pocketgeist.Pilotage.piloteVraiment(sessionDe(params))) com.backpackoder.pocketgeist.pocketgeist.Pilotage.prendreMessages() else emptyList<String>())))
             "session/annonce" -> {
-                if (params.optString("web") == "true") com.backpackoder.pocketgeist.pocketgeist.Pilotage.webPossible = true // la tâche peut aussi se faire sur le web
-                // une autre IA (qui attend son tour) n'écrit pas dans la bulle de celle qui pilote
+                // une autre IA (qui attend son tour) n'écrit pas dans la bulle de celle qui pilote, et ne change pas sa demande
                 val sess = params.optString("_seance").ifBlank { com.backpackoder.pocketgeist.pocketgeist.Pilotage.sessionRequete.get() ?: "" }
+                if (params.optString("web") == "true" && com.backpackoder.pocketgeist.pocketgeist.Pilotage.annonceDeLaSessionQuiPilote(sess))
+                    com.backpackoder.pocketgeist.pocketgeist.Pilotage.webPossible = true // la tâche peut aussi se faire sur le web
                 // pas encore son tour, ou pas encore de demande : sa phrase est gardée pour SA demande d'accord, jamais montrée avec celle d'une autre
                 if (params.optString("texte").isNotBlank()) if (!com.backpackoder.pocketgeist.pocketgeist.Pilotage.pilotePar(sess)) {
                     com.backpackoder.pocketgeist.pocketgeist.Pilotage.garderRaison(sess, params.optString("texte"))

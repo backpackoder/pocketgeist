@@ -37,6 +37,16 @@ class TestLieu(unittest.TestCase):
             self.assertEqual(noms(""), ["Snapshot", "Scrape"])
             self.assertEqual([x["id"] for x in A.lieux()], ["pc"])
 
+    def test_une_panne_ne_laisse_pas_l_assistant_occupe(self):
+        with mock.patch.object(A, "_par_serveur", lambda s: "fait"), mock.patch.object(A, "moteur", lambda: "serveur"), \
+                mock.patch.object(A, "_repondre", side_effect=OSError("disque plein")), self.assertRaises(OSError):
+            A._en_cours = True
+            A._executer("x")
+        self.assertFalse(A._en_cours)
+        with mock.patch.object(A, "_ecrire", side_effect=OSError("disque plein")), self.assertRaises(OSError):
+            A.envoyer("bonjour")
+        self.assertFalse(A._en_cours)
+
     def test_le_cloud_seulement_pendant_une_demande(self):
         with mock.patch.object(D, "appel_ia") as a:
             self.assertTrue(A.cloud("lire", {}).startswith("REFUSED"))

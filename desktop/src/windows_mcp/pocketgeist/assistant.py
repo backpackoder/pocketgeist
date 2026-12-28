@@ -377,7 +377,7 @@ def commande(d: dict) -> dict:
 
 
 def envoyer(texte: str) -> dict:
-    global _en_cours, _courante, _statut, _lieu_suivant
+    global _en_cours, _courante, _statut, _lieu_suivant, _relance
     texte = texte.strip()
     if not texte:
         return {"erreur": "vide"}
@@ -387,6 +387,16 @@ def envoyer(texte: str) -> dict:
         if _en_cours:
             return {"erreur": "occupe"}
         _en_cours = True
+        _relance = None   # un changement d'endroit demandé trop tard ne refait pas la demande suivante
+    try:
+        return _lancer(texte)
+    except Exception:
+        _en_cours = False
+        raise
+
+
+def _lancer(texte: str) -> dict:
+    global _courante, _statut, _lieu_suivant
     sessions = _sessions()
     cour = _session(sessions, _courante)
     if cour is None:
@@ -428,7 +438,10 @@ def _executer(sid: str) -> None:
         except Exception as exc:
             reponse = _pg.texte(f"Je n'ai pas pu finir : {exc}", f"I could not finish: {exc}", f"No pude terminar: {exc}")
         if _lieu_reel.startswith("nav:"):   # le navigateur du cloud est rendu
-            cloud("terminer", {})
+            try:
+                cloud("terminer", {})
+            except Exception as exc:
+                ignoree("assistant._executer", exc)
         if _relance is None:
             break
         _choisir_lieu(sid, _relance)
@@ -436,9 +449,11 @@ def _executer(sid: str) -> None:
         _arret.clear()
         time.sleep(0.8)   # le serveur finit d'arrêter la première
     _lieu_reel = ""
-    _repondre(sid, reponse)
-    _statut = ""
-    _en_cours = False
+    try:
+        _repondre(sid, reponse)
+    finally:   # quoi qu'il arrive, l'assistant redevient libre
+        _statut = ""
+        _en_cours = False
 
 
 def _par_serveur(sid: str) -> str:

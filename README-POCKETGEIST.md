@@ -140,6 +140,14 @@ Page publique : https://pocketgeist.pages.dev/confidentialite.html (source `site
   - un lot JSON-RPC compte pour un appel : il est limité à 20 ;
   - un appareil jamais relié est effacé du connecteur après 30 jours : l'appli l'apprend (410, « inconnu ») et se réinscrit, même connecteur éteint ;
   - `moncloud/tests` et `distant/tests` se lancent séparément (deux fichiers `serveur.py`).
+- **Deuxième audit du 28/12/2026** (Android 1.72.2, PC 159 ; pilotage, assistant intégré, extension, « Mon serveur ») :
+  - seule l'IA qui pilote voit, pose ou retire une question, un droit ou un « À toi » : une deuxième IA reliée agissait au nom de la première ;
+  - ■ se vérifie aussi **après** la réponse de l'IA : touché pendant qu'elle réfléchissait, son geste partait quand même ; côté « Mon serveur », c'est tout le groupe de processus qui s'arrête ;
+  - sur une page de connexion, tout ce qui valide est regardé (touches 23, 66 et 160, OK du pavé, retour à la ligne, glissement dans le bouton), et le droit d'envoyer ne donne pas celui de se connecter ;
+  - les mots des boutons sensibles existent en trois listes (téléphone, PC, cloud) : un test vérifie que la même phrase est protégée partout ;
+  - le connecteur auto-hébergé plantait à chaque appel d'une IA et n'avait aucun test : un programme livré a au moins un test qui l'appelle comme le fait une IA ;
+  - une session ouverte dans une fenêtre ne se supprime pas : l'effacement s'arrêtait à moitié ;
+  - pour rejouer un défaut sur le téléphone virtuel, repartir d'une appli relancée et d'une page à adresse neuve : après ■, l'accord est redemandé, et une page déjà ouverte garde son ancien état.
 
 ## Essai d'installation à partir de zéro (27/11/2026)
 

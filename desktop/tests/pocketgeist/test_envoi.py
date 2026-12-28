@@ -36,6 +36,24 @@ class TestLibelles(unittest.TestCase):
         for t in ("Envoyer un message à Paul", "Supprimer les filtres de recherche avancée"):
             self.assertTrue(pr.libelle_sensible(t), t)
 
+    def test_memes_mots_partout(self):
+        # le téléphone, le PC et le navigateur du cloud (28/12/2026 : trois listes, qui ne disaient plus la même chose)
+        import re
+        racine = Path(__file__).resolve().parents[3]
+        kt = (racine / "app/src/main/java/com/backpackoder/pocketgeist/pocketgeist/Regles.kt").read_text(encoding="utf-8")
+        verbes = re.findall(r'"([^"]+)"', re.sub(r"//.*", "", kt.split("VERBES_SENSIBLES = listOf(")[1].split("val MOTS_SENSIBLES")[0]))
+        nuage = (racine / "distant/serveur.py").read_text(encoding="utf-8").split("MOTS_SENSIBLES = re.compile(")[1].split(", re.I)")[0]
+        nuage = re.compile("".join(re.findall(r'r"([^"]*)"', nuage)), re.I)
+        self.assertGreater(len(verbes), 50)
+        def formes(v):
+            m = re.search(r"\(([^()]*)\)(\??)", v)
+            if not m:
+                return [re.sub(r"\[(.)[^\]]*\]", r"\1", v)]
+            return [f for x in m[1].split("|") + ([""] if m[2] else []) for f in formes(v[:m.start()] + x + v[m.end():])]
+        for t in (f for v in verbes for f in formes(v)):
+            self.assertTrue(pr.libelle_sensible(t), "PC : " + t)
+            self.assertTrue(nuage.match(t), "cloud : " + t)
+
     def test_motif_valable_en_javascript(self):
         # l'extension fait new RegExp(motif, "i") : pas de syntaxe propre à Python
         motif = pr.MOTS_SENSIBLES.pattern

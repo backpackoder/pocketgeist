@@ -26,7 +26,7 @@ NAVIGATEURS = {
     "chrome": ("chrome.exe", [("Google", "Chrome", "Application")], "https://www.google.com/chrome/"),
 }
 ORDRE = ["brave", "edge", "chrome"]
-_verrou = threading.Lock()
+_verrou = threading.RLock()   # lire puis écrire la liste d'un seul tenant
 
 
 def dossier() -> Path:
@@ -79,13 +79,13 @@ def _ecrire(l: list[dict]) -> None:
 
 def creer(nom_de_base: str) -> dict:
     """Une séance vierge : « Séance 1 », « Séance 2 »… (premier numéro libre)."""
-    l = toutes()
-    pris = {s.get("nom") for s in l}
-    n = 1
-    while f"{nom_de_base} {n}" in pris:
-        n += 1
-    s = {"id": uuid.uuid4().hex[:12], "nom": f"{nom_de_base} {n}", "vue": time.time()}
     with _verrou:
+        l = toutes()
+        pris = {s.get("nom") for s in l}
+        n = 1
+        while f"{nom_de_base} {n}" in pris:
+            n += 1
+        s = {"id": uuid.uuid4().hex[:12], "nom": f"{nom_de_base} {n}", "vue": time.time()}
         _ecrire(l + [s])
     return s
 
@@ -96,13 +96,13 @@ def _trouver(id_: str) -> dict | None:
 
 def renommer(id_: str, nom: str) -> bool:
     nom = str(nom).strip()[:40]
-    l = toutes()
-    for s in l:
-        if s.get("id") == id_ and nom:
-            s["nom"] = nom
-            with _verrou:
+    with _verrou:
+        l = toutes()
+        for s in l:
+            if s.get("id") == id_ and nom:
+                s["nom"] = nom
                 _ecrire(l)
-            return True
+                return True
     return False
 
 
@@ -117,10 +117,19 @@ def supprimer(id_: str) -> bool:
     """La séance et son profil (connexions, historique, cookies) ; ses téléchargements restent où ils sont."""
     if not _trouver(id_):
         return False
-    shutil.rmtree(profil(id_), ignore_errors=True)
-    reste = [s for s in toutes() if s.get("id") != id_]   # lu avant de prendre le verrou (toutes() le prend aussi)
+    # le dossier change d'abord de nom : Windows le refuse tant que le navigateur s'en sert, et rien n'est effacé à moitié
+    chemin = profil(id_)
+    if chemin.exists():
+        a_effacer = chemin.with_name(id_ + ".efface")
+        try:
+            chemin.rename(a_effacer)
+        except OSError as exc:
+            raise ValueError("ouverte") from exc
+        shutil.rmtree(a_effacer, ignore_errors=True)
+    for vieux in dossier().glob("*.efface"):   # un reste d'une suppression précédente
+        shutil.rmtree(vieux, ignore_errors=True)
     with _verrou:
-        _ecrire(reste)
+        _ecrire([s for s in toutes() if s.get("id") != id_])
     return True
 
 

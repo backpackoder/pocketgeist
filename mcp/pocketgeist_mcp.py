@@ -251,6 +251,12 @@ def faire_appui(tel, a):
             noms = ", ".join(repr(c["texte"]) for c in cibles[:8])
             raise Erreur(f"Plusieurs éléments correspondent : {noms}. Donne le texte exact ou x/y.")
         c = cibles[0]
+        # le même texte à plusieurs endroits (« Supprimer » sur chaque ligne) : l'IA choisit, on ne prend pas la première.
+        # Un bouton et son texte se superposent : c'est le même.
+        lieux = [e for e in cibles if abs(e["x"] - c["x"]) > 40 or abs(e["y"] - c["y"]) > 40]
+        if lieux:
+            ou = ", ".join(f"({e['x']},{e['y']})" for e in [c, *lieux][:8])
+            raise Erreur(f"« {c['texte']} » est à plusieurs endroits de l'écran : {ou}. Donne x/y du bon (telephone_ecran pour voir les lignes).")
         try:
             donnees = {"text": c["texte"], "long": str(bool(a.get("long"))).lower()}
             if c.get("id") and len(cibles) == 1 and not c["texte"]:
@@ -440,7 +446,7 @@ def outil_terminer(a):
 def outil_a_toi(a):
     """Demande un geste à la personne (elle le voit sous la bulle) ; pause jusqu'à ce qu'elle appuie sur ▶."""
     tel = a["telephone"]
-    appel_simple(tel, "POST", "/session/a_toi", {"texte": str(a["geste"])[:200], "element": str(a.get("element") or "")[:160]})
+    appel(tel, "POST", "/session/a_toi", {"texte": str(a["geste"])[:200], "element": str(a.get("element") or "")[:160]})
     fin = time.time() + 600
     while time.time() < fin:
         time.sleep(2)
@@ -448,6 +454,8 @@ def outil_a_toi(a):
             etat = appel_simple(tel, "POST", "/session/etat", {})
         except Erreur:
             continue
+        if isinstance(etat, dict) and not etat.get("pause") and etat.get("pilote") is False:  # ■, ou séance finie
+            return "La séance s'est terminée avant que la personne ne réponde. Arrête-toi, et demande-lui dans la conversation."
         if isinstance(etat, dict) and not etat.get("pause"):
             return ("La personne a appuyé sur ▶. Relis l'écran pour vérifier qu'elle a bien fait le geste demandé : "
                     "si ce n'est pas fait, redemande-le avec telephone_a_toi en disant ce qui manque ; sinon continue.")

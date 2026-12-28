@@ -147,6 +147,8 @@ def noter(journal, but, duree, res, modele):
 def lancer_une_fois(args, consigne, modele, delai, session="", budget=0.0):
     """Lance l'IA une fois ; renvoie (res json ou None, texte, statut 'OK'|'ECHEC'|'QUESTION'|None, arrêtée?).
     session : reprend cette conversation de Claude Code ({reprise} devient --resume <session>)."""
+    if en_cours["arrete"]:   # ■ touché avant le lancement, ou entre deux essais
+        return None, None, None, True
     morceaux = []
     for m in shlex.split(args.commande):
         if m == "{reprise}":
@@ -158,6 +160,8 @@ def lancer_une_fois(args, consigne, modele, delai, session="", budget=0.0):
     proc = subprocess.Popen(morceaux, cwd=os.path.expanduser(args.dossier), stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
     en_cours["proc"] = proc
+    if en_cours["arrete"]:   # touché pendant le lancement : /arreter n'avait encore rien à arrêter
+        tuer(proc)
     try:
         sortie, erreurs = proc.communicate(timeout=delai)
     except subprocess.TimeoutExpired:
@@ -270,7 +274,6 @@ def executer(args, telephone, but, mode, limite_minutes, session="", contexte=""
     mode = mode if mode in MODELES else "auto"
     delai = min(args.delai, limite_minutes * 60) if limite_minutes > 0 else args.delai
     debut = time.time()
-    en_cours["arrete"] = False
     if modele_choisi and MODELE_VALIDE.match(modele_choisi):
         essais = [modele_choisi]  # modèle précis choisi dans l'appli : jamais d'autre
     else:
@@ -336,19 +339,26 @@ def executer_pc(args, nom, but, limite_minutes, session="", modele=""):
     if not args.pc_faire or not pc.get("mcp"):
         return {"resultat": "Ce relais ne sait pas piloter ce PC (--pc-faire, ou adresse mcp dans --ordinateurs).",
                 "statut": "ECHEC", "session": session}
+    modele = modele if MODELE_VALIDE.match(modele or "") else "sonnet"
     cmd = ["python3", os.path.expanduser(args.pc_faire), "--mcp", pc["mcp"],
-           "--limite", str(limite_minutes or 10), "--modele", modele or "sonnet"]
+           "--limite", str(limite_minutes or 10), "--modele", modele]
     if args.journal:
         cmd += ["--journal", os.path.expanduser(args.journal)]
-    if session:
+    if SESSION_VALIDE.match(session or ""):
         cmd += ["--session", session]
+    if en_cours["arrete"]:
+        return {"resultat": "Arrêté.", "statut": "ECHEC", "session": session}
     debut = time.time()
     try:
-        proc = subprocess.Popen(cmd + [but], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        en_cours["proc"], en_cours["arrete"] = proc, False
+        # son propre groupe : ■ arrête aussi l'IA que pc_faire.py a lancée ; « -- » : une demande peut commencer par un tiret
+        proc = subprocess.Popen(cmd + ["--", but], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        en_cours["proc"] = proc
+        if en_cours["arrete"]:
+            tuer(proc)
         sortie, _ = proc.communicate(timeout=min(args.delai, (limite_minutes or 10) * 60 + 120))
     except subprocess.TimeoutExpired:
         tuer(proc)
+        proc.communicate()
         return {"resultat": "Délai dépassé.", "statut": "ECHEC", "session": session}
     finally:
         en_cours["proc"] = None
@@ -407,7 +417,7 @@ def creer_gestionnaire(args):
                 self.repondre(403, {"erreur": "appareil inconnu"}); return None
             if jeton:
                 recu = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                if not hmac.compare_digest(recu, jeton):
+                if not hmac.compare_digest(recu.encode(), jeton.encode()):
                     self.repondre(401, {"erreur": "jeton invalide"}); return None
             return nom
 
@@ -447,6 +457,7 @@ def creer_gestionnaire(args):
                 limite = 0
             if not occupe.acquire(blocking=False):
                 self.repondre(409, {"erreur": "une tâche est déjà en cours"}); return
+            en_cours["arrete"] = False   # une seule fois par demande : un ■ touché ensuite n'est jamais oublié
             try:
                 try:
                     budget = max(0.0, float(demande.get("budget_usd") or 0))

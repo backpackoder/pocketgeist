@@ -56,6 +56,15 @@ class TestNavigateur(unittest.TestCase):
         self.assertFalse(d.exists())
         self.assertEqual(nav.toutes(), [])
 
+    def test_session_ouverte_jamais_effacee_a_moitie(self):
+        s = nav.creer("Séance")
+        d = nav.profil(s["id"]); d.mkdir(parents=True); (d / "Cookies").write_text("x")
+        with mock.patch.object(Path, "rename", side_effect=PermissionError("utilisé")), self.assertRaises(ValueError) as r:
+            nav.supprimer(s["id"])
+        self.assertEqual(str(r.exception), "ouverte")
+        self.assertTrue((d / "Cookies").exists())
+        self.assertEqual([x["id"] for x in nav.toutes()], [s["id"]], "elle reste dans la liste")
+
     def test_choix_par_defaut(self):
         with mock.patch.dict(pg.R, {"navigateur": ""}), mock.patch.object(nav, "installes", return_value=["edge", "chrome"]):
             self.assertEqual(nav.choisi(), "edge")

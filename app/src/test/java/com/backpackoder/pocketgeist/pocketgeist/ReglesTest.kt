@@ -150,6 +150,28 @@ class ReglesTest {
         assertEquals(listOf("a"), Etapes.ordreAccessibilite(1, false, "a", "d"))
     }
 
+    @Test fun `seule l IA qui pilote lit les messages de la personne`() {
+        assertTrue(Regles.pilote("a", tache = false, parServeur = false, sessionTache = null, sessionPilote = "a"))
+        assertFalse(Regles.pilote("b", false, false, null, "a"))
+        assertFalse("personne ne pilote", Regles.pilote("b", false, false, null, null))
+        assertTrue("le relais", Regles.pilote("r", true, true, "r", "a"))
+        assertFalse("celle d'avant attend la fin de la tâche", Regles.pilote("a", true, true, "r", "a"))
+        assertFalse("tâche faite avec une clé : aucune IA extérieure", Regles.pilote("a", true, false, null, "a"))
+    }
+
+    @Test fun `trois defilements ou trois attentes ne sont pas un blocage`() {
+        fun e(ecran: String, nom: String, action: String) = Regles.empreinteAction(ecran, nom, action)
+        assertFalse(Regles.bloque(listOf("1", "2", "3").mapNotNull { e("liste $it", "swipe", "haut") }))
+        assertFalse(Regles.bloque(listOf("10", "20", "30").mapNotNull { e("carte", "tap", "x=$it") }))
+        assertFalse(Regles.bloque(List(4) { "" }.mapNotNull { e("chargement", "wait", "2") }))
+        assertTrue(Regles.bloque(List(3) { "" }.mapNotNull { e("fin", "swipe", "haut") }))
+    }
+
+    @Test fun `une date en millisecondes n est pas tronquee`() {
+        assertEquals(1_798_675_200_000L, Regles.nombreDIntention(1_798_675_200_000L))
+        assertEquals(7, Regles.nombreDIntention(7L)); assertEquals(7, Regles.nombreDIntention(7.0)); assertEquals(2.5, Regles.nombreDIntention(2.5))
+    }
+
     @Test fun `la bulle reste entiere quand l ecran tourne`() {
         assertEquals(2232, Regles.placeApresRotation(912, 1080, 2400, 168)) // collée à droite : toujours à droite
         assertEquals(0, Regles.placeApresRotation(0, 1080, 2400, 168))

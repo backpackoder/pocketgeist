@@ -522,8 +522,8 @@ def element_principal(p, n):
 # le libellé peut continuer après le verbe (« Payer 12,00 € », « Envoyer le message »).
 MOTS_SENSIBLES = re.compile(r"^(envoyer|send|enviar|répondre et envoyer|confirmer et payer|payer|pay|pagar|paiement|payment|pago|"
     r"payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order now|place order|place your order|"
-    r"passer (la )?commande|confirmer (la )?commande|confirmer (le )?paiement|valider (le )?paiement|confirm (order|payment|purchase)|"
-    r"confirmar (pedido|pago|compra)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|"
+    r"passer (la )?commande|(confirmer|valider) (la )?commande|(confirmer|valider) (le )?(paiement|virement)|"
+    r"confirm (order|payment|purchase|and pay|transfer)|confirmar (pedido|pago|compra|y pagar|transferencia)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|"
     r"send money|enviar dinero|supprimer|delete|eliminar|borrar|effacer|supprimer définitivement|delete forever|delete permanently|"
     r"eliminar (definitivamente|para siempre)|vider la corbeille|empty trash|vaciar papelera|publier|publish|post|publicar|tweet|"
     r"poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)( .*)?$", re.I)  # « Payer 12,00 € » aussi

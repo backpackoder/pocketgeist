@@ -116,7 +116,9 @@ function interdite(adresse) {
     return true;
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return true;
-  if (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && (u.port === "8000" || u.pathname.startsWith("/pocketgeist"))) return true;
+  // toutes les façons d'écrire « cet ordinateur » : localhost., x.localhost, 127.0.0.2, 0.0.0.0
+  const hote = u.hostname.replace(/\.$/, "");
+  if ((/^(127\.|0\.0\.0\.0$)/.test(hote) || /(^|\.)localhost$/.test(hote) || /^\[::(1|ffff:7f.*)?\]$/.test(hote)) && (u.port === "8000" || u.pathname.startsWith("/pocketgeist"))) return true;
   return /^https:\/\/(chrome\.google\.com\/webstore|chromewebstore\.google\.com|microsoftedge\.microsoft\.com\/addons)/i.test(u.href);
 }
 
@@ -587,16 +589,23 @@ function pgAgir(d, permis) {
   if (trouve.erreur) return trouve;
   const el = trouve.el;
   const pageMdp = !!document.querySelector("input[type=password]");
+  // le geste actionne le bouton qui contient l'élément (« 12,00 € » dans « Payer ») : tous ses noms comptent, pas le premier
+  const bouton = el.closest("button, a, [role=button], [role=menuitem], [role=link], label, summary") || el;
+  const cible = bouton.tagName === "LABEL" && bouton.control ? bouton.control : bouton;
+  const noms = [...new Set([el, bouton, cible])].flatMap((x) => [x.innerText, /^(button|submit|reset|image)$/i.test(x.type || "") ? x.value : "",
+    x.getAttribute("aria-label"), x.getAttribute("title"), x.getAttribute("alt"), x.querySelector?.("img[alt]")?.alt])
+    .filter(Boolean).map((t) => String(t).replace(/\s+/g, " ").trim()).filter(Boolean);
   const nom = (el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("title") || "").replace(/\s+/g, " ").trim();
-  const motConnexion = permis.mots_connexion ? new RegExp(permis.mots_connexion, "i").test(nom) : false;
+  const motConnexion = permis.mots_connexion ? noms.some((t) => new RegExp(permis.mots_connexion, "i").test(t)) : false;
   const refusConnexion = { erreur: "CONNEXION_PROTEGEE: c'est la validation d'une page de connexion et la personne n'a pas autorisé l'IA à se connecter à ses comptes. Demande-lui de valider elle-même (outil AToi, element=« " + (nom || "Se connecter").slice(0, 40) + " »), ou propose de l'autoriser (outil Autoriser, reglage=connexion_ia)." };
   if (d.action === "cliquer") {
-    const envoi = el.type === "submit" || el.type === "image" || (el.tagName === "BUTTON" && (!el.type || el.type === "submit") && el.form);
+    const envoi = [el, cible].some((x) => x.type === "submit" || x.type === "image");
     // comme à l'écran : sur une page avec un mot de passe, un bouton d'envoi ou au nom de connexion (« Suivant »…) est refusé
     if (!permis.connexion && pageMdp && (envoi || motConnexion)) return refusConnexion;
     // envoyer, payer, supprimer, publier : réservé à la personne sans le droit envoi_ia (01/12/2026)
-    const libelle = nom.replace(/[.…!?: ]+$/, "").trim(); // même fin retirée que protections.FIN_DE_LIBELLE
-    if (permis.mots_envoi && !permis.envoi && new RegExp(permis.mots_envoi, "i").test(libelle))
+    const libelle = permis.mots_envoi && noms.map((t) => t.replace(/[.…!?: ]+$/, "").trim()) // même fin retirée que protections.FIN_DE_LIBELLE
+      .find((t) => new RegExp(permis.mots_envoi, "i").test(t));
+    if (libelle && !permis.envoi)
       return { erreur: "ENVOI_PROTEGE: « " + libelle.slice(0, 40) + " » envoie, paie, supprime ou publie quelque chose, et la personne n'a pas autorisé l'IA à le faire seule. Si c'est bien ce qu'elle t'a demandé, propose de l'activer pour cette séance (outil Autoriser, reglage=envoi_ia), ou demande-lui de cliquer elle-même (outil AToi, element=« " + libelle.slice(0, 40) + " »)." };
     el.scrollIntoView({ block: "center", inline: "center" });
     const r = el.getBoundingClientRect();
@@ -670,7 +679,7 @@ function pgTexte(d) {
 }
 
 function pgDefiler(d) {
-  if (d.vers === "haut" || d.vers === "debut") scrollTo(0, 0);
+  if (d.vers === "debut") scrollTo(0, 0);
   else if (d.vers === "fin") scrollTo(0, document.documentElement.scrollHeight);
   else scrollBy(0, Number(d.dy) || (d.vers === "haut" ? -innerHeight * 0.8 : innerHeight * 0.8));
   return { defilement: Math.round((scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)) * 100) };
@@ -738,6 +747,7 @@ async function traiter(d) {
     }
     case "fermer_onglet": {
       const t = await ongletCible(d);
+      if (interdite(t.url) && /^https?:/i.test(t.url || "")) throw new Error("PAGE_PROTEGEE: cet onglet n'est pas à toi, il reste ouvert.");
       await chrome.tabs.remove(t.id);
       return { ferme: t.id };
     }

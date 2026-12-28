@@ -35,6 +35,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RETOURS_CLAUDE = ("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback")
+DEMANDES_MAX = 5     # demandes de connexion en attente à la fois
+CLIENTS_MAX = 200    # inscriptions sans connexion gardées
 DUREE_DEMANDE = 300  # la page attend la réponse du téléphone 5 minutes
 DUREE_AUTORISATION = 300  # code OAuth renvoyé à Claude
 DUREE_ACCES = 3600        # jeton d'accès
@@ -157,6 +159,12 @@ def creer_gestionnaire(args, mcp, etat):
             if not client or p["redirect_uri"] not in client["redirect_uris"] or p.get("code_challenge_method") != "S256" \
                     or not p.get("code_challenge"):
                 return self.envoyer(400, "Demande incomplète (client inconnu ou PKCE manquant).", "text/plain")
+            maintenant = time.time()
+            for t in (demandes, autorisations):   # les anciennes ne s'accumulent pas
+                for k in [k for k, v in list(t.items()) if v["expire"] < maintenant]:
+                    t.pop(k, None)
+            if len(demandes) >= DEMANDES_MAX:   # l'adresse est publique : le téléphone ne sonne pas sans fin
+                return self.envoyer(429, "Trop de demandes en attente : réessaie dans quelques minutes.", "text/plain")
             ident = secrets.token_urlsafe(16)
             nom = (client.get("client_name") or "").strip()[:40] or "Ton IA"
             demandes[ident] = {"expire": time.time() + DUREE_DEMANDE, "params": p}
@@ -217,6 +225,11 @@ def creer_gestionnaire(args, mcp, etat):
                 return self.envoyer(400, {"error": "invalid_redirect_uri", "error_description": "Claude seulement"})
             ident = secrets.token_urlsafe(18)
             with etat_verrou:
+                # l'adresse est publique : les plus anciens inscrits sans connexion laissent leur place
+                lies = {v.get("client") for c in ("acces", "renouvellement") for v in etat.d[c].values()}
+                libres = sorted((k for k in etat.d["clients"] if k not in lies), key=lambda k: etat.d["clients"][k].get("cree", 0))
+                for k in libres[:max(0, len(libres) - CLIENTS_MAX + 1)]:
+                    del etat.d["clients"][k]
                 etat.d["clients"][ident] = {"redirect_uris": retours, "client_name": str(d.get("client_name", ""))[:80],
                                            "cree": time.time()}
                 etat.enregistrer()
@@ -276,6 +289,8 @@ def creer_gestionnaire(args, mcp, etat):
             return self.envoyer(200, reponses if isinstance(msg, list) else reponses[0])
 
         def traiter(self, m):
+            if not isinstance(m, dict):
+                return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Demande invalide"}}
             mid, methode, p = m.get("id"), m.get("method"), m.get("params") or {}
             if mid is None:
                 return None  # notification
@@ -290,7 +305,7 @@ def creer_gestionnaire(args, mcp, etat):
             if methode == "tools/list":
                 # un seul outil (paramètre action) : l'appli Claude demande la permission par outil ; un seul
                 # « Toujours autoriser » suffit (décision du 04/11/2026)
-                return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [outil_unique()]}}
+                return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [outil_unique(mcp)]}}
             if methode == "tools/call":
                 nom = p.get("name")
                 if nom == "pocketgeist":
@@ -310,7 +325,7 @@ def creer_gestionnaire(args, mcp, etat):
     return G
 
 
-def outil_unique() -> dict:
+def outil_unique(mcp) -> dict:
     """Les outils du MCP réunis en un seul « pocketgeist » (paramètre action)."""
     outils = [o for o in mcp.definitions() if o["name"] != "telephone_appairer"]
     proprietes = {"action": {"type": "string", "enum": [o["name"].replace("telephone_", "") for o in outils],

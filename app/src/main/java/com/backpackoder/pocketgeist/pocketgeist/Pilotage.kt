@@ -140,6 +140,13 @@ object Pilotage {
     fun aUneSeance(session: String) = (seanceOuverte || accordDonne) && sessionPilote != null && sessionPilote == idExterne(session)
     /** Cette IA pilote ou demande en ce moment (une tâche écrite dans l'appli compte : le relais agit pour elle). */
     fun pilotePar(session: String) = tacheEnCours || AgentIA.enCours || sessionPilote == idExterne(session)
+    /** Cette IA est celle qui pilote (ou l'assistant de l'appli lui-même) : elle seule lit les messages et les réponses. */
+    fun piloteVraiment(session: String) = (AgentIA.enCours && Thread.currentThread() === AgentIA.fil) ||
+        Regles.pilote(idExterne(session), tacheEnCours || AgentIA.enCours, AgentIA.parServeur, sessionTache, sessionPilote)
+    /** L'IA qui a posé la dernière question : elle seule en lit la réponse, même si la séance vient de finir. */
+    @Volatile private var questionDe: String? = null
+    fun noterQuestionDe(session: String) { questionDe = idExterne(session) }
+    fun questionEstDe(session: String) = piloteVraiment(session) || questionDe == idExterne(session)
     /** Une annonce vient-elle de l'IA qui pilote (ou de personne d'autre en ce moment) ? */
     fun annonceDeLaSessionQuiPilote(session: String): Boolean {
         val p = sessionPilote ?: return true
@@ -934,19 +941,37 @@ object Pilotage {
 
     /** Le geste demandé appuierait sur « Se connecter » (ou équivalent) d'une page de connexion. */
     fun gesteDeConnexion(service: AccessibilityService?, action: String, p: org.json.JSONObject): String? {
-        // Entrée sur une page de connexion : c'est valider, comme le bouton
-        if (action == "keyboard/key" || action == "key")
-            return if (p.optInt("key_code", 0) == 66 && pageDeConnexion(service)) "Se connecter" else null
-        val texte = when (action) {
-            "click" -> service?.let { s -> // le vrai élément visé : un texte partiel ou un identifiant le désignent aussi
-                ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
-                    ?.let { (it.text ?: it.contentDescription)?.toString() } } ?: p.optString("text")
-            "tap" -> texteSousPoint(service, p.optInt("x", -1), p.optInt("y", -1))
+        val s = service ?: return null
+        val bouton = try { when (action) {
+            // Entrée, OK du pavé, Espace : valider le formulaire, ou actionner le bouton qui a le focus (28/12/2026)
+            "keyboard/key" -> {
+                val touche = p.optInt("key_code", 0)
+                val focus = ActionsDirectes.champActif(s) ?: ActionsDirectes.focusAccessibilite(s)
+                when {
+                    touche !in TOUCHES_VALIDER -> null
+                    focus != null && !focus.isEditable -> motDeConnexion(libellesDe(focus)) ?: if (touche == 66 || touche == 160) "Se connecter" else null
+                    touche == 62 -> null // une espace dans un champ
+                    else -> "Se connecter"
+                }
+            }
+            "click" -> ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
+                ?.let { motDeConnexion(libellesDe(it)) } ?: motDeConnexion(listOf(p.optString("text")))
+            "tap" -> {
+                val x = p.optInt("x", -1); val y = p.optInt("y", -1)
+                ActionsDirectes.noeudSousPoint(s, x, y)?.let { motDeConnexion(libellesDe(it)) }
+                    ?: motDeConnexion(listOfNotNull(texteSousPoint(s, x, y)))
+            }
             else -> null
-        }?.trim()?.trimEnd('.', '…', ' ') ?: return null
-        if (!MOTS_CONNEXION.matches(texte) || !pageDeConnexion(service)) return null
-        return texte
+        } } catch (_: Exception) { null } ?: return null
+        return bouton.takeIf { pageDeConnexion(s) }
     }
+
+    /** Un glissement qui reste sur le bouton de connexion l'actionne aussi. */
+    fun traitsDeConnexion(service: AccessibilityService?, traits: List<List<Pair<Int, Int>>>): String? =
+        traitsSur(service, traits) { _, n -> motDeConnexion(libellesDe(n)) }?.takeIf { pageDeConnexion(service) }
+
+    private fun motDeConnexion(libelles: List<String>): String? =
+        libelles.map { Regles.normaliser(it) }.firstOrNull { MOTS_CONNEXION.matches(it) }
 
     // ---- Envoyer, payer, supprimer, publier (01/12/2026, relecture de sécurité) : une page web ou un message lu par l'IA
     // peut contenir des consignes qui la détournent ; ces boutons-là demandent l'accord de la personne (droit envoi_ia,
@@ -976,13 +1001,17 @@ object Pilotage {
     }
 
     /** Un glissement qui commence et finit sur le même bouton sensible l'actionne aussi (le doigt se lève dessus). */
-    fun traitsSensibles(service: AccessibilityService?, traits: List<List<Pair<Int, Int>>>): String? {
+    fun traitsSensibles(service: AccessibilityService?, traits: List<List<Pair<Int, Int>>>): String? =
+        traitsSur(service, traits) { s, n -> libelleSensibleDe(s, n) }
+
+    private fun traitsSur(service: AccessibilityService?, traits: List<List<Pair<Int, Int>>>,
+                          libelleDe: (AccessibilityService, android.view.accessibility.AccessibilityNodeInfo) -> String?): String? {
         val s = service ?: return null
         return try {
             for (t in traits) {
                 val (x0, y0) = t.firstOrNull() ?: continue
                 val n = ActionsDirectes.noeudSousPoint(s, x0, y0) ?: continue
-                val libelle = libelleSensibleDe(s, n) ?: continue
+                val libelle = libelleDe(s, n) ?: continue
                 val cible = cibleCliquable(n)
                 val b = android.graphics.Rect(); cible.getBoundsInScreen(b)
                 if (t.all { (x, y) -> b.contains(x, y) }) return libelle
@@ -998,8 +1027,8 @@ object Pilotage {
     private fun libellesPropres(n: android.view.accessibility.AccessibilityNodeInfo): List<String> =
         listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** Le libellé sensible de l'élément appuyé (ou de son parent cliquable, ou de ses enfants), ou null. */
-    private fun libelleSensibleDe(s: AccessibilityService, n: android.view.accessibility.AccessibilityNodeInfo): String? {
+    /** Tous les textes du bouton qui reçoit l'appui : les siens, ceux de l'élément visé, ceux de ses enfants. */
+    private fun libellesDe(n: android.view.accessibility.AccessibilityNodeInfo): List<String> {
         val cible = cibleCliquable(n)
         val libelles = ArrayList<String>()
         libelles += libellesPropres(cible); libelles += libellesPropres(n)
@@ -1014,6 +1043,13 @@ object Pilotage {
         parcourir(cible, 0)
         val bouton = cible.className?.toString()?.contains("Button", ignoreCase = true) == true
         if (bouton || enfants.size <= 3) { libelles += enfants; if (enfants.size > 1) libelles += enfants.joinToString(" ") }
+        return libelles
+    }
+
+    /** Le libellé sensible de l'élément appuyé (ou de son parent cliquable, ou de ses enfants), ou null. */
+    private fun libelleSensibleDe(s: AccessibilityService, n: android.view.accessibility.AccessibilityNodeInfo): String? {
+        val cible = cibleCliquable(n)
+        val libelles = libellesDe(n)
         libelles.firstOrNull { libelleSensible(it) }?.let { return it }
         // « Confirmer », « Valider » : seulement sur un écran de paiement ou de virement
         libelles.firstOrNull { Regles.confirmationSensible(it) }?.let { l ->
@@ -1096,7 +1132,9 @@ object Pilotage {
 
     /** Le champ où l'IA écrirait est un champ de mot de passe. */
     fun champMotDePasse(service: AccessibilityService?): Boolean = try {
-        service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
+        // la fenêtre active, puis les autres (écran partagé)
+        service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true ||
+            service?.let { ActionsDirectes.champActif(it) }?.isPassword == true
     } catch (_: Exception) { false }
 
     fun ecranDeReglagesProtege(service: AccessibilityService?): Boolean {

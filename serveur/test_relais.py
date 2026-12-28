@@ -1,6 +1,10 @@
 """Où une demande est faite : le téléphone, le navigateur du cloud ou un PC (27/12/2026). python3 -m unittest serveur/test_relais.py"""
+import json
 import os
 import sys
+import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -64,6 +68,64 @@ class TestLieu(unittest.TestCase):
     def test_consignes(self):
         for c in (R.CONSIGNE, R.SUITE):
             self.assertIn("ICI", c.format(telephone="t", but="b", contexte="", ou="ICI"))
+
+
+class TestArret(unittest.TestCase):
+    """■ arrête vraiment la tâche faite sur un PC (28/12/2026 : le programme continuait jusqu'au bout)."""
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        self.temoin = os.path.join(d.name, "temoin")
+        faire = os.path.join(d.name, "faire.py")
+        with open(faire, "w") as f:
+            f.write("import subprocess, sys\nif sys.argv[-1] == '-dis bonjour': print('recu', sys.argv[-2]); print('STATUT: OK'); sys.exit()\n"
+                    f"subprocess.run(['sh', '-c', 'sleep 2; touch {self.temoin}'])\n")
+        with open(os.path.join(d.name, "pc.json"), "w") as f:
+            json.dump({"salon": {"mcp": "http://127.0.0.1:1/mcp"}}, f)
+        self.args = types.SimpleNamespace(ordinateurs=f.name, pc_faire=faire, journal=None, delai=60)
+        R.en_cours.update(arrete=False, proc=None)
+
+    def test_stop_arrete_aussi_ce_que_le_programme_a_lance(self):
+        def stop():
+            while not R.en_cours["proc"]:
+                time.sleep(0.02)
+            time.sleep(0.3)
+            R.en_cours["arrete"] = True
+            R.tuer(R.en_cours["proc"])
+        threading.Thread(target=stop).start()
+        debut = time.time()
+        self.assertEqual(R.executer_pc(self.args, "salon", "fais", 1)["resultat"], "Arrêté.")
+        self.assertLess(time.time() - debut, 1.8)
+        time.sleep(2.2)
+        self.assertFalse(os.path.exists(self.temoin))
+
+    def test_stop_avant_le_lancement(self):
+        R.en_cours["arrete"] = True
+        self.assertEqual(R.executer_pc(self.args, "salon", "fais", 1)["resultat"], "Arrêté.")
+        self.assertTrue(R.lancer_une_fois(self.args, "c", "m", 5)[3])
+        self.assertFalse(os.path.exists(self.temoin))
+
+    def test_une_demande_peut_commencer_par_un_tiret(self):
+        self.assertIn("recu --", R.executer_pc(self.args, "salon", "-dis bonjour", 1)["resultat"])
+
+
+class TestConnecteur(unittest.TestCase):
+    def test_la_liste_des_outils_se_construit(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp"))
+        import pocketgeist_connecteur as C
+        import pocketgeist_mcp as M
+        self.assertIn("ecran", C.outil_unique(M)["inputSchema"]["properties"]["action"]["enum"])
+
+    def test_un_texte_a_plusieurs_endroits_n_est_pas_choisi_au_hasard(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp"))
+        import pocketgeist_mcp as M
+        ligne = lambda y: {"texte": "Supprimer", "x": 900, "y": y}
+        with mock.patch.object(M, "appel") as appel:
+            with mock.patch.object(M, "elements", lambda t: ({}, [ligne(200), ligne(400)])), self.assertRaises(M.Erreur):
+                M.faire_appui("t", {"texte": "Supprimer"})
+            appel.assert_not_called()
+            with mock.patch.object(M, "elements", lambda t: ({}, [ligne(200), ligne(205)])):   # le bouton et son texte
+                M.faire_appui("t", {"texte": "Supprimer"})
+            appel.assert_called_once()
 
 
 if __name__ == "__main__":

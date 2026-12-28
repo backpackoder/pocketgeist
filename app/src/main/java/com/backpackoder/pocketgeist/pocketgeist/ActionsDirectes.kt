@@ -124,10 +124,12 @@ object ActionsDirectes {
         extras?.let { extras ->
             extras.keys().forEach { cle ->
                 when (val v = extras.get(cle)) {
-                    is Int -> intent.putExtra(cle, v)
-                    is Long -> intent.putExtra(cle, v.toInt())
+                    is Number -> when (val n = Regles.nombreDIntention(v)) {
+                        is Int -> intent.putExtra(cle, n)
+                        is Long -> intent.putExtra(cle, n)
+                        else -> intent.putExtra(cle, n.toDouble())
+                    }
                     is Boolean -> intent.putExtra(cle, v)
-                    is Double -> intent.putExtra(cle, v.toInt())
                     else -> intent.putExtra(cle, v.toString())
                 }
             }

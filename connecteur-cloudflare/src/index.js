@@ -1072,6 +1072,9 @@ async function appui(stub, a) {
     if (!c.length) c = els.filter((e) => e.texte.toLowerCase().includes(String(a.texte).toLowerCase()));
     if (!c.length) throw new Erreur(`Aucun élément « ${a.texte} » à l'écran. Utilise l'action « ecran ».`);
     if (c.length > 1 && c[0].texte !== a.texte) throw new Erreur("Plusieurs éléments correspondent : " + c.slice(0, 8).map((e) => JSON.stringify(e.texte)).join(", "));
+    // le même texte à plusieurs endroits (« Supprimer » sur chaque ligne) : l'IA choisit ; un bouton et son texte superposés sont le même
+    const ailleurs = c.filter((e) => Math.abs(e.x - c[0].x) > 40 || Math.abs(e.y - c[0].y) > 40);
+    if (ailleurs.length) throw new Erreur(`« ${c[0].texte} » est à plusieurs endroits de l'écran : ${[c[0], ...ailleurs].slice(0, 8).map((e) => `(${e.x},${e.y})`).join(", ")}. Donne x et y du bon.`);
     try { await geste(stub, "click", { text: c[0].texte, long: !!a.long }); return `« ${c[0].texte} » actionné.`; }
     catch (e) { if (String(e.message).includes("PAUSE")) throw e; }
     a = { ...a, x: c[0].x, y: c[0].y };
@@ -1173,6 +1176,7 @@ const OUTILS = {
       for (let i = 0; i < 40; i++) {
         await attendre(3000);
         const e = await geste(s, "session/etat", {}).catch(() => null);
+        if (e && !e.pause && e.pilote === false) return "La séance s'est terminée avant que la personne ne réponde. Arrête-toi, et demande-lui dans la conversation."; // ■, ou séance finie
         if (e && !e.pause) return "La personne a appuyé sur ▶. Relis l'écran pour vérifier qu'elle a bien fait le geste demandé : si ce n'est pas fait, redemande-le avec l'action « a_toi » en disant ce qui manque ; sinon continue.";
         if (e && e.raison === "arret") return "ARRÊT : la personne a arrêté le pilotage. Arrête-toi.";
       }

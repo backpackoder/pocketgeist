@@ -175,9 +175,9 @@ MOTS_CONNEXION = _re.compile(r"^(se connecter|connexion|s'identifier|me connecte
 MOTS_SENSIBLES = _re.compile(
     r"^(?:envoyer|send|enviar|répondre et envoyer|payer|pay|pagar|paiement|payment|pago|"
     r"payer maintenant|pay now|pagar ahora|acheter|buy|buy now|comprar|acheter maintenant|commander|order now|place order|"
-    r"place your order|passer (?:la )?commande|confirmer (?:la )?commande|confirmer (?:le )?paiement|confirmer et payer|"
-    r"valider (?:le )?paiement|confirm (?:order|payment|purchase)|"
-    r"confirmar (?:pedido|pago|compra)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|"
+    r"place your order|passer (?:la )?commande|(?:confirmer|valider) (?:la )?commande|confirmer (?:le )?paiement|confirmer et payer|"
+    r"valider (?:le )?paiement|(?:confirmer|valider) (?:le )?virement|confirm (?:order|payment|purchase|and pay|transfer)|"
+    r"confirmar (?:pedido|pago|compra|y pagar|transferencia)|réaliser la commande|virement|faire un virement|transf[eé]rer|transfer|transferir|envoyer l'argent|"
     r"send money|enviar dinero|supprimer|delete|eliminar|borrar|effacer|supprimer définitivement|delete forever|delete permanently|"
     r"eliminar (?:definitivamente|para siempre)|vider la corbeille|empty trash|vaciar papelera|publier|publish|post|publicar|tweet|"
     r"poster|partager maintenant|share now|compartir ahora|s'abonner|subscribe|suscribirse|souscrire)(?:\s[\s\S]*)?$", _re.IGNORECASE)
@@ -518,8 +518,9 @@ def verifier(nom: str, args: dict) -> None:
                 raise _pg.Refus("REGLAGES_PROTEGES: c'est la fenêtre de Pocketgeist : l'IA n'y agit pas.")
     if not _pg.autorise("connexion_ia"):
         bouton = next((b for b in (_bouton_de_connexion(*p) for p in points) if b), None) if nom in ("Click", "MultiSelect") else None
-        valider = (nom == "Type" and bool(args.get("press_enter"))) or (
-            nom == "Shortcut" and touches.split("+")[-1] in ("enter", "return", "space"))
+        valider = (nom == "Type" and (_vrai(args.get("press_enter")) or any(ch in str(args.get("text") or "") for ch in "\n\r"))) or (
+            nom == "MultiEdit" and any("\n" in t or "\r" in t for t in _textes_multiedit(args))) or (
+            nom == "Shortcut" and bool(cles & (TOUCHES_VALIDER | {"space"})))
         if (bouton or valider) and _page_de_connexion():
             b = bouton or "Se connecter"
             raise _pg.Refus(

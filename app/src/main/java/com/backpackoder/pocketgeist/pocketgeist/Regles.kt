@@ -125,6 +125,25 @@ object Regles {
     fun placeLaPlusProche(actuelle: Pair<Int, Int>, places: List<Pair<Int, Int>>, libre: (Pair<Int, Int>) -> Boolean): Pair<Int, Int>? =
         places.sortedBy { (x, y) -> Math.hypot((x - actuelle.first).toDouble(), (y - actuelle.second).toDouble()) }.firstOrNull(libre)
 
+    /** L'IA [id] est-elle vraiment celle qui pilote ? Pendant une tâche de l'assistant, seule la session du relais ; sinon, celle
+     *  qui a (ou demande) l'accord. Les autres ne lisent ni les messages ni les réponses de la personne (28/12/2026). */
+    fun pilote(id: String, tache: Boolean, parServeur: Boolean, sessionTache: String?, sessionPilote: String?): Boolean =
+        if (tache) parServeur && sessionTache == id else sessionPilote == id
+
+    /** Ce que l'assistant vient de décider devant cet écran ; null : attendre ne compte pas (28/12/2026 : trois défilements ou
+     *  trois appuis à des endroits différents passaient pour un blocage). */
+    fun empreinteAction(ecran: String, nom: String, action: String): String? = if (nom == "wait") null else "$nom|$action|$ecran"
+
+    /** Bloqué : trois fois de suite la même action, devant un écran qui n'a pas changé. */
+    fun bloque(empreintes: List<String>): Boolean = empreintes.size >= 3 && empreintes.takeLast(3).toSet().size == 1
+
+    /** Un nombre reçu en JSON pour une intention : jamais tronqué (une date en millisecondes dépasse un Int). */
+    fun nombreDIntention(v: Number): Number = when {
+        v is Double && v % 1.0 != 0.0 -> v
+        v.toLong() in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() -> v.toInt()
+        else -> v.toLong()
+    }
+
     /** Délai avant de réessayer la liaison avec l'appareil distant : double à chaque échec, de 15 s à 5 min. */
     fun prochaineAttente(attente: Long) = minOf(attente * 2, 300_000L).coerceAtLeast(15_000L)
 }
