@@ -20,6 +20,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.service.GestureController
+import com.backpackoder.pocketgeist.service.NotificationsService
 import com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService
 import org.java_websocket.client.WebSocketClient
 import org.java_websocket.handshake.ServerHandshake
@@ -68,6 +69,29 @@ object Partage {
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun actif(c: Context) = prefs(c).getBoolean("actif", false)
     fun sansDemander(c: Context) = prefs(c).getBoolean("sans_demander", false)
+
+    /** Montrer les notifications en liste dans la fenêtre de contrôle : le choix de la personne et l'accès donné dans Android. */
+    fun notifications(c: Context) = prefs(c).getBoolean("notifications", false) && NotificationsService.permis(c)
+    fun reglerNotifications(c: Context, oui: Boolean) {
+        prefs(c).edit().putBoolean("notifications", oui).apply()
+        accesNotificationsChange()
+    }
+    /** Réglage changé, ou accès donné ou retiré dans Android : les pages ouvertes l'apprennent. */
+    fun accesNotificationsChange() {
+        val c = appli ?: return
+        travail.execute { spectateurs.values.filter { it.accepte }.forEach { envoyerTexte(it.id, info(c)) } }
+    }
+
+    /** Une notification est arrivée ou partie : ceux qui ont la liste ouverte la reçoivent (au plus toutes les 300 ms). */
+    fun notificationsChangees() {
+        if (spectateurs.values.none { it.voitNotifs }) return
+        minuteur.removeCallbacks(envoiNotifs); minuteur.postDelayed(envoiNotifs, 300)
+    }
+    private val envoiNotifs = Runnable { travail.execute { spectateurs.values.filter { it.voitNotifs }.forEach { envoyerNotifs(it) } } }
+    private fun envoyerNotifs(s: Spectateur) {
+        val c = appli ?: return
+        if (s.accepte && notifications(c)) envoyerTexte(s.id, JSONObject().put("type", "notifs").put("liste", NotificationsService.liste(c)))
+    }
 
     fun regler(c: Context, actif: Boolean? = null, sansDemander: Boolean? = null) {
         prefs(c).edit().apply { actif?.let { putBoolean("actif", it) }; sansDemander?.let { putBoolean("sans_demander", it) } }.apply()
@@ -179,6 +203,7 @@ object Partage {
         @Volatile var attendCle = true   // vidéo : la suite n'a de sens qu'après une image clé
         val messages: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor()   // ses gestes, dans l'ordre
         var doigt: DoigtDirect? = null
+        @Volatile var voitNotifs = false   // la liste des notifications est ouverte chez lui
         val pret get() = enVol.get() < EN_VOL
     }
     private val spectateurs = ConcurrentHashMap<Int, Spectateur>()
@@ -215,6 +240,7 @@ object Partage {
     private fun info(c: Context) = JSONObject().put("type", "info").put("nom", Connecteur.nomDeCetAppareil(c))
         .put("mode", if (projection != null) "fluide" else "lent")
         .put("pilotage", PocketgeistAccessibilityService.getInstance() != null)
+        .put("notifs", notifications(c) && NotificationsService.pret())
         .put("direct", true)   // les gestes sont suivis pendant que le doigt bouge
 
     private fun retirer(id: Int, envoyerFin: Boolean) {
@@ -262,6 +288,9 @@ object Partage {
                 "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
                 else -> return
             })
+            "notifs" -> { s.voitNotifs = m.optBoolean("voir"); if (s.voitNotifs) envoyerNotifs(s) }
+            "notif_ouvrir" -> appli?.let { if (notifications(it)) NotificationsService.ouvrir(it, m.optString("cle")) }
+            "notif_effacer" -> appli?.let { if (notifications(it)) NotificationsService.effacer(m.optString("cle")) }
             "texte" -> svc?.inputText(m.optString("texte").take(5000), false)
         }
     }

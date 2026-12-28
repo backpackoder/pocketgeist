@@ -208,6 +208,28 @@ class AppareilsPage(private val a: Activity) {
                 actions = listOf(Feuille.Action("⚠", a.getString(R.string.pg_avert_activer), Feuille.Genre.DANGER) { Partage.regler(a, sansDemander = true) }),
                 surAbandon = { retour = true; sans.isChecked = false })
         }
+        val notifs = e.interrupteurMenu(sousBoite, a.getString(R.string.pg_partage_notifs), a.getString(R.string.pg_partage_notifs_detail))
+        notifs.isChecked = Partage.notifications(a)
+        var retourNotifs = false
+        notifs.setOnCheckedChangeListener { _, oui ->
+            if (retourNotifs) { retourNotifs = false; return@setOnCheckedChangeListener }
+            if (!oui) { Partage.reglerNotifications(a, false); return@setOnCheckedChangeListener }
+            Feuille.ouvrir(a, a.getString(R.string.pg_avert_titre), a.getString(R.string.pg_avert_partage_notifs),
+                actions = listOf(Feuille.Action("⚠", a.getString(R.string.pg_avert_activer), Feuille.Genre.DANGER) {
+                    Partage.reglerNotifications(a, true)
+                    if (!com.backpackoder.pocketgeist.service.NotificationsService.permis(a)) ouvrirAccesNotifications()
+                }),
+                surAbandon = { retourNotifs = true; notifs.isChecked = false })
+        }
+    }
+
+    /** L'accès aux notifications se donne dans les réglages d'Android : sa page pour Pocketgeist, sinon la liste des applis. */
+    private fun ouvrirAccesNotifications() {
+        val page = android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, com.backpackoder.pocketgeist.service.NotificationsService.composant(a).flattenToString())
+        try { a.startActivity(page) } catch (_: Exception) {
+            try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) { }
+        }
     }
 
     // ---- la vie de l'onglet ----

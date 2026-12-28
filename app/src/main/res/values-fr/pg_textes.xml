@@ -490,6 +490,10 @@
     <string name="pg_partage_reglage_detail">Depuis un autre appareil connecté à ce compte. Une demande s\'affiche ici à chaque fois.</string>
     <string name="pg_partage_sans_demander">Sans demander</string>
     <string name="pg_partage_sans_demander_detail">Pour piloter ce téléphone quand personne n\'est devant. L\'image est plus lente : environ une par seconde.</string>
+    <string name="pg_partage_notifs">Montrer mes notifications</string>
+    <string name="pg_partage_notifs_detail">La liste de tes notifications s\'ouvre dans la fenêtre de contrôle.</string>
+    <string name="pg_partage_notifs_acces">Pocketgeist : liste des notifications</string>
+    <string name="pg_avert_partage_notifs">Le texte de tes notifications, messages compris, sera envoyé à tes autres appareils quand ils ouvrent la liste. Android te demande ensuite de donner cet accès à Pocketgeist.</string>
     <string name="pg_partage_en_cours_titre_plusieurs">%1$s voient cet écran</string>
     <string name="pg_partage_separateur">" et "</string>
     <string name="pg_partage_demande_feuille_en_cours">C\'est un appareil de ton compte. Il verra l\'écran tout de suite. Tu peux arrêter depuis la notification.</string>

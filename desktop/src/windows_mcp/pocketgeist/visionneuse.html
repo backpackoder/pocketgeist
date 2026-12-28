@@ -34,6 +34,7 @@
   [hidden] { display: none !important; }
   footer button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 1px; font-size: 11.5px; padding: 4px 2px; }
   footer button .ic { font-size: 18px; line-height: 1.1; }
+  svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
   footer button .lb { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #arreter { background: transparent; border: 1.5px solid var(--danger); color: #ffb4b6; flex: none; }
   #feuille { position: fixed; left: 0; right: 0; bottom: 0; background: var(--barre); border-radius: 18px 18px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); transform: translateY(105%); transition: transform .22s ease; box-shadow: 0 -8px 30px #0008; }
@@ -43,6 +44,21 @@
   #feuille .actions { display: flex; gap: 8px; margin-top: 10px; }
   #feuille .actions button { flex: 1; }
   #feuille .plein { background: var(--accent); color: #fff; }
+  #notifs { position: fixed; left: 0; right: 0; bottom: 0; max-height: 78%; display: flex; flex-direction: column; background: var(--barre); border-radius: 18px 18px 0 0; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); transform: translateY(105%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; box-shadow: 0 -8px 30px #0008; }
+  #notifs.ouverte { transform: none; visibility: visible; transition: transform .22s ease; }
+  #notifs .haut { display: flex; align-items: center; justify-content: space-between; font-weight: 600; padding-left: 4px; margin-bottom: 8px; }
+  #n-liste { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+  #n-liste .vide { color: var(--doux); text-align: center; padding: 24px 0 32px; }
+  .notif { display: flex; gap: 6px; flex: none; max-height: 220px; overflow: hidden; transition: opacity .18s, max-height .22s ease, margin .22s ease; }
+  .notif.partie { opacity: 0; max-height: 0; margin-top: -6px; pointer-events: none; }
+  .notif .corps { flex: 1; min-width: 0; display: block; text-align: left; padding: 9px 12px; }
+  .notif .corps:disabled { opacity: 1; cursor: default; }
+  .notif .corps > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .notif .meta { color: var(--doux); font-size: 12px; white-space: nowrap; }
+  .notif .t { font-weight: 600; white-space: nowrap; }
+  .notif .x { font-size: 14px; display: -webkit-box !important; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: pre-line; overflow-wrap: anywhere; }
+  .notif .effacer { flex: none; width: 48px; }
+  @media (min-width: 700px) { #notifs { left: auto; right: 16px; bottom: 76px; width: 420px; border-radius: 18px; transform: translateY(20px); opacity: 0; transition: transform .22s ease, opacity .2s, visibility 0s .22s; } #notifs.ouverte { opacity: 1; transition: transform .22s ease, opacity .2s; } }
   #voile { position: fixed; inset: 0; background: #0007; opacity: 0; pointer-events: none; transition: opacity .2s; }
   #voile.ouvert { opacity: 1; pointer-events: auto; }
 </style>
@@ -60,7 +76,7 @@
   <button type="button" data-touche="retour"><span class="ic">◀</span><span class="lb" data-t="retour"></span></button>
   <button type="button" data-touche="accueil"><span class="ic">⬤</span><span class="lb" data-t="accueil"></span></button>
   <button type="button" data-touche="recents"><span class="ic">▣</span><span class="lb" data-t="recents"></span></button>
-  <button type="button" data-touche="notifications"><span class="ic">🔔</span><span class="lb" data-t="notifications"></span></button>
+  <button type="button" data-touche="notifications"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15zM10 21h4"/></svg></span><span class="lb" data-t="notifications"></span></button>
   <button type="button" data-ecrire><span class="ic">⌨</span><span class="lb" data-t="ecrire"></span></button>
 </footer>
 <footer id="barre-pc" hidden>
@@ -71,6 +87,10 @@
   <button type="button" data-ecrire><span class="ic">⌨</span><span class="lb" data-t="ecrire"></span></button>
 </footer>
 <div id="voile"></div>
+<div id="notifs">
+  <div class="haut"><span id="n-titre"></span><button type="button" id="n-fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span id="n-t-fermer"></span></button></div>
+  <div id="n-liste"></div>
+</div>
 <div id="feuille">
   <div class="titre" id="f-titre"></div>
   <textarea id="texte"></textarea>
@@ -85,6 +105,7 @@ const TEXTES = {
     coupe: "Liaison coupée", coupe_d: "L'appareil ne répond plus. Il est peut-être hors ligne.", reessayer: "Réessayer",
     fluide: "Image fluide", lent: "Image toutes les secondes environ", sans_pilotage: "Image seulement : le pilotage n'est pas activé sur l'appareil",
     f_titre: "Écrire dans le champ sélectionné", annuler: "Annuler", envoyer: "Envoyer",
+    n_titre: "Notifications", n_vide: "Aucune notification.", n_effacer: "Effacer",
     echap: "Échap", demarrer: "Démarrer", fenetres: "Fenêtres", bureau: "Bureau" },
   en: { arreter: "Stop", fermer: "Close", retour: "Back", accueil: "Home", recents: "Apps", notifications: "Alerts", ecrire: "Type",
     connexion: "Connecting to the device…", attente: "Request sent", attente_d: "Accept on the device to see its screen.",
@@ -92,6 +113,7 @@ const TEXTES = {
     coupe: "Connection lost", coupe_d: "The device no longer responds. It may be offline.", reessayer: "Try again",
     fluide: "Smooth picture", lent: "About one picture per second", sans_pilotage: "View only: control is not enabled on the device",
     f_titre: "Type into the selected field", annuler: "Cancel", envoyer: "Send",
+    n_titre: "Notifications", n_vide: "No notifications.", n_effacer: "Clear",
     echap: "Esc", demarrer: "Start", fenetres: "Windows", bureau: "Desktop" },
   es: { arreter: "Detener", fermer: "Cerrar", retour: "Atrás", accueil: "Inicio", recents: "Apps", notifications: "Avisos", ecrire: "Escribir",
     connexion: "Conectando con el dispositivo…", attente: "Solicitud enviada", attente_d: "Acepta en el dispositivo para ver su pantalla.",
@@ -99,6 +121,7 @@ const TEXTES = {
     coupe: "Conexión perdida", coupe_d: "El dispositivo ya no responde. Puede estar sin conexión.", reessayer: "Reintentar",
     fluide: "Imagen fluida", lent: "Una imagen por segundo aproximadamente", sans_pilotage: "Solo imagen: el control no está activado en el dispositivo",
     f_titre: "Escribir en el campo seleccionado", annuler: "Cancelar", envoyer: "Enviar",
+    n_titre: "Notificaciones", n_vide: "No hay notificaciones.", n_effacer: "Borrar",
     echap: "Esc", demarrer: "Inicio", fenetres: "Ventanas", bureau: "Escritorio" },
 };
 const langue = (navigator.language || "fr").slice(0, 2);
@@ -106,8 +129,9 @@ const T = TEXTES[langue] || TEXTES.en;
 document.documentElement.lang = TEXTES[langue] ? langue : "en";
 const $ = (id) => document.getElementById(id);
 document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = T[e.dataset.t]; });
-$("t-arreter").textContent = T.arreter; $("f-titre").textContent = T.f_titre; $("t-annuler").textContent = T.annuler; $("t-envoyer").textContent = T.envoyer;
+$("t-arreter").textContent = T.arreter; $("n-titre").textContent = T.n_titre; $("n-t-fermer").textContent = T.fermer; $("f-titre").textContent = T.f_titre; $("t-annuler").textContent = T.annuler; $("t-envoyer").textContent = T.envoyer;
 
+let direct = false, notifs = false;   // ce que sait faire l'appareil regardé
 let ws = null, pilotage = true, fini = false, genre = "telephone", recue = 0, dessinee = 0;
 const image = $("image");
 
@@ -131,7 +155,7 @@ function etatFini(oui) {
   $("barre-pc").hidden = oui || genre !== "pc"; $("barre-telephone").hidden = oui || genre === "pc";
   $("t-arreter").textContent = oui ? T.fermer : T.arreter;
   $("arreter").hidden = oui && !PEUT_FERMER;
-  if (oui) { image.style.display = "none"; $("mode").textContent = ""; feuille(false); }
+  if (oui) { image.style.display = "none"; $("mode").textContent = ""; feuille(false); voirNotifs(false); }
 }
 /** Ferme la fenêtre ; si le navigateur le refuse, la page reste sur son message, sans bouton qui ne ferait rien. */
 function fermer() { if (PONT) PONT.fermer(); else window.close(); setTimeout(() => { $("arreter").hidden = true; }, 400); }
@@ -204,13 +228,14 @@ function connecter() {
     let m = {}; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === "attente") message(T.attente, T.attente_d, true, false);
     else if (m.type === "info") {
-      pilotage = m.pilotage !== false; direct = m.direct === true;
+      pilotage = m.pilotage !== false; direct = m.direct === true; notifs = m.notifs === true; if (!notifs && $("notifs").classList.contains("ouverte")) voirNotifs(false);
       genre = m.genre === "pc" ? "pc" : "telephone";
       $("barre-pc").hidden = genre !== "pc"; $("barre-telephone").hidden = genre === "pc";
       $("nom").textContent = m.nom || "Pocketgeist";
       $("mode").textContent = !pilotage ? T.sans_pilotage : m.mode === "fluide" ? T.fluide : T.lent;
       boutons(pilotage);
-    } else if (m.type === "refus") {
+    } else if (m.type === "notifs") dessinerNotifs(m.liste || []);
+    else if (m.type === "refus") {
       fini = true; etatFini(true);
       if (m.raison === "sans_reponse") message(T.sans_reponse, T.sans_reponse_d, false, true); else message(T.refus, T.refus_d, false, true);
     }
@@ -228,7 +253,7 @@ function position(e) {
 }
 let debut = null;
 // un téléphone récent suit le doigt pendant qu'il bouge (« direct ») : au plus un message toutes les 25 ms
-let direct = false, suivi = null;
+let suivi = null;
 function dansImage(e) { const r = image.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; }
 function suivre(e) {
   suivi.point = dansImage(e);
@@ -273,8 +298,54 @@ $("ecran").addEventListener("wheel", (e) => {
   }, 120);
 }, { passive: false });
 
-document.querySelectorAll("[data-touche]").forEach((b) => b.addEventListener("click", () => envoyer({ type: "touche", nom: b.dataset.touche })));
+document.querySelectorAll("[data-touche]").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.touche === "notifications" && notifs) voirNotifs(true); else envoyer({ type: "touche", nom: b.dataset.touche });
+}));
+
+// dans l'appli Android, le bouton retour ferme d'abord la feuille ouverte (pas dans un navigateur : une page avec un
+// historique n'a plus le droit de fermer sa fenêtre)
+let etage = false;
+function retourAndroid(ouvrir) {
+  if (!PONT || ouvrir === etage) return;
+  etage = ouvrir;
+  if (ouvrir) history.pushState(1, ""); else history.back();
+}
+window.addEventListener("popstate", () => { if (etage) { etage = false; feuille(false); voirNotifs(false); } });
+
+// ---- la liste des notifications du téléphone regardé, s'il l'a permise ; sinon « Notifs » ouvre son volet
+function voirNotifs(ouvrir) {
+  if (ouvrir === $("notifs").classList.contains("ouverte")) return;
+  retourAndroid(ouvrir);
+  if (ouvrir) $("n-liste").replaceChildren();
+  $("notifs").classList.toggle("ouverte", ouvrir); $("voile").classList.toggle("ouvert", ouvrir);
+  envoyer({ type: "notifs", voir: ouvrir });
+}
+function heure(ms) {
+  const d = new Date(ms), h = d.toLocaleTimeString(langue, { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString(langue, { day: "numeric", month: "short" }) + " " + h;
+}
+function dessinerNotifs(liste) {
+  const boite = $("n-liste"), place = boite.scrollTop;
+  boite.replaceChildren(...liste.map((n) => {
+    const l = document.createElement("div"); l.className = "notif";
+    const c = document.createElement("button"); c.type = "button"; c.className = "corps"; c.disabled = !n.ouvrable;
+    for (const [k, v] of [["meta", n.appli + " · " + heure(n.quand)], ["t", n.titre], ["x", n.texte]]) if (v) { const s = document.createElement("span"); s.className = k; s.textContent = v; c.append(s); }
+    c.onclick = () => { envoyer({ type: "notif_ouvrir", cle: n.cle }); voirNotifs(false); };
+    l.append(c);
+    if (n.effacable) {
+      const x = document.createElement("button"); x.type = "button"; x.className = "effacer"; x.title = T.n_effacer; x.setAttribute("aria-label", T.n_effacer);
+      x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+      x.onclick = () => { l.classList.add("partie"); envoyer({ type: "notif_effacer", cle: n.cle }); };
+      l.append(x);
+    }
+    return l;
+  }));
+  if (!liste.length) { const v = document.createElement("div"); v.className = "vide"; v.textContent = T.n_vide; boite.append(v); }
+  boite.scrollTop = place;
+}
+$("n-fermer").addEventListener("click", () => voirNotifs(false));
 function feuille(ouvrir) {
+  if (ouvrir !== $("feuille").classList.contains("ouverte")) retourAndroid(ouvrir);
   $("feuille").classList.toggle("ouverte", ouvrir); $("voile").classList.toggle("ouvert", ouvrir);
   if (ouvrir) setTimeout(() => $("texte").focus(), 200); else $("texte").blur();
 }
@@ -286,7 +357,7 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   envoyer({ type: "cle", cle: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
 });
-$("voile").addEventListener("click", () => feuille(false));
+$("voile").addEventListener("click", () => { feuille(false); voirNotifs(false); });
 $("f-annuler").addEventListener("click", () => feuille(false));
 $("f-envoyer").addEventListener("click", () => { const t = $("texte").value; if (t) envoyer({ type: "texte", texte: t }); $("texte").value = ""; feuille(false); });
 $("arreter").addEventListener("click", () => {

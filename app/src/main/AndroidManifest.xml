@@ -161,6 +161,16 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Pocketgeist : la liste des notifications dans la fenêtre de contrôle, seulement si la personne donne cet accès -->
+        <service
+            android:name=".service.NotificationsService"
+            android:label="@string/pg_partage_notifs_acces"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".input.PocketgeistKeyboardIME"
             android:label="@string/keyboard_name"
