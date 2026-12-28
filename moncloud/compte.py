@@ -77,7 +77,13 @@ class Compte:
     def _avec_compte(self, chemin, corps):
         if not self._inscrire():
             return {"erreur": "reseau"}
-        return self._appel(chemin, corps)
+        r = self._appel(chemin, corps)
+        if r.get("erreur") == "inconnu":   # fiche effacée du connecteur (jamais reliée pendant 30 jours) : inscription à neuf
+            self._ecrire({})
+            if not self._inscrire():
+                return {"erreur": "reseau"}
+            r = self._appel(chemin, corps)
+        return r
 
     def code(self, email, langue=""):
         return self._avec_compte("/compte/code", {"email": str(email).strip()[:254], "langue": str(langue)[:2]})

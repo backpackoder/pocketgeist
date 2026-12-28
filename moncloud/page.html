@@ -1238,7 +1238,7 @@ const TA = {
     nav_n: n => 'Session ' + n, tel_n: n => 'Téléphone ' + n, creation: 'Création en cours…',
     d_vierge: 'Aucun compte connecté.', d_copie: 'La session principale se ferme quelques secondes, le temps de la copie.',
     d_tel_vierge: 'Un Android neuf.', d_tel_copie: 'Les mêmes applis et comptes que le principal (il doit être éteint).',
-    tel_unique: 'Un seul téléphone sur ce serveur : son noyau n\'a qu\'un jeu binder pour Android. Avec binderfs (noyau Linux récent), chaque téléphone a le sien.',
+    tel_unique: 'Ce serveur ne peut faire tourner qu\'un téléphone.',
     q_supprimer: n => 'Supprimer « ' + n + ' » ? Ses données (connexions aux sites, ou applis et comptes) sont effacées ; les téléchargements partagés restent.',
     nom: 'Nom', enregistrer: 'Enregistrer', oui: 'Supprimer', non: 'Annuler',
     e: { base_allumee: 'Quelqu\'un se sert de la session principale : elle ne se copie pas pendant ce temps.', trop: 'Huit au plus par genre.',
@@ -1252,7 +1252,7 @@ const TA = {
     nav_n: n => 'Session ' + n, tel_n: n => 'Phone ' + n, creation: 'Creating…',
     d_vierge: 'No account signed in.', d_copie: 'The main session closes for a few seconds during the copy.',
     d_tel_vierge: 'A brand-new Android.', d_tel_copie: 'The same apps and accounts as the main one (it must be off).',
-    tel_unique: 'Only one phone on this server: its kernel has a single binder set for Android. With binderfs (recent Linux kernel), each phone gets its own.',
+    tel_unique: 'This server can only run one phone.',
     q_supprimer: n => 'Delete “' + n + '”? Its data (sign-ins to websites, or apps and accounts) is erased; shared downloads stay.',
     nom: 'Name', enregistrer: 'Save', oui: 'Delete', non: 'Cancel',
     e: { base_allumee: 'Someone is using the main session: it cannot be copied meanwhile.', trop: 'Eight at most of each kind.',
@@ -1266,7 +1266,7 @@ const TA = {
     nav_n: n => 'Sesión ' + n, tel_n: n => 'Teléfono ' + n, creation: 'Creando…',
     d_vierge: 'Ninguna cuenta conectada.', d_copie: 'La sesión principal se cierra unos segundos durante la copia.',
     d_tel_vierge: 'Un Android nuevo.', d_tel_copie: 'Las mismas apps y cuentas que el principal (debe estar apagado).',
-    tel_unique: 'Un solo teléfono en este servidor: su núcleo solo tiene un juego binder para Android. Con binderfs (núcleo Linux reciente), cada teléfono tiene el suyo.',
+    tel_unique: 'Este servidor solo puede tener un teléfono.',
     q_supprimer: n => '¿Eliminar «' + n + '»? Se borran sus datos (sesiones, o apps y cuentas); las descargas compartidas se quedan.',
     nom: 'Nombre', enregistrer: 'Guardar', oui: 'Eliminar', non: 'Cancelar',
     e: { base_allumee: 'Alguien usa la sesión principal: no se puede copiar mientras tanto.', trop: 'Ocho como máximo de cada tipo.',
@@ -1431,7 +1431,7 @@ function supprimerAppareil(id) {
   question(ta('supprimer'), ta('q_supprimer', nomAppareil(id)), [['corbeille', ta('oui'), 'danger', async () => {
     if (SEUL && !surListe) montrerListe();
     if (vue === id) choisirVue(estTel(id) ? 'telephone' : 'navigateur');
-    const r = await apiCopies('supprimer', { id }); if (r.navigateur) afficher(r); else erreur(r);
+    const r = await apiCopies('supprimer', { id }); if (r.navigateur) afficher(r); erreur(r);
   }], ['non', ta('non')]]);
 }
 $('vue-plus').onclick = ouvrirAppareils;

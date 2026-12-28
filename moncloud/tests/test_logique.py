@@ -473,6 +473,14 @@ class Gestes(unittest.TestCase):
             f = L.FiltreGestes("navigateur", lambda: True)
             self.assertEqual(b"".join(f.lire(flux[i:i + pas]) for i in range(0, len(flux), pas)), flux, pas)
 
+    def test_un_geste_coupe_en_morceaux_ne_passe_pas(self):
+        import gzip, os as _os
+        T, gz = self.trame, gzip.compress(b"cw," + b"a" * 90)
+        for flux in (T(b"k", 1, False) + T(b"d,65", 0), T(b"", 1, False) + T(b"kd,65", 0), T(b"\x05" + gz[:40], 2, False) + T(gz[40:], 0),
+                     T(b"\x05" + gzip.compress(b"cw," + _os.urandom(1 << 21)), 2)):
+            self.assertEqual(L.FiltreGestes("navigateur", lambda: False).lire(flux), b"")
+            self.assertEqual(L.FiltreGestes("navigateur", lambda: True).lire(flux), flux)
+
     def test_adresse_avec_cle(self):
         self.assertEqual(L.sans_cle("/ecran/~" + "a" * 16 + "/x?y=1", "/ecran"), ("/ecran/x?y=1", "a" * 16))
         self.assertEqual(L.sans_cle("/ecran/x", "/ecran"), ("/ecran/x", ""))

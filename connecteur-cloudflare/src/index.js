@@ -28,7 +28,7 @@ const RETOURS = [
 /** L'IA à qui appartient cette adresse de retour, ou "" si elle n'est pas permise. */
 export function iaDuRetour(uri) { const u = String(uri || ""); return (RETOURS.find(([, re]) => re.test(u)) || [""])[0]; }
 const DUREE_DEMANDE = 300; // une demande de connexion attend la réponse du téléphone 5 minutes
-const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5;
+const DUREE_CODE = 120, DUREE_AUTORISATION = 300, DUREE_ACCES = 3600, DUREE_RENOUV = 90 * 86400, ESSAIS_MAX = 5, LOT_MAX = 20;
 const APPELS_MINUTE = 240;
 const ECHECS_GLOBAL = 30, ECHECS_IP = 10, INSCRIPTIONS_IP = 30;
 // Comptes Pocketgeist (16/12/2026) : un e-mail et un code reçu par mail relient les appareils d'une même personne.
@@ -256,12 +256,12 @@ export default {
       // --- OAuth
       if (p === "/register" && req.method === "POST") {
         const d = await req.json().catch(() => ({}));
-        const retours = (d.redirect_uris || []).filter((r) => iaDuRetour(r)).slice(0, 10);
+        const retours = (Array.isArray(d?.redirect_uris) ? d.redirect_uris : []).filter((r) => typeof r === "string" && iaDuRetour(r)).slice(0, 10);
         if (!retours.length) return json({ error: "invalid_redirect_uri", error_description: "Applis permises : " + RETOURS.map(([n]) => n).join(", ") }, 400);
         const r = await rpc(registre(env), "/client", { redirect_uris: retours, client_name: iaDuRetour(retours[0]), ip: reseau(req) });
         if (r.trop) return json({ error: "too_many_requests" }, 429);
         return json({ client_id: r.client_id, redirect_uris: retours, token_endpoint_auth_method: "none",
-          grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: d.client_name || "" }, 201);
+          grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], client_name: String(d.client_name || "").slice(0, 80) }, 201);
       }
       if (p === "/authorize") return autoriser(req, env, url);
       if (p === "/authorize/etat") {
@@ -289,6 +289,8 @@ export default {
         let msg;
         try { msg = await req.json(); } catch { return json({ jsonrpc: "2.0", error: { code: -32700, message: "JSON invalide" } }, 400); }
         const lot = Array.isArray(msg) ? msg : [msg];
+        // chaque appel compte dans la limite par minute : un lot ne sert pas à la contourner
+        if (lot.length > LOT_MAX || lot.some((m) => !m || typeof m !== "object")) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Lot refusé" } }, 400);
         // une session MCP par conversation : l'identifiant est donné à l'initialisation et renvoyé ensuite par le client
         const init = lot.some((m) => m && m.method === "initialize");
         const sessionMcp = init ? aleatoire(12) : (req.headers.get("mcp-session-id") || "");
@@ -339,7 +341,7 @@ async function codeCompte(env, req, brut, lang, auth) {
 }
 async function demanderCode(env, req, brut, lang, auth) {
   const r = await codeCompte(env, req, brut, lang, auth);
-  if (!r.ok) return json({ erreur: r.raison }, { adresse: 400, trop: 429, envoi: 502 }[r.raison] || 401);
+  if (!r.ok) return json({ erreur: r.raison }, { adresse: 400, trop: 429, envoi: 502, inconnu: 410 }[r.raison] || 401);
   return json({ ok: true, compte: r.compte, expire_s: DUREE_CODE_COMPTE });
 }
 
@@ -413,7 +415,7 @@ if(r.fin){clearInterval(i);const a=document.getElementById("att");a.className="e
 async function autoriser(req, env, url) {
   const params = req.method === "POST" ? Object.fromEntries(new URLSearchParams(await req.text())) : Object.fromEntries(url.searchParams);
   const { code_tel, email, code_compte, ...p } = params;
-  if (p.response_type !== "code" || !iaDuRetour(p.redirect_uri) || p.code_challenge_method !== "S256" || !p.code_challenge)
+  if (p.response_type !== "code" || !iaDuRetour(p.redirect_uri) || p.code_challenge_method !== "S256" || !p.code_challenge || Object.values(p).some((v) => v.length > 2000))
     return html("Demande refusée : cette appli d'IA n'est pas reconnue par Pocketgeist.", 400);
   const cli = await rpc(registre(env), "/client_lire", { client_id: p.client_id });
   if (!cli.ok || !cli.redirect_uris.includes(p.redirect_uri)) return html("Client inconnu.", 400);
@@ -506,6 +508,14 @@ export class Registre {
   // suffisent pas (n'importe qui peut créer des clients) : au plus ECHECS_GLOBAL codes faux par minute pour tout le
   // connecteur, et ECHECS_IP par adresse en 10 minutes sur la page de connexion ; au-delà, refus le temps que ça passe.
   // Les compteurs sont dans le stockage (01/12/2026) : un redémarrage du connecteur ne les remet plus à zéro.
+  /** Le nombre d'essais de ce client ou de cette connexion ; oublié 10 minutes après le premier. */
+  essai(cle) {
+    const t = Date.now();
+    for (const [k, v] of this.essais) if (t - v.depuis > 600_000) this.essais.delete(k);
+    const e = this.essais.get(cle) || { n: 0, depuis: t };
+    e.n++; this.essais.set(cle, e);
+    return e.n;
+  }
   async bloque(ip) { return limiteAtteinte(this.s, ip, Date.now()); }
   async echec(ip) { return noterEchec(this.s, ip, Date.now()); }
   async nouveauGroupe(app, g = aleatoire(16)) {
@@ -717,8 +727,7 @@ export class Registre {
         return json({ ok: true, nom: g.nom });
       }
       case "/echanger_code": {
-        const n = (this.essais.get(d.client_id) || 0) + 1;
-        this.essais.set(d.client_id, n);
+        const n = this.essai(d.client_id);
         if (n > ESSAIS_MAX || await this.bloque(d.ip)) return json({ ok: false, trop: true });
         const c = await this.s.get("code:" + d.code);
         if (!c || c.expire < maintenant) { await this.echec(d.ip); return json({ ok: false }); }
@@ -779,7 +788,7 @@ export class Registre {
       }
       // --- comptes Pocketgeist : codes envoyés par mail, appareils rattachés au compte
       case "/compte_code": {
-        if (!d.sans_appareil && !(await okApp())) return json({ ok: false });
+        if (!d.sans_appareil && !(await okApp())) return json({ ok: false, ...((await this.s.get("app:" + d.id)) ? {} : { raison: "inconnu" }) }); // l'appli se réinscrit
         if (!d.email_h) return json({ ok: false, raison: "adresse" });
         if (!(await envoiPermis(this.s, "adresse:" + d.email_h, ENVOIS_ADRESSE_H, 3600_000)) ||
             !(await envoiPermis(this.s, "ip:" + (await empreinte(d.ip || "")), ENVOIS_IP_H, 3600_000)) ||
@@ -869,8 +878,7 @@ export class Registre {
       // --- une connexion (un ajout du connecteur dans l'appli Claude) = un ou plusieurs appareils reliés
       case "/groupe": return json({ appareils: await this.appareilsDe(d.groupe) });
       case "/relier": {
-        const cle = "g:" + d.groupe, n = (this.essais.get(cle) || 0) + 1;
-        this.essais.set(cle, n);
+        const cle = "g:" + d.groupe, n = this.essai(cle);
         if (n > ESSAIS_MAX || await this.bloque("")) return json({ ok: false, trop: true });
         const c = await this.s.get("code:" + String(d.code || "").replace(/\s/g, ""));
         if (!c || c.expire < maintenant) { await this.echec(""); return json({ ok: false }); }
@@ -959,7 +967,7 @@ export class Appareil {
   }
   async webSocketMessage(ws, message) {
     let d; try { d = JSON.parse(message); } catch { return; }
-    const ok = this.attente.get(d.id);
+    const ok = d && this.attente.get(d.id);
     if (ok) { this.attente.delete(d.id); ok(d); }
   }
   async webSocketClose(ws, code) { try { ws.close(code, "fin"); } catch {} }
@@ -1466,7 +1474,9 @@ const MORCEAU = 512 * 1024; // un message WebSocket de Cloudflare fait au plus 1
 const ENTETES_RETIRES = ["cookie", "authorization", "host", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "x-forwarded-for", "x-real-ip", "x-pg-chemin", "x-pg-base", "x-pg-appareil"];
 
 export class Tunnel {
-  constructor(state) { this.state = state; this.s = state.storage; this.n = 1; this.reps = new Map(); this.ouvertures = new Map();
+  constructor(state) { this.state = state; this.s = state.storage; this.reps = new Map(); this.ouvertures = new Map();
+    // l'objet s'endort en gardant ses liaisons ouvertes : un numéro encore pris mélangerait deux écrans
+    this.n = 1 + Math.max(0, ...state.getWebSockets("v").flatMap((w) => state.getTags(w)).map((t) => +t.slice(1) || 0));
     // le « ping » de 30 s du kit est rendu sans réveiller l'objet (les trois clients ignorent ce texte)
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
   source() { return this.state.getWebSockets("source")[0]; }

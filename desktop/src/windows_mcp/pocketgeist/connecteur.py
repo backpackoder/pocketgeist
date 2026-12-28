@@ -159,7 +159,14 @@ def _appel_compte(chemin: str, corps: dict) -> dict:
     """Comme _appel, mais l'erreur du connecteur revient dans la réponse (« erreur » : adresse, code, trop, envoi…)."""
     try:
         inscrire()
-        return _appel(chemin, True, corps)
+        try:
+            return _appel(chemin, True, corps)
+        except urllib.error.HTTPError as e:
+            if e.code != 410:
+                raise
+            FICHIER.unlink(missing_ok=True)   # fiche effacée du connecteur (jamais reliée pendant 30 jours) : inscription à neuf
+            inscrire()
+            return _appel(chemin, True, corps)
     except urllib.error.HTTPError as e:
         try:
             return json.loads(e.read() or b"{}") or {"erreur": f"http {e.code}"}

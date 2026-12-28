@@ -161,6 +161,33 @@ class TestAjouter(unittest.TestCase):
             c.ajouter("telephone", "vierge", "", False, base_allumee=False)
         self.assertEqual(d.appels, [], "rien n'est créé quand c'est refusé")
 
+    def test_une_copie_ratee_est_une_erreur(self):
+        """La commande est lancée pour de vrai (sh) : une copie qui échoue le dit, des verrous absents ou présents non."""
+        import subprocess, tempfile
+        d = DockerFactice(BASE, self.distant())
+        CP.Copies(d, {}, lambda *a: None).ajouter("navigateur", "copie", "", False, base_allumee=False)
+        cmd = next(c for m, ch, c in d.appels if ch == "/containers/create")["Cmd"][-1]
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(t + "/de"); os.makedirs(t + "/vers"); open(t + "/de/a", "w").close(); open(t + "/de/SingletonLock", "w").close()
+            sh = lambda de: subprocess.run(["sh", "-c", cmd.replace("/de/", de + "/").replace("/vers", t + "/vers")], capture_output=True).returncode
+            self.assertEqual(sh(t + "/de"), 0)
+            self.assertEqual(os.listdir(t + "/vers"), ["a"])
+            self.assertNotEqual(sh(t + "/absent"), 0)
+
+    def test_une_session_vierge_part_d_un_volume_neuf(self):
+        d = DockerFactice(BASE, self.distant())
+        CP.Copies(d, {}, lambda *a: None).ajouter("navigateur", "vierge", "", False, base_allumee=False)
+        chemins = [(m, ch) for m, ch, _ in d.appels]
+        self.assertLess(chemins.index(("DELETE", "/volumes/kit_navigateur-2")), chemins.index(("POST", "/volumes/create")))
+
+    def test_un_effacement_refuse_n_est_pas_annonce_reussi(self):
+        d = DockerFactice(BASE, self.distant()); orig = d.requete
+        d.requete = lambda m, ch, corps=None, delai=60: (409, {}) if (m, ch) == ("DELETE", "/volumes/kit_navigateur-2") else orig(m, ch, corps, delai)
+        etat = {"extras": [{"id": "navigateur-2", "genre": "navigateur", "donnees": "kit_navigateur-2"}]}
+        with self.assertRaises(RuntimeError):
+            CP.Copies(d, etat, lambda *a: None).supprimer("navigateur-2")
+        self.assertEqual(len(etat["extras"]), 1, "la session reste dans la liste : on peut réessayer")
+
     def test_echec_annule_tout(self):
         d = DockerFactice(BASE, self.distant())
         orig = d.requete

@@ -60,3 +60,47 @@ test("inscriptions : 30 par adresse et par heure, puis refus ; une autre adresse
   assert.equal(await inscriptionPermise(s, "198.51.100.10", t + 100), true);
   assert.equal(await inscriptionPermise(s, "198.51.100.9", t + 3600_200), true, "une heure après");
 });
+
+// --- audit du 28/12/2026
+import { default as connecteur, Registre, Tunnel } from "../src/index.js";
+globalThis.WebSocketRequestResponsePair ??= class { };
+const registre = () => { const s = stockage(); s.getAlarm = async () => 1; s.setAlarm = async () => {}; return new Registre({ storage: s }); };
+const demander = async (o, chemin, corps) => (await o.fetch(new Request("https://interne" + chemin, { method: "POST", body: JSON.stringify(corps) }))).json();
+const envDe = (r) => ({ REGISTRE: { idFromName: (n) => n, get: () => ({ fetch: (u, i) => r.fetch(u instanceof Request ? u : new Request(u, i)) }) } });
+
+test("un écran resté ouvert garde son numéro quand le tunnel se réveille", () => {
+  const ouvertes = [["v", "v7"], ["v", "v3"]];
+  const etat = (l) => ({ storage: stockage(), setWebSocketAutoResponse() {}, getWebSockets: () => l, getTags: (w) => w });
+  assert.equal(new Tunnel(etat(ouvertes)).n, 8);
+  assert.equal(new Tunnel(etat([])).n, 1);
+});
+
+test("5 codes faux ne bloquent une connexion que 10 minutes", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+  const r = registre();
+  for (let i = 1; i <= 6; i++) assert.equal(r.essai("g:x"), i);
+  t.mock.timers.tick(600_001);
+  assert.equal(r.essai("g:x"), 1); assert.equal(r.essais.size, 1);
+});
+
+test("un lot d'appels trop grand ou mal formé est refusé, une inscription mal formée aussi", async () => {
+  const r = registre();
+  await r.s.put("groupe:g", { appareils: [], dernier: {} });
+  const { empreinteDe } = await import("node:crypto").then((c) => ({ empreinteDe: (x) => c.createHash("sha256").update(x).digest("hex") }));
+  await r.s.put("jeton:" + empreinteDe("J"), { groupe: "g", expire: Date.now() / 1000 + 100 });
+  const mcp = (corps) => connecteur.fetch(new Request("https://co.example/mcp", { method: "POST", headers: { authorization: "Bearer J" }, body: JSON.stringify(corps) }), envDe(r));
+  const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+  assert.equal((await mcp(ping)).status, 200);
+  assert.equal((await mcp(Array(20).fill(ping))).status, 200);
+  assert.equal((await mcp(Array(21).fill(ping))).status, 400);
+  assert.equal((await mcp(null)).status, 400); assert.equal((await mcp([null])).status, 400);
+  for (const corps of [null, { redirect_uris: "x" }, { redirect_uris: [5] }])
+    assert.equal((await connecteur.fetch(new Request("https://co.example/register", { method: "POST", body: JSON.stringify(corps) }), envDe(r))).status, 400);
+});
+
+test("un appareil dont la fiche a été effacée l'apprend et peut se réinscrire", async () => {
+  const r = registre();
+  assert.equal((await demander(r, "/compte_code", { id: "parti", secret: "s", email_h: "h" })).raison, "inconnu");
+  const a = await demander(r, "/inscrire", {});
+  assert.equal((await demander(r, "/compte_code", { id: a.appareil_id, secret: "faux", email_h: "h" })).raison, undefined);
+});

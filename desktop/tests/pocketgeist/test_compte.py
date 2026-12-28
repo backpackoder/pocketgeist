@@ -32,6 +32,23 @@ class TestCompte(unittest.TestCase):
         self.assertEqual(self.nom("LAPTOP-7F3K2A1", ""), "LAPTOP-7F3K2A1")
         self.assertEqual(self.nom("", ""), "PC")
 
+    def test_une_fiche_effacee_du_connecteur_se_refait(self):
+        """Inscrit, jamais relié pendant 30 jours : le connecteur a effacé la fiche ; se connecter au compte marche quand même."""
+        import io, tempfile, urllib.error
+        ids = []
+
+        def appel(chemin, auth, corps=None):
+            if len(ids) == 1:
+                raise urllib.error.HTTPError("x", 410, "", {}, io.BytesIO(b'{"erreur": "inconnu"}'))
+            return {"ok": True}
+
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t, "connecteur.bin"); f.write_text("vieux")
+            with mock.patch.object(C, "FICHIER", f), mock.patch.object(C, "_appel", side_effect=appel), \
+                    mock.patch.object(C, "inscrire", side_effect=lambda: ids.append(f.exists())):
+                self.assertEqual(C.compte_code("a@exemple.fr"), {"ok": True})
+        self.assertEqual(ids, [True, False], "l'ancien identifiant est oublié avant la nouvelle inscription")
+
     def appareils(self, nom):
         appels = []
 

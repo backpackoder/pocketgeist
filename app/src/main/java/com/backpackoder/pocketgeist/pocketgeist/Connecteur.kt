@@ -261,6 +261,15 @@ object Connecteur {
     /** Comme [appel], mais l'erreur du connecteur revient dans la réponse (« erreur » : adresse, code, trop, envoi…). */
     private fun appelCompte(c: Context, chemin: String, corps: JSONObject): JSONObject {
         inscrire(c)
+        val r = envoyerCompte(c, chemin, corps)
+        if (r.optString("erreur") != "inconnu") return r
+        // fiche effacée du connecteur (jamais reliée pendant 30 jours) : inscription à neuf, puis une seule nouvelle demande
+        prefs(c).edit().remove("id").remove("secret").apply()
+        inscrire(c)
+        return envoyerCompte(c, chemin, corps)
+    }
+
+    private fun envoyerCompte(c: Context, chemin: String, corps: JSONObject): JSONObject {
         val cn = URL(adresse(c) + chemin).openConnection() as HttpURLConnection
         try {
             cn.requestMethod = "POST"; cn.connectTimeout = 15_000; cn.readTimeout = 30_000; cn.doOutput = true

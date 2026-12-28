@@ -438,6 +438,42 @@ class Docker(unittest.TestCase):
         self.assertEqual([l["quoi"] for l in lignes[:2]], ["allume", "main_prise"])
         appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
 
+    def test_une_session_en_plus_ne_touche_ni_au_reglage_du_principal_ni_a_la_main_d_un_autre(self):
+        x = {"id": "navigateur-2", "genre": "navigateur", "nom": "", "mode": "vierge", "cree": 1, "donnees": "essai_navigateur-2"}
+        S.A.e["extras"].append(x); S.OCCUPE["navigateur-2"] = None; S.MARCHE["navigateur-2"] = "eteint"; avant = S.A.e["reglages"]["toujours"]
+        try:
+            S.A.e["reglages"]["toujours"] = True
+            with mock.patch.object(S, "eteindre", return_value=(True, "")):
+                self.assertEqual(appel("POST", "/api/eteindre", {"qui": "Anne", "appareil": "navigateur-2"}, BEARER)[0], 200)
+            self.assertTrue(S.A.e["reglages"]["toujours"])
+            appel("POST", "/api/main/prendre", {"qui": "Anne", "appareil": "navigateur-2"}, BEARER)
+            st, d, _ = appel("POST", "/api/copies/supprimer", {"qui": "Bob", "id": "navigateur-2"}, BEARER)
+            self.assertEqual((st, d["erreur"]), (409, "occupe"))
+            self.assertIn(x, S.A.e["extras"])
+        finally:
+            S.A.e["reglages"]["toujours"] = avant
+            S.A.e["extras"][:] = [e for e in S.A.e["extras"] if e is not x]; S.oublier("navigateur-2"); S.A.e["appareils"].pop("navigateur-2", None)
+
+    def test_l_historique_s_elague_malgre_une_ligne_abimee(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "HISTORIQUE", t + "/h"):
+            neuf = json.dumps({"t": int(time.time())}) + "\n"
+            with open(t + "/h", "w") as f:
+                f.write('{"t": 1}\n{"t": 17\n5\n' + neuf)
+            S.elaguer_historique()
+            self.assertEqual(open(t + "/h").read(), neuf)
+
+    def test_une_fiche_effacee_du_connecteur_se_refait(self):
+        import compte
+        with tempfile.TemporaryDirectory() as t:
+            c = compte.Compte(t); c._ecrire({"id": "vieux", "secret": "s"}); vus = []
+            def appel_(chemin, corps, auth=True):
+                vus.append((chemin, c._lire().get("id")))
+                if chemin == "/appareil/inscription": return {"appareil_id": "neuf", "secret": "s2"}
+                return {"ok": True} if c._lire()["id"] == "neuf" else {"erreur": "inconnu"}
+            c._appel = appel_
+            self.assertTrue(c.code("a@exemple.fr")["ok"])
+            self.assertEqual([v[1] for v in vus], ["vieux", None, "neuf"])
+
     def test_eteindre_refuse_si_un_autre_a_la_main(self):
         appel("POST", "/api/main/prendre", {"qui": "Anne"}, BEARER)
         ACTIONS.clear()

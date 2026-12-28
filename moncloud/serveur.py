@@ -107,10 +107,16 @@ def lire_historique(jours=14):
 
 def elaguer_historique():
     limite = time.time() - HISTORIQUE_JOURS * 86400
+    garde = []
     try:
-        with open(HISTORIQUE, encoding="utf-8") as f:
-            garde = [l for l in f if json.loads(l).get("t", 0) >= limite]
-    except (OSError, ValueError):
+        with open(HISTORIQUE, encoding="utf-8", errors="replace") as f:
+            for l in f:
+                try:
+                    if json.loads(l).get("t", 0) >= limite:
+                        garde.append(l)
+                except (ValueError, AttributeError, TypeError):   # une ligne abîmée (coupure de courant) s'en va
+                    continue
+    except OSError:
         return
     tmp = HISTORIQUE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -487,7 +493,8 @@ def surveiller():
                 elif quoi == "eteindre":
                     eteindre(app, "auto", "eteint_sans_usage")
             if time.time() - dernier_elagage > 86400:
-                elaguer_historique()
+                with VERROU:   # une ligne notée pendant ce temps serait perdue
+                    elaguer_historique()
                 dernier_elagage = time.time()
         except Exception as ex:   # la boucle ne doit jamais s'arrêter
             journal("surveillance :", repr(ex))
@@ -705,7 +712,7 @@ class Requete(BaseHTTPRequestHandler):
                 if m and m["qui"] != qui:
                     return self.repondre(409, {"erreur": "occupe", "qui": m["qui"], **resume()})
                 cle = L.REGLAGES_MARCHE[genre(app)][0]
-                if chemin == "/api/eteindre" and A.e["reglages"].get(cle):
+                if chemin == "/api/eteindre" and app in (NAV, TEL) and A.e["reglages"].get(cle):   # pas pour une session en plus
                     A.e["reglages"][cle] = False   # éteindre à la main retire « toujours allumé »
             ok, msg = eteindre(app, qui) if chemin == "/api/eteindre" else redemarrer(app, qui)
         elif chemin == "/api/main/essayer":   # prendre seulement si elle est libre (jamais une demande) : pour les IA
@@ -793,8 +800,15 @@ class Requete(BaseHTTPRequestHandler):
                 sauver()
                 return self.repondre(200, resume())
         if chemin == "/api/copies/supprimer":
+            qui = self.client(d) or "?"
+            with VERROU:   # comme pour éteindre : jamais sous les mains de quelqu'un d'autre
+                m = A.info(app).get("main")
+                if m and m["qui"] != qui:
+                    return self.repondre(409, {"erreur": "occupe", "qui": m["qui"], **resume()})
             if MARCHE.get(app) in ("allume", "demarrage"):
-                eteindre(app, self.client(d) or "?")
+                ok, msg = eteindre(app, qui)
+                if not ok:
+                    return self.repondre(500, {"erreur": msg})
             try:
                 COPIES.supprimer(app)
             except Exception as ex:

@@ -2,7 +2,7 @@
 """Pocketgeist Distant : entre l'IA et le navigateur de travail. L'IA ne parle jamais à Brave directement : elle passe
 ici, où s'appliquent les mêmes réglages que sur le téléphone (mots de passe, connexion, sites interdits), et où chaque
 action est écrite au journal (nom de l'action et réussite, jamais le contenu des pages ni le texte tapé)."""
-import base64, hashlib, hmac, json, os, queue, re, threading, time
+import base64, functools, hashlib, hmac, ipaddress, json, os, queue, re, socket, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -16,6 +16,7 @@ JETONS = [j for j in (JETON, os.environ.get("JETON_EN_PLUS", "")) if j]   # un s
 DOSSIER = os.environ.get("DOSSIER", "/donnees")
 REGLAGES = os.path.join(DOSSIER, "reglages.json")
 JOURNAL = os.path.join(DOSSIER, "journal.jsonl")
+JOURNAL_MAX = 2_000_000   # octets : au-delà, la moitié la plus ancienne s'efface
 DEFAUTS = {"mdp_ia": False, "connexion_ia": False, "envoi_ia": False, "sites_interdits": []}
 VOIR = os.environ.get("VOIR", "")
 NOM = os.environ.get("NOM", "")  # le nom que la personne donne à cet appareil (« NAS », « VPS »…), affiché par ses applis
@@ -56,7 +57,8 @@ def garde(annonce, ia):
             S["arret"] = 0.0
             raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
         if S["etat"] == "libre":
-            S.update(etat="demande", raison=(annonce or "").strip()[:220], ia=ia or "", annonces=[], reponse=None, pause=None)
+            S.update(etat="demande", raison=(annonce or "").strip()[:220], ia=ia or "", annonces=[], reponse=None, pause=None,
+                     messages=[])   # ce que la personne avait écrit à une IA d'avant ne va pas à celle-ci
             S["version"] += 1
             cv.notify_all()
         fin = time.time() + ATTENTE
@@ -221,6 +223,7 @@ def apercu_telephone(d):
         p = ctx.new_page()
         p.goto(adresse, wait_until="domcontentloaded", timeout=30000)
         p.wait_for_timeout(int(min(float(d.get("attendre") or 1.5), 10) * 1000))
+        site_permis(p.url)   # la page a pu renvoyer ailleurs
         r = p.evaluate(LIRE, "")
         image = p.screenshot(type="jpeg", quality=70, full_page=bool(d.get("toute_la_page")), timeout=15000)
         return {"titre": r.get("titre"), "adresse": r.get("adresse"), "texte": (r.get("texte") or "")[:6000],
@@ -260,7 +263,7 @@ def repondre_bulle(quoi, par="", texte=None):
             with cv:
                 S.setdefault("messages", []).append(t)
     elif quoi == "arret":
-        changer(etat="libre", pause=None, a_toi="", arret=time.time(), annonces=[], question=None)
+        changer(etat="libre", pause=None, a_toi="", arret=time.time(), annonces=[], question=None, messages=[])
         fin_seance()
 
 
@@ -365,9 +368,22 @@ def reglages():
         return dict(DEFAUTS)
 
 
+verrou_journal = threading.Lock()
+
+
 def noter(action, ok, erreur=None):
-    with open(JOURNAL, "a") as f:
-        f.write(json.dumps({"t": int(time.time()), "action": action, "ok": ok, "erreur": erreur}) + "\n")
+    with verrou_journal:
+        with open(JOURNAL, "a") as f:
+            f.write(json.dumps({"t": int(time.time()), "action": action, "ok": ok, "erreur": erreur}) + "\n")
+            taille = f.tell()
+        if taille > JOURNAL_MAX:
+            with open(JOURNAL, "rb") as f:
+                f.seek(taille // 2)
+                f.readline()   # jamais une ligne coupée
+                fin = f.read()
+            with open(JOURNAL + ".tmp", "wb") as f:
+                f.write(fin)
+            os.replace(JOURNAL + ".tmp", JOURNAL)
 
 
 def page():
@@ -389,26 +405,42 @@ def page():
     return p
 
 
-def hote_interne(hote):
-    """L'adresse vise ce serveur lui-même (outils de débogage du navigateur, écran, serveur de Pocketgeist) ou les
-    métadonnées du nuage : jamais pour l'IA (01/12/2026, relecture de sécurité). Le réseau local reste permis."""
-    import ipaddress
-    import socket
-    if not hote or hote in ("localhost", "localhost.localdomain", "ip6-localhost", "metadata.google.internal") or hote.endswith(".localhost"):
-        return bool(hote)
+NOMS_DU_KIT = re.compile(r"(navigateur|telephone|distant|distant-navigateur)(-\d{1,2})?|ecran-telephone|moncloud")
+
+
+def adresses_ip(hote):
     try:
-        ips = {i[4][0] for i in socket.getaddrinfo(hote, None)}
-    except OSError:
+        return {i[4][0].split("%")[0] for i in socket.getaddrinfo(hote, None)}
+    except (OSError, UnicodeError):
+        return set()
+
+
+@functools.lru_cache(maxsize=2)
+def adresses_du_kit(_minute):
+    """Les adresses des programmes du kit dans leur réseau : l'écran du navigateur (port 3000) et celui du téléphone
+    (port 8000) n'y demandent aucun jeton. Relues chaque minute."""
+    return set().union(*(adresses_ip(n) for n in (socket.gethostname(), "navigateur", "telephone", "ecran-telephone", "moncloud")))
+
+
+def hote_interne(hote):
+    """L'adresse vise ce serveur lui-même (outils de débogage du navigateur, écran, serveur de Pocketgeist), un programme
+    du kit ou les métadonnées du nuage : jamais pour l'IA (01/12/2026, 28/12/2026). Le réseau local reste permis."""
+    hote = hote.rstrip(".")
+    if not hote:
         return False
+    if hote in ("localhost", "localhost.localdomain", "ip6-localhost", "metadata.google.internal") or hote.endswith(".localhost") or NOMS_DU_KIT.fullmatch(hote):
+        return True
+    ips = adresses_ip(hote)
     for ip in ips:
-        a = ipaddress.ip_address(ip.split("%")[0])
-        if a.is_loopback or a.is_unspecified or a.is_link_local or (a.version == 6 and a.ipv4_mapped and (a.ipv4_mapped.is_loopback or a.ipv4_mapped.is_link_local)):
+        a = ipaddress.ip_address(ip)
+        a = getattr(a, "ipv4_mapped", None) or a
+        if a.is_loopback or a.is_unspecified or a.is_link_local:
             return True
-    return False
+    return bool(ips & adresses_du_kit(int(time.time() // 60)))
 
 
 def site_permis(adresse):
-    hote = (urlparse(adresse).hostname or "").lower()
+    hote = (urlparse(adresse).hostname or "").lower().rstrip(".")
     if hote_interne(hote):
         raise Refus("SITE_PROTEGE: cette adresse vise le serveur du navigateur lui-même (ou ses métadonnées) : jamais pour l'IA.")
     for s in reglages()["sites_interdits"]:
@@ -417,13 +449,22 @@ def site_permis(adresse):
             raise Refus(f"SITE_PROTEGE: {hote} est interdit à l'IA. Propose de l'autoriser, ou demande à la personne de le faire.")
 
 
+def adresse_permise(adresse):
+    """Une adresse que l'IA veut ouvrir : une page web permise, jamais file:// (fichiers du serveur) ni chrome://."""
+    if urlparse(adresse).scheme not in ("http", "https"):
+        raise Refus("SITE_PROTEGE: seules les adresses http:// et https:// s'ouvrent.")
+    site_permis(adresse)
+
+
 def lire(p):
     """La page et ses cadres intégrés (iframes) : chaque élément a un numéro, « 2.15 » pour le 15e du cadre 2."""
+    site_permis(p.url)   # un clic ou une redirection a pu mener à un site interdit
     r = p.evaluate(LIRE, "")
     for i, f in enumerate(p.frames):
         if i == 0 or f.is_detached():
             continue
         try:
+            site_permis(f.url)
             c = f.evaluate(LIRE, str(i))
         except Exception:
             continue
@@ -548,6 +589,13 @@ def element_actif(p):
     return e
 
 
+TOUCHES_NEUTRES = r"Enter|Return|Tab|Escape|Page(Up|Down)|Arrow\w+|Home|End|Backspace|Delete|F\d{1,2}"   # n'écrivent rien
+
+
+def mot_de_passe(e):
+    return e is not None and bool(e.evaluate("e => ((e.tagName === 'LABEL' && e.control) || e).type === 'password'"))
+
+
 def verifier_entree(p, r, espace=False):
     """Entrée (touche, ou retour à la ligne tapé) : elle vaut un clic sur le bouton qui a le focus, valide un formulaire, ou
     envoie un message. Permise dans un champ de recherche, et partout où rien ne s'envoie."""
@@ -608,13 +656,12 @@ def faire(action, d):
         t = decrire(action, d, p)
         if t:
             annoncer(t)
-    site_permis(p.url)
+    if action not in ("ouvrir", "nouvel_onglet", "onglets", "onglet", "fermer_onglet", "retour"):   # partir d'un site interdit reste possible
+        site_permis(p.url)
     r = reglages()
     if action == "ouvrir":
-        if urlparse(str(d["adresse"])).scheme not in ("http", "https"):  # ni file:// (fichiers du serveur), ni chrome://
-            raise Refus("SITE_PROTEGE: seules les adresses http:// et https:// s'ouvrent.")
-        site_permis(d["adresse"])
-        p.goto(d["adresse"], wait_until="domcontentloaded", timeout=30000)
+        adresse_permise(str(d["adresse"]))
+        p.goto(str(d["adresse"]), wait_until="domcontentloaded", timeout=30000)
         return lire(p)
     if action == "lire":
         return lire(p)
@@ -626,7 +673,7 @@ def faire(action, d):
         return lire(p)
     if action == "ecrire":
         e = element(p, par_texte(p, {"n": d.get("n"), "texte": d.get("champ") or ""}) if d.get("n") in (None, "") else d["n"])
-        if e.get_attribute("type") == "password" and not r["mdp_ia"]:
+        if mot_de_passe(e) and not r["mdp_ia"]:
             raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
         e.fill(str(d.get("texte", "")), timeout=10000)
         return lire(p)
@@ -653,7 +700,7 @@ def faire(action, d):
             pass
         return lire(p)
     if action == "taper":  # comme un clavier : tape le texte là où se trouve le curseur (listes, calendriers, champs spéciaux)
-        if p.evaluate("() => !!document.activeElement && document.activeElement.type === 'password'") and not r["mdp_ia"]:
+        if mot_de_passe(element_actif(p)) and not r["mdp_ia"]:
             raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
         if re.search(r"[\r\n]", str(d.get("texte", ""))):   # un retour à la ligne presse Entrée
             verifier_entree(p, r)
@@ -679,6 +726,8 @@ def faire(action, d):
         if nom not in TOUCHES and not re.fullmatch(r"((Control|Alt|Shift|Meta)\+)*([^\s+]|F\d{1,2}|[A-Z][A-Za-z]+)", nom):
             raise Refus("Touche inconnue : " + ", ".join(sorted(TOUCHES)) + ", une lettre ou un chiffre, avec Control+ / Shift+ / Alt+ si besoin.")
         fin = nom.split("+")[-1]
+        if not re.fullmatch(TOUCHES_NEUTRES, fin) and not r["mdp_ia"] and mot_de_passe(element_actif(p)):   # lettre par lettre, ou collé
+            raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
         if fin in ("Enter", "Return") and "Shift" not in nom.split("+") or fin in ("Space", " "):
             verifier_entree(p, r, espace=fin in ("Space", " "))
         p.keyboard.press(nom)
@@ -703,7 +752,8 @@ def faire(action, d):
         return lire(page())
     if action == "nouvel_onglet":
         adresse = str(d.get("adresse") or "about:blank")
-        site_permis(adresse)
+        if adresse != "about:blank":
+            adresse_permise(adresse)
         q = p.context.new_page()
         etat["page"] = q
         if adresse != "about:blank":
@@ -867,9 +917,7 @@ class Requete(BaseHTTPRequestHandler):
                 return self.repondre(200, {"ok": True})
             if action == "apercu_telephone":  # navigateur caché, rien sur l'écran partagé ; mais avec l'accord (01/12/2026)
                 garde(d.get("annonce"), d.get("ia"))
-                if urlparse(str(d.get("adresse") or "")).scheme not in ("http", "https"):
-                    raise Refus("SITE_PROTEGE: seules les adresses http:// et https:// s'ouvrent.")
-                site_permis(str(d.get("adresse") or ""))
+                adresse_permise(str(d.get("adresse") or ""))
                 sortie = queue.Queue()
                 travaux.put((action, d, sortie, time.time() + 80))
                 ok, res = sortie.get(timeout=90)

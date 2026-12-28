@@ -64,7 +64,7 @@ test("un appareil retiré du compte : les pages ouvertes chez les autres se ferm
   const rep = await demander(r, "/compte_retirer", { id: b.appareil_id, secret: b.secret, autre: a.appareil_id });
   assert.deepEqual(rep.appareils.sort(), [a.appareil_id, b.appareil_id].sort());
   const st = stockage(); await st.put("session:1", { expire: Date.now() + 1e6 }); const fermes = [];
-  const t = new Tunnel({ storage: st, setWebSocketAutoResponse() {}, getWebSockets: (x) => x === "v" ? [{ close: (c) => fermes.push(c) }] : [] });
+  const t = new Tunnel({ storage: st, setWebSocketAutoResponse() {}, getTags: () => ["v", "v1"], getWebSockets: (x) => x === "v" ? [{ close: (c) => fermes.push(c) }] : [] });
   await demander(t, "/sessions_effacer", {});
   assert.equal((await st.list({ prefix: "session:" })).size, 0); assert.deepEqual(fermes, [1008]);
 });

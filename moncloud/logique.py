@@ -132,7 +132,12 @@ class FiltreGestes:
                     if len(b) < i + n:
                         break
                     debut = clair(n)
-                self.message_passe = not est_un_geste(self.genre, opcode, debut) or self.peut()
+                # un premier morceau trop court pour dire ce que c'est (« k » puis « d,65 ») compte comme un geste
+                # et un message compressé coupé ou trop long pour être lu en entier aussi
+                coupe = not b[0] & 0x80 and n < 32 and b"," not in debut
+                if opcode == 2 and self.genre != "telephone":
+                    coupe = not b[0] & 0x80 or n > self.ENTIER_MAX
+                self.message_passe = not (coupe or est_un_geste(self.genre, opcode, debut)) or self.peut()
                 self.passe = self.message_passe
             else:
                 self.passe = self.message_passe if opcode == 0 else True   # la suite d'un message ; ping, pong, fermeture

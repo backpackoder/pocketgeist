@@ -222,13 +222,16 @@ class Copies:
     def _recopier(self, source, cible, projet):
         """Recopie les données d'un appareil (cp -a, puis les verrous de profil du navigateur effacés : sinon la copie
         se croirait déjà ouverte ailleurs)."""
-        self._executer("cp -a /de/. /vers/ && find /vers -name 'Singleton*' -delete; true",
+        self._executer("cp -a /de/. /vers/ && { find /vers -name 'Singleton*' -delete || true; }",
                        [f"{source}:/de:ro", f"{cible}:/vers"], projet, "la copie a échoué")
 
     def _effacer_donnees(self, donnees, projet, app):
         """Les données d'une copie : son volume, ou son dossier « seances/<appareil> » et jamais un autre."""
         if not donnees.startswith("/"):
-            return self.d.requete("DELETE", f"/volumes/{donnees}")
+            code, _ = self.d.requete("DELETE", f"/volumes/{donnees}")   # refusé par Docker tant qu'un appareil s'en sert
+            if code not in (200, 204, 404):
+                raise RuntimeError(f"effacement refusé ({code})")
+            return
         parent, nom = os.path.split(donnees)
         if id_valide(app) and nom == app and os.path.basename(parent) == "seances":
             self._executer(f"rm -rf /seances/{app}", [f"{parent}:/seances"], projet, "effacement refusé")
@@ -268,8 +271,8 @@ class Copies:
         vol = os.path.join(os.path.dirname(vol_base), "seances", app) if vol_base.startswith("/") else f"{projet}_{app}"
         crees = []
         try:
+            self._effacer_donnees(vol, projet, app)   # restes d'un essai raté : une session vierge doit l'être
             if vol.startswith("/"):
-                self._effacer_donnees(vol, projet, app)   # restes d'un essai raté
                 self._executer("true", [f"{vol}:/neuf"], projet, "dossier refusé")   # Docker crée le dossier
             else:
                 self._volume(vol, projet)
@@ -292,7 +295,10 @@ class Copies:
             # rien à moitié : ce qui a été créé pour cet appareil est retiré
             for c in crees:
                 self.d.requete("DELETE", f"/containers/{c}?force=1")
-            self._effacer_donnees(vol, projet, app)
+            try:
+                self._effacer_donnees(vol, projet, app)
+            except Exception as ex:   # la première erreur compte ; ces restes s'effacent au prochain essai
+                self.journal("copies : restes de", app, ":", ex)
             raise
         self.e["extras"].append({"id": app, "genre": genre, "nom": str(nom or "")[:40], "mode": mode, "cree": int(time.time()), "donnees": vol})
         self.journal("copies : créé", app, mode)
@@ -316,7 +322,9 @@ class Copies:
             if c:
                 code, d = self.d.requete("GET", f"/containers/{c['Id']}/json")
                 if code == 200 and L.autorise(d, projet) and L.etiquettes(d).get("pocketgeist.copie") == "1":
-                    self.d.requete("DELETE", f"/containers/{c['Id']}?force=1", delai=60)
+                    code, _ = self.d.requete("DELETE", f"/containers/{c['Id']}?force=1", delai=60)
+                    if code not in (200, 204, 404):
+                        raise RuntimeError(f"suppression refusée ({code})")
         self._effacer_donnees(next((x.get("donnees") for x in self.e["extras"] if x["id"] == app), None) or f"{projet}_{app}", projet, app)
         self.e["extras"] = [x for x in self.e["extras"] if x["id"] != app]
         self.journal("copies : supprimé", app)
