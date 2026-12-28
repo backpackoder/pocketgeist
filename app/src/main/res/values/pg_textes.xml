@@ -482,6 +482,8 @@
     <string name="pg_partage_en_cours_titre">%1$s sees this screen</string>
     <string name="pg_partage_en_cours_fluide">Smooth picture. You can stop at any time.</string>
     <string name="pg_partage_en_cours_lent">About one picture per second. You can stop at any time.</string>
+    <string name="pg_partage_attente_titre">Connection lost</string>
+    <string name="pg_partage_attente_detail">Screen capture stops in one minute if the device does not come back.</string>
     <string name="pg_partage_reglage">My other devices can control this phone</string>
     <string name="pg_partage_reglage_detail">From another device signed in to this account. A request appears here each time.</string>
     <string name="pg_partage_sans_demander">Without asking</string>

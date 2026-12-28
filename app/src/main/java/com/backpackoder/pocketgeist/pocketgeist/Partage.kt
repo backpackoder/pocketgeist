@@ -58,6 +58,7 @@ object Partage {
     private const val QUALITE = 70             // JPEG
     private const val ATTENTE_ACCORD_S = 90L
     private const val MEMOIRE_ACCORD_MS = 10 * 60_000L   // un appareil accepté il y a moins de 10 min n'est pas redemandé
+    private const val GARDE_MS = 60_000L   // liaison perdue : la capture d'Android attend le retour de l'appareil
     private const val EN_VOL = 2   // images envoyées pas encore affichées, au plus : la suivante part pendant le trajet de l'autre
 
     // trames du tunnel (mêmes numéros que le connecteur et Pocketgeist pour Linux)
@@ -136,7 +137,7 @@ object Partage {
                 if (ws !== this) return
                 ws = null
                 requetes.clear()
-                spectateurs.keys.toList().forEach { retirer(it, envoyerFin = false) }
+                spectateurs.keys.toList().forEach { retirer(it, envoyerFin = false, perdu = true) }
                 // une autre installation avec la même identité (appareil cloné ou restauré) a pris le tunnel : on ne
                 // se le dispute pas toutes les 5 s
                 if (raison == "remplacé") attenteReconnexion = maxOf(attenteReconnexion, 60_000L)
@@ -173,7 +174,7 @@ object Partage {
             REQ_FIN -> requetes.remove(id)?.let { (meta, _) -> travail.execute { repondre(id, meta) } }
             WS_OUVRIR -> { val meta = JSONObject(String(contenu)); travail.execute { ouvrirFlux(id, meta) } }
             WS_TEXTE -> spectateurs[id]?.let { s -> try { s.messages.execute { recevoir(s, String(contenu)) } } catch (_: java.util.concurrent.RejectedExecutionException) { } }
-            WS_FERMER -> retirer(id, envoyerFin = false)
+            WS_FERMER -> retirer(id, envoyerFin = false, perdu = true)
         }
     }
 
@@ -197,6 +198,7 @@ object Partage {
 
     private class Spectateur(val id: Int, val de: String) {
         @Volatile var accepte = false
+        @Volatile var arrete = false     // il a touché « Arrêter » : la capture ne l'attend pas
         val enVol = java.util.concurrent.atomic.AtomicInteger()   // images envoyées, pas encore reçues (accusé « ok »)
         @Volatile var envoyeA = 0L
         @Volatile var h264 = false       // sa page sait lire la vidéo
@@ -235,6 +237,19 @@ object Partage {
         envoyerTexte(id, info(c))
         indicateur(c)
         lancerCapture(c)
+        // accepté il y a peu, mais la capture d'Android est finie : l'image lente arrive tout de suite, et la confirmation
+        // d'Android s'ouvre ici pour repasser à l'image fluide (« Sans demander » : personne n'est devant, rien ne s'ouvre)
+        if (recent && !sansDemander && projection == null) demanderReprise(c)
+    }
+
+    /** Quelqu'un regarde en image lente : la confirmation d'Android servirait encore. */
+    fun repriseUtile() = projection == null && spectateurs.values.any { it.accepte }
+
+    private fun demanderReprise(c: Context) {
+        try {
+            c.startActivity(Intent(c, com.backpackoder.pocketgeist.ui.PartageAccordActivity::class.java)
+                .putExtra(com.backpackoder.pocketgeist.ui.PartageAccordActivity.EXTRA_REPRISE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { Journal.ignoree("Partage.demanderReprise", e) }
     }
 
     private fun info(c: Context) = JSONObject().put("type", "info").put("nom", Connecteur.nomDeCetAppareil(c))
@@ -243,8 +258,14 @@ object Partage {
         .put("notifs", notifications(c) && NotificationsService.pret())
         .put("direct", true)   // les gestes sont suivis pendant que le doigt bouge
 
-    private fun retirer(id: Int, envoyerFin: Boolean) {
-        val s = spectateurs.remove(id) ?: return
+    /** [perdu] : la liaison de cet appareil est tombée sans « Arrêter » ; s'il revient vite, rien n'est à confirmer. */
+    private fun retirer(id: Int, envoyerFin: Boolean, perdu: Boolean = false) {
+        val s = spectateurs[id] ?: return
+        if (perdu && s.accepte && !s.arrete && projection != null) {
+            gardeJusqua = SystemClock.elapsedRealtime() + GARDE_MS
+            if (s.arrete) gardeJusqua = 0L   // « Arrêter » lu pendant ce temps, sur l'autre fil
+        }
+        if (spectateurs.remove(id) == null) return
         s.messages.shutdown(); s.doigt?.lever()
         if (envoyerFin) { envoyerTexte(id, JSONObject().put("type", "fin")); envoyer(WS_FERMER, id) }
         if (s.de.isNotBlank() && attente?.de == s.de && spectateurs.values.none { it.de == s.de }) repondreAccord(false)
@@ -254,6 +275,7 @@ object Partage {
     /** « Arrêter » (notification ici, ou réglage coupé) : tous les spectateurs partent, la capture s'arrête. */
     fun arreterTout(envoyerFin: Boolean = true) {
         spectateurs.keys.toList().forEach { retirer(it, envoyerFin) }
+        gardeJusqua = 0L
         acceptes.clear()
         finProjection()
     }
@@ -276,7 +298,7 @@ object Partage {
                     "annule" -> s.doigt?.lever()
                 }
             }
-            "arreter" -> retirer(s.id, envoyerFin = false)
+            "arreter" -> { s.arrete = true; gardeJusqua = 0L; retirer(s.id, envoyerFin = false) }
             "toucher" -> GestureController.tap(px(m.optDouble("x"), l), px(m.optDouble("y"), h))
             "appui_long" -> { val x = px(m.optDouble("x"), l); val y = px(m.optDouble("y"), h); GestureController.swipe(x, y, x, y, 650) }
             "glisser" -> GestureController.swipe(px(m.optDouble("x1"), l), px(m.optDouble("y1"), h), px(m.optDouble("x2"), l), px(m.optDouble("y2"), h),
@@ -365,6 +387,9 @@ object Partage {
     /** La notification « … voit cet écran » (avec « Arrêter ») tant que quelqu'un regarde ; le service la porte. */
     private fun indicateur(c: Context) {
         val noms = spectateurs.values.filter { it.accepte }.map { it.de }.distinct()
+        if (noms.isEmpty() && projection != null && SystemClock.elapsedRealtime() < gardeJusqua) {   // en attente de son retour : « Arrêter » reste à portée
+            c.getSystemService(NotificationManager::class.java).notify(NOTIF_EN_COURS, notificationEnCours(c)); return
+        }
         if (noms.isEmpty()) {
             c.getSystemService(NotificationManager::class.java).cancel(NOTIF_EN_COURS)
             if (projection == null) try { c.stopService(Intent(c, com.backpackoder.pocketgeist.service.PartageService::class.java)) } catch (_: Exception) { }
@@ -382,13 +407,14 @@ object Partage {
     fun notificationEnCours(c: Context): android.app.Notification {
         canaux(c)
         val noms = spectateurs.values.filter { it.accepte }.map { it.de }.distinct().ifEmpty { listOf(c.getString(R.string.pg_partage_autre_appareil)) }
+        val attend = spectateurs.values.none { it.accepte } && SystemClock.elapsedRealtime() < gardeJusqua
         val arreter = PendingIntent.getBroadcast(c, 4, Intent(c, PartageRecepteur::class.java).setAction(PartageRecepteur.ARRETER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(c, CANAL_EN_COURS)
             .setSmallIcon(R.drawable.ic_pg_appareils)
-            .setContentTitle(if (noms.size == 1) c.getString(R.string.pg_partage_en_cours_titre, noms[0])
+            .setContentTitle(if (attend) c.getString(R.string.pg_partage_attente_titre) else if (noms.size == 1) c.getString(R.string.pg_partage_en_cours_titre, noms[0])
                 else c.getString(R.string.pg_partage_en_cours_titre_plusieurs, noms.joinToString(c.getString(R.string.pg_partage_separateur)) { c.getString(R.string.pg_partage_nom_cite, it) }))
-            .setContentText(c.getString(if (projection != null) R.string.pg_partage_en_cours_fluide else R.string.pg_partage_en_cours_lent))
+            .setContentText(c.getString(if (attend) R.string.pg_partage_attente_detail else if (projection != null) R.string.pg_partage_en_cours_fluide else R.string.pg_partage_en_cours_lent))
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setGroup("pg_partage_actif")
             .addAction(0, "■ " + c.getString(R.string.pg_partage_arreter), arreter)
             .build()
@@ -407,7 +433,7 @@ object Partage {
 
     /** La capture d'écran d'Android vient d'être accordée (PartageService l'a obtenue) : image fluide dès maintenant. */
     fun projectionPrete(c: Context, mp: MediaProjection) {
-        finProjection()
+        finProjection(service = false)   // le service vient de démarrer pour cette capture
         projection = mp
         mp.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { if (projection === mp) { projection = null; libererAffichage(); appli?.let { c2 -> spectateurs.values.filter { it.accepte }.forEach { envoyerTexte(it.id, info(c2)) } } } }
@@ -446,12 +472,12 @@ object Partage {
         filImages?.quitSafely(); filImages = null
     }
 
-    private fun finProjection() {
+    private fun finProjection(service: Boolean = true) {
         val mp = projection
         projection = null
         libererAffichage()
         try { mp?.stop() } catch (_: Exception) { }
-        appli?.let { c -> try { c.stopService(Intent(c, com.backpackoder.pocketgeist.service.PartageService::class.java)) } catch (_: Exception) { } }
+        if (service) appli?.let { c -> try { c.stopService(Intent(c, com.backpackoder.pocketgeist.service.PartageService::class.java)) } catch (_: Exception) { } }
     }
 
     private fun lancerCapture(c: Context) {
@@ -464,7 +490,12 @@ object Partage {
     /** Une image dès qu'un spectateur est prêt (il a affiché la précédente) et que l'écran a changé (ou toutes les 2 s). */
     private fun boucleCapture(c: Context) {
         var signature = 0L; var dernierEnvoi = 0L; var orientation = -1
-        while (spectateurs.values.any { it.accepte }) {
+        while (true) {
+            if (spectateurs.values.none { it.accepte }) {
+                // liaison perdue : la capture reste prête un moment, sans rien envoyer
+                if (projection == null || SystemClock.elapsedRealtime() >= gardeJusqua) break
+                Thread.sleep(200); continue
+            }
             if (projection != null && !videoEnPanne && spectateurs.values.filter { it.accepte }.all { it.h264 }) {
                 try { boucleVideo() } catch (e: Exception) { videoEnPanne = true; Journal.note("partage_video", "erreur" to (e.message ?: e.javaClass.simpleName)) }
                 if (projection != null) preparerAffichage(c)   // l'affichage revient aux photos, ou attend la vidéo suivante
@@ -493,9 +524,12 @@ object Partage {
             if (!fluide) Thread.sleep(350)   // l'accessibilité limite les captures (environ 3 par seconde)
         }
         finProjection()
+        synchronized(this) { capture = null }
         indicateur(c)
+        if (spectateurs.values.any { it.accepte }) lancerCapture(c)   // quelqu'un est arrivé pendant la fermeture
     }
 
+    @Volatile private var gardeJusqua = 0L   // fin de l'attente d'un appareil dont la liaison est tombée
     @Volatile private var videoEnPanne = false   // l'encodeur de cet appareil ne marche pas : photos
 
     /** La vidéo, tant que tous ceux qui regardent savent la lire. Rend la main quand il faut repartir de zéro (écran tourné,

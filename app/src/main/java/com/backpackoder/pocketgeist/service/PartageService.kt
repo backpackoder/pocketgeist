@@ -18,6 +18,7 @@ class PartageService : Service() {
         const val PROJECTION = "projection"
         const val EXTRA_CODE = "code"
         const val EXTRA_DONNEES = "donnees"
+        const val EXTRA_REPRISE = "reprise"
     }
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -26,13 +27,16 @@ class PartageService : Service() {
         val n = Partage.notificationEnCours(this)
         when (i?.action) {
             PROJECTION -> {
+                // une reprise ne répond à aucune demande : un autre appareil qui attend son accord ne doit pas en profiter
+                val reprise = i.getBooleanExtra(EXTRA_REPRISE, false)
+                fun repondre(oui: Boolean) { if (!reprise) Partage.repondreAccord(oui) }
                 try { startForeground(Partage.NOTIF_EN_COURS, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) }
-                catch (_: Exception) { Partage.repondreAccord(false); stopSelf(); return START_NOT_STICKY }
+                catch (_: Exception) { repondre(false); if (!reprise) stopSelf(); return START_NOT_STICKY }
                 @Suppress("DEPRECATION") val donnees: Intent? = i.getParcelableExtra(EXTRA_DONNEES)
                 val mp = donnees?.let { getSystemService(MediaProjectionManager::class.java).getMediaProjection(i.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED), it) }
-                if (mp == null) { Partage.repondreAccord(false); stopSelf(); return START_NOT_STICKY }
+                if (mp == null) { repondre(false); if (!reprise) stopSelf(); return START_NOT_STICKY }
                 Partage.projectionPrete(applicationContext, mp)
-                Partage.repondreAccord(true)
+                repondre(true)
             }
             // capture d'Android en cours : le service est déjà au premier plan avec son type ; Android refuse de le
             // redéclarer sans un nouvel accord : seule la notification change

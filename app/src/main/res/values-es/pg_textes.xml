@@ -486,6 +486,8 @@
     <string name="pg_partage_en_cours_titre">«%1$s» ve esta pantalla</string>
     <string name="pg_partage_en_cours_fluide">Imagen fluida. Puedes detenerlo en cualquier momento.</string>
     <string name="pg_partage_en_cours_lent">Una imagen por segundo aproximadamente. Puedes detenerlo en cualquier momento.</string>
+    <string name="pg_partage_attente_titre">Conexión perdida</string>
+    <string name="pg_partage_attente_detail">La captura de pantalla se detiene en un minuto si el dispositivo no vuelve.</string>
     <string name="pg_partage_reglage">Mis otros dispositivos pueden controlar este teléfono</string>
     <string name="pg_partage_reglage_detail">Desde otro dispositivo conectado a esta cuenta. Cada vez aparece aquí una solicitud.</string>
     <string name="pg_partage_sans_demander">Sin preguntar</string>
