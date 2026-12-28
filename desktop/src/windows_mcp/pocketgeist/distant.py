@@ -15,11 +15,31 @@ _fil: threading.Thread | None = None
 _vu = {"version": 0, "annonces": [], "a_toi": "", "en_seance": False}
 # Le Distant que la bulle suit : le navigateur principal (""), ou un navigateur en plus du cloud tant que l'IA s'en sert
 # (16/12/2026) ; ses demandes d'accord, annonces et questions passent alors par lui.
-_cible = {"base": "", "vu": 0.0, "coupe": False, "reponse": None}
+# « cloud » : à quel cloud (distant_adresse) appartient cette adresse ; elle ne vaut plus rien après un changement.
+_cible = {"base": "", "vu": 0.0, "coupe": False, "reponse": None, "cloud": ""}
+_reveil = threading.Event()   # un cloud vient d'être relié : la boucle n'attend pas la fin de sa pause
+
+
+def _principal() -> str:
+    return str(_pg.R.get("distant_adresse") or "").rstrip("/")
 
 
 def _base() -> str:
-    return _cible["base"] or _pg.R.get("distant_adresse", "").rstrip("/")
+    b = _cible["base"]
+    return b if b and _cible["cloud"] == _principal() else _principal()
+
+
+def cloud_change() -> None:
+    """Un autre cloud, ou plus aucun : rien de l'ancien ne reste. Sinon la clé du nouveau partait chez l'ancien, et la bulle
+    continuait de le suivre (audit du 28/12/2026). Appelé juste avant d'enregistrer, puis juste après."""
+    global voir, nom
+    voir = nom = ""
+    _suivre_cible("")
+    _couper_attente()
+    _vu["version"] = 0
+    if _vu["en_seance"]:
+        _appliquer({})   # la séance de l'ancien cloud se ferme dans la bulle
+    _reveil.set()
 
 
 def _suivre_cible(base: str) -> None:
@@ -28,8 +48,13 @@ def _suivre_cible(base: str) -> None:
         _cible["vu"] = time.time()
     if base == _cible["base"]:
         return
-    _cible.update(base=base, coupe=True)
+    _cible.update(base=base, cloud=_principal())
     _vu["version"] = 0
+    _couper_attente()
+
+
+def _couper_attente() -> None:
+    _cible["coupe"] = True
     c = _cible.get("reponse")
     try:
         if c is not None and c.sock is not None:
@@ -38,6 +63,8 @@ def _suivre_cible(base: str) -> None:
             c.sock.shutdown(socket.SHUT_RDWR)   # l'attente de /suivre coupée : la boucle repart vers le nouveau
     except Exception as e:
         ignoree("distant._suivre_cible", e)
+
+
 voir = ""
 pre_accord = 0.0  # j'ai choisi « Via l'appli » ici : la demande du navigateur qui suit est acceptée d'office (jusqu'à cette heure)
 nom = ""  # le nom que la personne donne à son appareil distant (« NAS », « VPS »…), donné par l'appareil lui-même
@@ -323,14 +350,15 @@ def _suivre_long(depuis: int) -> dict:
     import ssl
     from urllib.parse import urlparse
 
-    u = urlparse(_base() + "/suivre")
+    base, jeton = _base(), str(_pg.R.get("distant_jeton") or "")   # ensemble : la clé d'un cloud ne part pas chez un autre
+    u = urlparse(base + "/suivre")
     c = (http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=35, context=ssl.create_default_context())
          if u.scheme == "https" else http.client.HTTPConnection(u.hostname, u.port or 80, timeout=35))
     try:
         c.connect()
         _cible["reponse"] = c
         c.request("POST", u.path, body=json.dumps({"depuis": depuis}).encode(),
-                  headers={"Authorization": "Bearer " + _pg.R.get("distant_jeton", ""),
+                  headers={"Authorization": "Bearer " + jeton,
                            "Content-Type": "application/json", "User-Agent": "Pocketgeist-Desktop/1.0"})
         r = c.getresponse()
         corps = r.read()
@@ -348,15 +376,16 @@ def _boucle() -> None:
     _j.note("distant_demarre", relie=relie())
     derniere_erreur = ""
     while True:
+        _reveil.clear()
         if not relie():
-            time.sleep(30)
+            _reveil.wait(30)
             continue
         try:
-            suivie = _cible["base"]
+            suivie, cloud = _cible["base"], _principal()
             _cible["coupe"] = False
             r = _suivre_long(_vu["version"])
-            if suivie != _cible["base"]:
-                continue   # l'IA a changé de navigateur pendant l'attente : on suit le nouveau
+            if suivie != _cible["base"] or cloud != _principal():
+                continue   # l'IA a changé de navigateur, ou la personne de cloud, pendant l'attente : on suit le nouveau
             _vu["version"] = int(r.get("version") or 0)
             # un navigateur en plus, plus utilisé depuis 2 min et sans séance : la bulle revient au principal
             if _cible["base"] and r.get("etat") == "libre" and time.time() - _cible["vu"] > 120:
@@ -372,7 +401,7 @@ def _boucle() -> None:
             if str(e)[:200] != derniere_erreur:
                 derniere_erreur = str(e)[:200]
                 _j.note("distant_erreur", erreur=derniere_erreur)
-            time.sleep(15)
+            _reveil.wait(15)
 
 
 def demarrer() -> None:

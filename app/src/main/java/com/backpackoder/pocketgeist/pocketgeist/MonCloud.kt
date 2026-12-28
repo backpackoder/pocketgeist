@@ -30,6 +30,13 @@ object MonCloud {
     /** Relié : une adresse de page et le jeton du cloud. */
     fun relie(c: Context) = adresse(c).isNotBlank() && Distant.jetonRegle(c).isNotBlank()
 
+    /** « Autre façon » : l'adresse du navigateur de l'IA et la clé. La page d'un cloud relié par code ne vaut plus (elle
+     *  recevait la clé du nouveau, 28/12/2026) : elle se redéduit de ce que ce navigateur annonce. */
+    fun reglerALaMain(c: Context, distant: String, jeton: String) {
+        oublier(c)
+        Distant.regler(c, distant, jeton)
+    }
+
     /** Plus de cloud : la page, Distant (adresse et jeton) et la session de la WebView sont oubliés. */
     fun oublier(c: Context) {
         val a = adresse(c)
@@ -109,6 +116,7 @@ object MonCloud {
         if (r != Resultat.OK) return r
         val j = JSONObject(corps)
         // la page : l'adresse tapée (elle répond depuis ce téléphone) ; l'IA : l'adresse de Distant donnée par le serveur
+        prefs(c).edit().clear().apply()   // l'ancienne page d'abord : elle ne reçoit jamais la clé du nouveau cloud
         Distant.regler(c, j.optString("distant"), j.optString("jeton"))
         prefs(c).edit().putString("adresse", adresse).putString("nom", j.optString("nom").trim().take(40)).apply()
         poserSession(adresse, cookies)

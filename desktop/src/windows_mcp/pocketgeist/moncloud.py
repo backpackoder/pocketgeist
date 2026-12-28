@@ -155,6 +155,15 @@ def _session_sans_geste() -> dict | None:
     return None
 
 
+def _enregistrer(**valeurs) -> None:
+    """Relie un autre cloud (ou aucun) : tout ce qu'on savait de l'ancien est oublié avant que sa clé change, et après."""
+    from windows_mcp.pocketgeist import distant
+
+    distant.cloud_change()
+    _pg.regler(**valeurs)
+    distant.cloud_change()
+
+
 def appairer(adresse_saisie: str, code: str) -> dict:
     """Relie Mon cloud par son code à 6 chiffres ; enregistre adresse, Distant, jeton et nom."""
     refus = _session_sans_geste()
@@ -185,7 +194,9 @@ def appairer(adresse_saisie: str, code: str) -> dict:
     valeurs = {"moncloud_adresse": a, "moncloud_nom": str(r.get("nom") or "").strip()[:40], "distant_jeton": jeton}
     if distant:
         valeurs["distant_adresse"] = distant
-    _pg.regler(**valeurs)
+    elif _hote(str(_pg.R.get("distant_adresse") or "")) != _hote(a):
+        valeurs["distant_adresse"] = ""   # celle d'un ancien cloud recevrait la clé du nouveau
+    _enregistrer(**valeurs)
     from windows_mcp.pocketgeist import journal as _j
 
     _j.note("moncloud_relie", distant=bool(distant))
@@ -224,7 +235,7 @@ def regler_a_la_main(adresse_distant: str, jeton: str) -> dict:
     valeurs = {"distant_adresse": a, "moncloud_adresse": "", "moncloud_nom": ""}
     if j:
         valeurs["distant_jeton"] = j
-    _pg.regler(**valeurs)
+    _enregistrer(**valeurs)
     return {"ok": True}
 
 
@@ -232,7 +243,7 @@ def oublier() -> dict:
     refus = _session_sans_geste()
     if refus:
         return refus
-    _pg.regler(moncloud_adresse="", moncloud_nom="", distant_adresse="", distant_jeton="")
+    _enregistrer(moncloud_adresse="", moncloud_nom="", distant_adresse="", distant_jeton="")
     return {"ok": True}
 
 

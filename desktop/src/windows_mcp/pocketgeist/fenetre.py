@@ -248,11 +248,11 @@ def _oublier_taille() -> None:
 
 
 # ---- échanges avec la page -----------------------------------------------------------------------------------
-REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "notif_demandes", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes", "distant_adresse", "distant_jeton",
+REGLAGES_PERMIS = {"quand_je_touche", "accord", "sons", "notif_demandes", "mdp_ia", "reglages_ia", "install_ia", "connexion_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_mode", "applis_calmes",
                    "applis_liste", "langue", "texte_visible", "cacher_des_captures", "tuto_propose",
                    "assistant_modele", "duree_seance_minutes", "actions_directes", "assistant_moteur", "maj_auto", "theme", "navigateur",
                    "partage_actif", "partage_sans_demander", "ordre_appareils"}
-# (moncloud_adresse et moncloud_nom ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
+# (moncloud_* et distant_* ne s'écrivent que par moncloud.py, avec le code d'appairage : jamais par « regler »)
 
 
 def _ecran() -> dict:
@@ -504,7 +504,7 @@ def lien(url: str) -> None:
 # ce qui ouvre une porte à l'IA : pendant une séance, seulement juste après un geste de la personne (une IA qui cliquerait
 # dans la fenêtre de Pocketgeist ne peut pas s'autoriser elle-même ; audit du 14/11/2026)
 SENSIBLES = {"mdp_ia", "connexion_ia", "reglages_ia", "install_ia", "console_ia", "envoi_ia", "fichiers_lire", "applis_liste", "applis_mode", "applis_calmes",
-             "accord", "connecteur", "distant_adresse", "distant_jeton", "partage_actif", "partage_sans_demander"}
+             "accord", "connecteur", "partage_actif", "partage_sans_demander"}
 
 
 def _maj(d: dict) -> dict:

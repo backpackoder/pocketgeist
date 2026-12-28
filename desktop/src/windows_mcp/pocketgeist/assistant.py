@@ -264,19 +264,48 @@ def nom_ia() -> str:
 
 
 def _serveur(chemin: str, donnees: dict | None, delai: float, methode: str = "POST") -> dict:
+    return _appel_serveur(str(_pg.R.get("assistant_serveur") or ""), _jeton_serveur(), chemin, donnees, delai, methode)
+
+
+def _appel_serveur(base: str, jeton: str, chemin: str, donnees: dict | None, delai: float, methode: str) -> dict:
     import urllib.request
 
-    url = str(_pg.R.get("assistant_serveur") or "").rstrip("/") + chemin
     entetes = {"Content-Type": "application/json"}
-    j = _jeton_serveur()
-    if j:
-        entetes["Authorization"] = "Bearer " + j
-    req = urllib.request.Request(url, data=json.dumps(donnees or {}).encode() if methode == "POST" else None,
+    if jeton:
+        entetes["Authorization"] = "Bearer " + jeton
+    req = urllib.request.Request(base.rstrip("/") + chemin, data=json.dumps(donnees or {}).encode() if methode == "POST" else None,
                                  headers=entetes, method=methode)
     from windows_mcp.pocketgeist.reseau import ouvreur
 
     with ouvreur.open(req, timeout=delai) as r:
         return json.loads(r.read() or b"{}")
+
+
+def _relier_serveur(url: str, jeton: str) -> dict:
+    """« Mon serveur » : relié seulement s'il répond, sinon rien ne change, sa clé non plus. Sans clé saisie, l'ancienne ne sert
+    que pour le même serveur : elle partait chez n'importe quel autre (audit du 28/12/2026)."""
+    from urllib.parse import urlparse
+
+    def hote(u: str) -> tuple:
+        try:
+            x = urlparse(u)
+            return (x.scheme, x.hostname, x.port)
+        except ValueError:
+            return (u,)
+
+    if not jeton and hote(url) == hote(str(_pg.R.get("assistant_serveur") or "")):
+        jeton = _jeton_serveur()
+    try:   # le relais répond et dit quelle IA il fait tourner
+        nom = str(_appel_serveur(url, jeton, "/etat", None, 10, "GET").get("ia") or "")[:30]
+    except Exception as e:
+        ignoree("assistant.serveur", e)
+        return {"erreur": "serveur"}
+    if jeton:
+        fichiers.ecrire_octets(FICHIER_JETON_SERVEUR, _dpapi(jeton.encode(), True))
+    else:
+        FICHIER_JETON_SERVEUR.unlink(missing_ok=True)
+    _pg.regler(assistant_moteur="serveur", assistant_serveur=url, assistant_nom=nom)
+    return {"ok": True}
 
 
 # ---- sessions ----------------------------------------------------------------------------------------------------
@@ -327,15 +356,7 @@ def commande(d: dict) -> dict:
             url = "http://" + url
         if not url:
             return {"erreur": "serveur"}
-        avant = {k: _pg.R.get(k) or "" for k in ("assistant_moteur", "assistant_serveur", "assistant_nom")}
-        _pg.regler(assistant_moteur="serveur", assistant_serveur=url)
-        if str(d.get("jeton", "")).strip():
-            fichiers.ecrire_octets(FICHIER_JETON_SERVEUR, _dpapi(str(d["jeton"]).strip().encode(), True))
-        try:  # le relais répond et dit quelle IA il fait tourner ; sinon rien ne change
-            _pg.regler(assistant_nom=str(_serveur("/etat", None, 10, "GET").get("ia") or "")[:30])
-        except Exception:
-            _pg.regler(**avant)
-            return {"erreur": "serveur"}
+        return _relier_serveur(url, str(d.get("jeton", "")).strip())
     elif quoi == "deconnecter":
         if not _en_cours:
             FICHIER_CLE.unlink(missing_ok=True)

@@ -137,13 +137,17 @@ class TestAppairage(Base):
         self.assertEqual(pg.R["distant_adresse"], "")
 
     def test_sans_adresse_de_distant(self):
-        """Relié, mais l'IA ne pourra pas s'en servir : on le dit, et l'ancienne adresse de Distant ne bouge pas."""
+        """Relié, mais l'IA ne pourra pas s'en servir : on le dit ; l'adresse d'un autre cloud ne reçoit pas la nouvelle clé."""
         pg.R["distant_adresse"] = "http://100.64.0.9:8043"
         self.serveur(Reponse(200, {"distant": "", "jeton": "j" * 64, "nom": ""}))
         r = moncloud.appairer("100.64.0.1:8045", "123456")
         self.assertTrue(r["ok"])
         self.assertIn("avertissement", r)
-        self.assertEqual(pg.R["distant_adresse"], "http://100.64.0.9:8043")
+        self.assertEqual(pg.R["distant_adresse"], "")
+        pg.R["distant_adresse"] = "http://100.64.0.1:8043"   # le même serveur : gardée
+        self.serveur(Reponse(200, {"distant": "", "jeton": "j" * 64, "nom": ""}))
+        moncloud.appairer("100.64.0.1:8045", "123456")
+        self.assertEqual(pg.R["distant_adresse"], "http://100.64.0.1:8043")
 
     def test_pendant_une_seance_sans_geste(self):
         self.serveur()

@@ -76,7 +76,7 @@ object RelierCloud {
             val adr = MonCloud.normaliser(adresse.text.toString()); val j = jeton.text.toString().trim()
             if (!MonCloud.adresseAdmise(adr)) Toast.makeText(a, R.string.pg_cloud_adresse_invalide, Toast.LENGTH_LONG).show()
             else if (j.length < 16) Toast.makeText(a, R.string.pg_cloud_jeton_invalide, Toast.LENGTH_LONG).show()
-            else { Distant.regler(a, adr, j); feuille.fermer(); apres() }
+            else { MonCloud.reglerALaMain(a, adr, j); feuille.fermer(); apres() }
         }
         feuille = Feuille.ouvrir(a, a.getString(R.string.pg_mc_autre), a.getString(R.string.pg_cloud_feuille),
             Feuille.champs(a, adresse, jeton), listOf(enregistrer))

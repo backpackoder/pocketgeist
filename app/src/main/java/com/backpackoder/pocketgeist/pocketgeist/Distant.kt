@@ -33,6 +33,23 @@ object Distant {
     @Volatile private var suiviEnCours: HttpURLConnection? = null
     @Volatile private var suiviCoupe = false
     private fun base(c: Context) = cible.ifBlank { adresse(c) }
+    /** Une clé ne part jamais avec l'adresse d'un autre cloud : adresse et clé se lisent et changent ensemble. */
+    private val verrou = Object()
+    private fun baseEtJeton(c: Context) = synchronized(verrou) { base(c) to jeton(c) }
+    @Volatile private var fiche = 0   // change à chaque cloud relié ou oublié : la réponse en route de l'ancien ne compte plus
+
+    /** Rien de l'ancien cloud ne reste : la clé du nouveau partait chez lui, et la bulle continuait de le suivre
+     *  (audit du 28/12/2026). */
+    private fun changerDeCloud(ecrire: () -> Unit) {
+        synchronized(verrou) {
+            ecrire()
+            fiche++; cible = ""; version = 0; reponseVue = -1; suiviCoupe = true
+            bureau = ""; nom = ""; occupe = false; enPause = false; aMoi = false
+            verrou.notifyAll()   // la boucle n'attend pas la fin de sa pause (jusqu'à 5 min)
+        }
+        try { suiviEnCours?.disconnect() } catch (_: Exception) { }
+        if (enSeance) { enSeance = false; annoncesVues = emptyList(); aToiVu = ""; Pilotage.finDistante() }
+    }
 
     /** L'IA vise un autre navigateur : la bulle le suit tout de suite (la longue attente en cours est coupée). */
     private fun suivreCible(nouvelle: String) {
@@ -65,8 +82,7 @@ object Distant {
     fun relie(c: Context) = adresse(c).isNotBlank()
 
     fun regler(c: Context, adresse: String, jeton: String) {
-        prefs(c).edit().putString("adresse", adresse.trim().trimEnd('/')).putString("jeton", jeton.trim()).apply()
-        bureau = ""; nom = ""
+        changerDeCloud { prefs(c).edit().putString("adresse", adresse.trim().trimEnd('/')).putString("jeton", jeton.trim()).apply() }
         demarrer(c)
     }
 
@@ -81,8 +97,7 @@ object Distant {
 
     /** Plus de navigateur cloud : adresse et jeton oubliés. */
     fun oublier(c: Context) {
-        prefs(c).edit().remove("adresse").remove("jeton").apply()
-        bureau = ""; nom = ""; occupe = false
+        changerDeCloud { prefs(c).edit().remove("adresse").remove("jeton").apply() }
     }
 
     /**
@@ -188,11 +203,12 @@ object Distant {
     }
 
     private fun appel(c: Context, chemin: String, corps: JSONObject, delai: Int, suivi: Boolean = false): JSONObject {
-        val x = URL(base(c) + chemin).openConnection() as HttpURLConnection
+        val (base, jeton) = baseEtJeton(c)
+        val x = URL(base + chemin).openConnection() as HttpURLConnection
         if (suivi) suiviEnCours = x
         try {
             x.requestMethod = "POST"; x.doOutput = true; x.connectTimeout = 10_000; x.readTimeout = delai
-            x.setRequestProperty("Authorization", "Bearer " + jeton(c))
+            x.setRequestProperty("Authorization", "Bearer $jeton")
             x.setRequestProperty("Content-Type", "application/json")
             x.outputStream.use { it.write(corps.toString().toByteArray()) }
             return JSONObject(x.inputStream.bufferedReader().readText())
@@ -224,10 +240,12 @@ object Distant {
             // panne (1 074 lignes d'erreur en 10 jours sur un téléphone : lot 5 de l'évaluation, 15/11/2026)
             var attente = 15_000L; var derniereErreur = ""
             while (true) {
+                if (adresse(c).isBlank()) { attendre(30_000L) { adresse(c).isBlank() }; continue }   // plus de cloud relié
+                val f = fiche
                 try {
                     val suivie = cible; suiviCoupe = false
                     val r = appel(c, "/suivre", JSONObject().put("depuis", version), 35_000, suivi = true)
-                    if (suivie != cible) continue   // l'IA a changé de navigateur pendant l'attente : on suit le nouveau
+                    if (suivie != cible || f != fiche) continue   // un autre navigateur, ou un autre cloud, pendant l'attente
                     version = r.optInt("version"); appliquer(c, r)
                     // un navigateur en plus, plus utilisé depuis 2 min et sans séance : la bulle revient au principal
                     if (cible.isNotBlank() && r.optString("etat") == "libre" && android.os.SystemClock.elapsedRealtime() - cibleVue > 120_000) suivreCible("")
@@ -237,11 +255,15 @@ object Distant {
                     if (suiviCoupe) { suiviCoupe = false; continue }   // coupée exprès (changement de navigateur)
                     val m = e.message ?: e.javaClass.simpleName
                     if (m != derniereErreur) { Journal.note("distant_erreur", "erreur" to m); derniereErreur = m }
-                    try { Thread.sleep(attente) } catch (_: InterruptedException) { }
-                    attente = Regles.prochaineAttente(attente)
+                    attendre(attente) { f == fiche }
+                    attente = if (f == fiche) Regles.prochaineAttente(attente) else 15_000L
                 }
             }
         }, "pg-distant").apply { isDaemon = true; start() }
+    }
+
+    private fun attendre(ms: Long, encore: () -> Boolean) {
+        synchronized(verrou) { if (encore()) try { verrou.wait(ms) } catch (_: InterruptedException) { } }
     }
 
     private fun appliquer(c: Context, r: JSONObject) {
