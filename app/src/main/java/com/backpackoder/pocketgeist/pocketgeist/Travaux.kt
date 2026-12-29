@@ -36,6 +36,16 @@ object Travaux {
         }
     }
 
+    /** Qui a la main sur la page où une IA travaille en arrière-plan, quand je la regarde (30/12/2026). */
+    enum class Main { IA, MOI, A_TOI, QUESTION, ACCORD }
+    fun main(enPause: Boolean, raison: String?, demande: Boolean): Main = when {
+        demande -> Main.ACCORD
+        !enPause -> Main.IA
+        raison == "a_toi" -> Main.A_TOI
+        raison == "question" -> Main.QUESTION
+        else -> Main.MOI
+    }
+
     /** L'état d'un navigateur du cloud (réponse de /suivre), ou null s'il est libre. */
     fun duCloud(cle: String, r: JSONObject?, nomParDefaut: String): Travail? {
         if (r == null) return null

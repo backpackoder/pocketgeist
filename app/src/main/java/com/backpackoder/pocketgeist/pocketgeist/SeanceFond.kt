@@ -54,6 +54,9 @@ object SeanceFond {
         else -> "PAUSE: l'utilisateur a mis le pilotage en pause ; attends qu'il reprenne"
     }
 
+    /** Qui a la main sur sa page, le nom de l'IA, et ce qu'elle dit. */
+    fun mainSurPage() = Triple(Travaux.main(pause != null, pause, false), ia, if (pause == "a_toi") texteAToi else texte)
+
     fun presence() { if (id != null) derniere = SystemClock.elapsedRealtime() }
     fun annoncer(t: String) {
         val v = t.trim().replace('\n', ' ').take(220); if (v.isEmpty() || v == texte) return

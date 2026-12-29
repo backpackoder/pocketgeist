@@ -609,4 +609,16 @@
     <string name="pg_travail_voir">Ver</string>
     <string name="pg_travail_arreter">Detener</string>
     <plurals name="pg_travaux_nombre"><item quantity="one">%d IA trabajando</item><item quantity="many">%d IA trabajando</item><item quantity="other">%d IA trabajando</item></plurals>
+    <string name="pg_voir_fond">Ver lo que hace</string>
+    <string name="pg_voir_fond_fermer">Volver a la app anterior</string>
+    <string name="pg_voir_bientot">La página se está abriendo</string>
+    <string name="pg_main_ia_nom">%s está trabajando</string>
+    <string name="pg_main_ia">La IA está trabajando</string>
+    <string name="pg_main_moi">Tienes el control</string>
+    <string name="pg_main_moi_detail">La IA espera.</string>
+    <string name="pg_main_prendre">Tomar el control</string>
+    <string name="pg_main_rendre">Devolver el control</string>
+    <string name="pg_main_a_toi">Te toca</string>
+    <string name="pg_main_question">La IA tiene una pregunta</string>
+    <string name="pg_main_accord">La IA pide tu permiso</string>
 </resources>

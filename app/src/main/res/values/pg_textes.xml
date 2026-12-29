@@ -605,4 +605,16 @@
     <string name="pg_travail_voir">See</string>
     <string name="pg_travail_arreter">Stop</string>
     <plurals name="pg_travaux_nombre"><item quantity="one">%d AI at work</item><item quantity="other">%d AIs at work</item></plurals>
+    <string name="pg_voir_fond">See what it is doing</string>
+    <string name="pg_voir_fond_fermer">Back to the previous app</string>
+    <string name="pg_voir_bientot">The page is opening</string>
+    <string name="pg_main_ia_nom">%s is working</string>
+    <string name="pg_main_ia">The AI is working</string>
+    <string name="pg_main_moi">You have control</string>
+    <string name="pg_main_moi_detail">The AI is waiting.</string>
+    <string name="pg_main_prendre">Take control</string>
+    <string name="pg_main_rendre">Hand back</string>
+    <string name="pg_main_a_toi">Your turn</string>
+    <string name="pg_main_question">The AI has a question</string>
+    <string name="pg_main_accord">The AI asks your permission</string>
 </resources>

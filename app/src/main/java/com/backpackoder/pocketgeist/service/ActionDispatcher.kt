@@ -150,7 +150,8 @@ class ActionDispatcher(
             // sans annonce de l'IA, la bulle dit quand même ce qu'elle veut faire (comme sur le PC)
             if (http) {
                 if (seance.isBlank()) com.backpackoder.pocketgeist.pocketgeist.Journal.note("appel_sans_session", "chemin" to nom.take(60))
-                service?.let { pilote.raisonParDefaut(it.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde)) }
+                val fond = nom == "navigateur/fond" || nom == "navigateur/liste"
+                service?.let { pilote.raisonParDefaut(it.getString(if (fond) com.backpackoder.pocketgeist.R.string.pg_annonce_nav_fond else com.backpackoder.pocketgeist.R.string.pg_annonce_regarde)) }
             } else {
                 (descriptionAuto(nom, params) ?: service?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde))?.let { pilote.raisonParDefaut(it) }
             }
@@ -688,6 +689,7 @@ class ActionDispatcher(
             // les réglages des fichiers (Fichiers.permis) sont vérifiés par la porte (catégorie FICHIERS)
             // le navigateur intégré de Pocketgeist (16/12/2026) : ses séances, en ouvrir une (ou une nouvelle vierge), à une adresse
             "navigateur/liste" -> {
+                com.backpackoder.pocketgeist.pocketgeist.Pilotage.travailleEnFond(sessionDe(params))
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 val l = org.json.JSONArray()
                 com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances.toutes(c).forEach { s ->
@@ -712,6 +714,7 @@ class ActionDispatcher(
                 ApiResponse.RawObject(JSONObject().put("seance", s.id).put("nom", s.nom))
             }
             "navigateur/fond" -> {
+                com.backpackoder.pocketgeist.pocketgeist.Pilotage.travailleEnFond(sessionDe(params))
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.agir(c, params, com.backpackoder.pocketgeist.pocketgeist.Pilotage.idDe(sessionDe(params)))) }
                 catch (e: com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.Refus) { ApiResponse.Error(e.message ?: "Refusé") }

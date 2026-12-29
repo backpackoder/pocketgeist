@@ -26,6 +26,7 @@ import com.backpackoder.pocketgeist.pocketgeist.Feuille
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurFond
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
 import com.backpackoder.pocketgeist.pocketgeist.PageNavigateur
+import com.backpackoder.pocketgeist.pocketgeist.Pilotage
 
 /**
  * Le navigateur intégré de Pocketgeist (16/12/2026) : une séance (son profil à elle : cookies, connexions aux sites),
@@ -40,6 +41,9 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
         /** L'écran du navigateur est au premier plan (l'IA peut le lire et y agir ; les autres écrans de Pocketgeist, non). */
         @Volatile var auPremierPlan = false
             private set
+        /** L'écran du navigateur affiché en ce moment (fil principal). */
+        @Volatile var affichee: NavigateurActivity? = null
+            private set
         /** Le navigateur gère-t-il un profil par séance (WebView récente) ? Sinon toutes les séances partagent le même. */
         fun profilsSepares() = PageNavigateur.profilsSepares()
     }
@@ -51,6 +55,8 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
     private lateinit var adresse: EditText
     private lateinit var progression: ProgressBar
     private lateinit var seance: String
+    val laSeance get() = seance
+    private lateinit var main: BarreMain
     private var choixFichier: ValueCallback<Array<Uri>>? = null
     private fun couleur(id: Int) = ContextCompat.getColor(this, id)
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -93,6 +99,7 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
         cadre = FrameLayout(this)
         cadre.addView(progression, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))
         racine.addView(cadre, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        main = BarreMain(this, { prendre() }, { Pilotage.rendreLaPage(seance) }); racine.addView(main)
         val bas = barreDuBas()
         window.navigationBarColor = couleur(R.color.pg_carte)
         racine.addView(bas)
@@ -138,7 +145,27 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
     override fun perdue() { porteuse = null; if (auPremierPlan) reprendre() }
 
     /** La personne touche la page elle-même : l'IA qui y travaille attend. */
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean { NavigateurFond.toucheePar(seance); return super.dispatchTouchEvent(ev) }
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        // seulement la page : la barre du bas et « Rendre la main » ne comptent pas
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val p = IntArray(2); cadre.getLocationOnScreen(p)
+            surPage = ev.rawY >= p[1] && ev.rawY < p[1] + cadre.height
+            if (surPage) Pilotage.prendreLaPage(seance)
+        }
+        if (surPage) NavigateurFond.toucheePar(seance)
+        return super.dispatchTouchEvent(ev)
+    }
+    private var surPage = false
+    private fun prendre() = Pilotage.prendreLaPage(seance)
+    private var rendait = false
+    /** Qui a la main sur cette page, à chaque changement et chaque seconde (Pilotage). */
+    fun majMain() {
+        val m = Pilotage.mainSurPage(seance); main.montrer(m)
+        // la main vient d'être rendue : mon clavier se ferme, l'IA ne lit pas ce que je serais encore en train de taper
+        val ia = m?.etat == com.backpackoder.pocketgeist.pocketgeist.Travaux.Main.IA
+        if (ia && !rendait) getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(cadre.windowToken, 0)
+        rendait = ia
+    }
 
     /** Ce qui est tapé dans la barre : une adresse (avec ou sans https://) ou une recherche. */
     private fun aller(texte: String) {
@@ -149,7 +176,7 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
             !t.contains(' ') && t.contains('.') -> "https://$t"
             else -> NavigateurSeances.moteur(this).recherche + Uri.encode(t)
         }
-        page.loadUrl(url)
+        prendre(); page.loadUrl(url)
         adresse.clearFocus(); page.requestFocus()
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(adresse.windowToken, 0)
     }
@@ -173,7 +200,7 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
             addView(b, LinearLayout.LayoutParams(0, dp(56), 1f).apply { if (childCount > 0) leftMargin = dp(4) })
         }
         bouton(R.drawable.ic_t_sessions, R.string.pg_nav_sessions, true) { sessions() }
-        bouton(R.drawable.ic_t_actualiser, R.string.pg_nav_recharger, false) { page.reload() }
+        bouton(R.drawable.ic_t_actualiser, R.string.pg_nav_recharger, false) { prendre(); page.reload() }
         bouton(R.drawable.ic_t_points, R.string.pg_nav_options, false) { options() }
     }
 
@@ -196,7 +223,11 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
             supprimee = { page.stopLoading(); sessions() }) { title = NavigateurSeances.une(this, seance)?.nom }
     }
 
-    private fun retour() { if (page.canGoBack()) page.goBack() else finish() }
+    /** L'IA travaille dans cette page : ← me ramène à mon appli, sans rien changer à son travail. */
+    private fun retour() {
+        if (Pilotage.mainSurPage(seance)?.etat == com.backpackoder.pocketgeist.pocketgeist.Travaux.Main.IA) { moveTaskToBack(true); return }
+        if (page.canGoBack()) page.goBack() else finish()
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -210,9 +241,11 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
         // l'IA y a travaillé pendant que cet écran était caché : c'est sa page qui revient, là où elle en est
         NavigateurFond.page(seance)?.let { montrer(it) }
         page.onResume()
+        affichee = this; majMain(); Pilotage.pageAffichee()
     }
     override fun onPause() {
         auPremierPlan = false
+        if (affichee === this) { affichee = null; Pilotage.pageAffichee() }
         porteuse?.let { if (!NavigateurFond.tient(it)) it.vue.onPause(); it.cookies().flush()
             it.image()?.let { i -> NavigateurSeances.noterApercu(applicationContext, seance, i) } }
         super.onPause()

@@ -216,6 +216,61 @@ object Pilotage {
         if (verrouille() && !SeanceFond.est(id)) return "$ATTENTE_ACCORD (téléphone verrouillé) ; réessaie dans quelques secondes"
         return SeanceFond.porte(c, id, nomsIA[id].orEmpty(), raisonsEnAttente.remove(id) ?: if (SeanceFond.est(id)) "" else c.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_nav_fond))
     }
+    // ---- L'œil et la main, quand l'IA de la bulle travaille en arrière-plan (30/12/2026) ----
+    /** Elle va travailler dans le navigateur sans l'écran : l'œil est dans la bulle avant même que sa page soit ouverte. */
+    @Volatile private var fondPrevu = false
+    @Volatile private var voirDesQuePrete = false
+    fun travailleEnFond(session: String) {
+        if (fondPrevu || distant || idExterne(session) != sessionPilote) return
+        fondPrevu = true; vueChangee(); principal.post { bulle?.let { if (bulleOuverte) ouvrirBulle(it.resources.displayMetrics.density) } }
+    }
+    private fun enFond() = !distant && (NavigateurFond.seanceOuverte() != null && !NavigateurFond.aSeanceFond() || fondPrevu && !ecranUtilise)
+    /** La page vient de s'ouvrir : montrée si l'œil a été touché avant. */
+    fun pageFondOuverte() { principal.post { if (voirDesQuePrete) { voirDesQuePrete = false; voirLeFond() }; travauxChanges() } }
+    private fun voirLeFond() {
+        val c = contexteService ?: return
+        val id = NavigateurFond.seanceOuverte()
+        if (id == null) { voirDesQuePrete = true; com.backpackoder.pocketgeist.service.PocketgeistAccessibilityService.getInstance()?.let { etiquette(it, it.getString(com.backpackoder.pocketgeist.R.string.pg_voir_bientot), null) }; return }
+        try { c.startActivity(android.content.Intent(c, com.backpackoder.pocketgeist.ui.NavigateurActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_SEANCE, id)) } catch (e: Exception) { Journal.ignoree("Pilotage.voirLeFond", e) }
+    }
+    /** La page de l'IA est à l'écran. */
+    private fun fondAffiche() = NavigateurFond.seanceOuverte()?.let { it == com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.laSeance } == true
+
+    class MainPage(val etat: Travaux.Main, val ia: String, val texte: String)
+    /** Qui a la main sur cette page du navigateur ; null : aucune IA n'y travaille. */
+    fun mainSurPage(seance: String): MainPage? {
+        if (NavigateurFond.seanceOuverte() != seance) return null
+        val vague = contexteService?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_nav_fond) // ne dit rien de plus que la barre
+        if (NavigateurFond.aSeanceFond()) return SeanceFond.mainSurPage().let { MainPage(it.first, it.second, it.third.takeIf { t -> t != vague }.orEmpty()) }
+        if (!seanceOuverte || distant) return null
+        val m = Travaux.main(enPause(), raisonPause, droit != null)
+        return MainPage(m, nomIA.orEmpty(), when (m) {
+            Travaux.Main.A_TOI -> texteAToi
+            Travaux.Main.QUESTION -> questionTexte
+            Travaux.Main.ACCORD -> droitRaison
+            Travaux.Main.MOI -> ""
+            Travaux.Main.IA -> synchronized(annonces) { annonces.lastOrNull { it != vague && it != ligneDemande } }.orEmpty()
+        })
+    }
+    /** Je touche la page où l'IA travaille (ou « Prendre la main ») : elle attend jusqu'à ce que je lui rende la main. */
+    fun prendreLaPage(seance: String) {
+        if (mainSurPage(seance)?.etat != Travaux.Main.IA) return
+        // la barre de la page porte déjà « Rendre la main » : la bulle n'ouvre pas ses boutons par-dessus
+        if (NavigateurFond.aSeanceFond()) SeanceFond.mettreEnPause() else { mettreEnPause(); repliParBouton = true }
+    }
+    fun rendreLaPage(seance: String) {
+        when (mainSurPage(seance)?.etat) {
+            Travaux.Main.MOI, Travaux.Main.A_TOI -> if (NavigateurFond.aSeanceFond()) SeanceFond.reprendre() else reprendre()
+            Travaux.Main.QUESTION -> ouvrirQuestion()
+            else -> Unit
+        }
+        bulle?.let { if (bulleOuverte && !NavigateurFond.aSeanceFond()) fermerBulle(it.resources.displayMetrics.density, force = true) }
+    }
+    /** La page de l'IA apparaît à l'écran ou le quitte : l'œil et le halo suivent. */
+    fun pageAffichee() { vueChangee(); principal.post { actualiserHalo() } }
+
     fun fermerPageFond() { principal.post { NavigateurFond.finDeSeance() } }
 
     /** Le travail que montre la bulle elle-même, ou null. */
@@ -249,7 +304,7 @@ object Pilotage {
         return listOf(p) + listOfNotNull(SeanceFond.travail(c)) + Distant.travaux(c) + AutresAppareils.travaux()
     }
     /** Un travail a commencé, changé ou fini, ici ou ailleurs. */
-    fun travauxChanges() { principal.post { contexteService?.let { AutresAppareils.dire(it, travauxDIci(it)) }; majListe() } }
+    fun travauxChanges() { principal.post { contexteService?.let { AutresAppareils.dire(it, travauxDIci(it)) }; majListe(); com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.majMain() } }
     private fun travauxDIci(c: Context) = listOfNotNull(travailPrincipal(c), SeanceFond.travail(c)?.let { it.copy(cle = "fond") }).filter { !it.ailleurs && it.lieu != Travaux.Lieu.CLOUD }
     private fun majListe() {
         val c = contexteService ?: return
@@ -1393,7 +1448,7 @@ object Pilotage {
 
     fun reprendre() {
         Journal.note("reprise", "apres" to raisonPause)
-        if (raisonPause in setOf("utilisateur", "ecran", "manuelle", "a_toi")) relire = true
+        if (raisonPause in setOf("utilisateur", "ecran", "manuelle", "a_toi")) { relire = true; if (!NavigateurFond.aSeanceFond()) NavigateurFond.relire() }
         // ▶ après « À toi » : la personne a fait le geste ; la bulle ne répète plus la consigne (09/12/2026)
         contexteService?.let { c ->
             when (raisonPause) {
@@ -1509,7 +1564,7 @@ object Pilotage {
         // finir puis recommencer ne lève pas sa pause : la prochaine séance lui redemande son accord, quel que soit le réglage
         if (!silencieuse && Regles.pauseDeLaPersonne(enPause(), raisonPause)) apresArret = true
         relire = false; pausePourEcrire = false // une nouvelle séance repart de zéro
-        ecranUtilise = false
+        ecranUtilise = false; fondPrevu = false; voirDesQuePrete = false
         if (!SeanceFond.actif()) principal.post { if (!SeanceFond.actif()) NavigateurFond.finDeSeance() } // la page peut être à l'autre IA
         accordDonne = false
         sessionPilote = null
@@ -1900,9 +1955,9 @@ object Pilotage {
     fun vueChangee() {
         principal.post {
             val b = boutonVoir ?: return@post
-            val ouverte = com.backpackoder.pocketgeist.ui.VoirActivity.ouverte
+            val fond = !distant; val ouverte = if (fond) fondAffiche() else com.backpackoder.pocketgeist.ui.VoirActivity.ouverte
             b.setImageResource(if (ouverte) com.backpackoder.pocketgeist.R.drawable.ic_pg_voir_fermer else com.backpackoder.pocketgeist.R.drawable.ic_pg_voir)
-            b.contentDescription = b.context.getString(if (ouverte) com.backpackoder.pocketgeist.R.string.pg_voir_fermer else com.backpackoder.pocketgeist.R.string.pg_voir_ecran)
+            b.contentDescription = b.context.getString(if (fond) (if (ouverte) com.backpackoder.pocketgeist.R.string.pg_voir_fond_fermer else com.backpackoder.pocketgeist.R.string.pg_voir_fond) else if (ouverte) com.backpackoder.pocketgeist.R.string.pg_voir_fermer else com.backpackoder.pocketgeist.R.string.pg_voir_ecran)
         }
     }
     private fun majBoutonAppareil() {
@@ -2159,7 +2214,10 @@ object Pilotage {
         val voir = rond(0xEE3A3F55.toInt(), com.backpackoder.pocketgeist.R.drawable.ic_pg_voir, service.getString(com.backpackoder.pocketgeist.R.string.pg_voir_ecran))
         voir.setOnClickListener {
             fermerBulle(densite, force = true)
-            if (com.backpackoder.pocketgeist.ui.VoirActivity.ouverte) com.backpackoder.pocketgeist.ui.VoirActivity.fermer() else ouvrirVue()
+            if (com.backpackoder.pocketgeist.ui.VoirActivity.ouverte) com.backpackoder.pocketgeist.ui.VoirActivity.fermer()
+            else if (distant) ouvrirVue()
+            else if (fondAffiche()) com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.moveTaskToBack(true)
+            else voirLeFond()
             principal.postDelayed({ vueChangee() }, 400)
         }
         boutonVoir = voir
@@ -2512,7 +2570,7 @@ object Pilotage {
         else if (demandeAccord && choixAppareil) listOfNotNull(boutonRefuser, boutonIci, boutonAppli)
         else if (demandeAccord) listOfNotNull(boutonSon, boutonRefuser, boutonValider) else boutonsBulle.filter {
             it != boutonValider && it != boutonRefuser && it != boutonToujours && it != boutonAppareil && it != boutonIci && it != boutonAppli && (it != boutonAnnuler || AgentIA.enCours || annulationPossible(c)) &&
-                (it != boutonVoir || distant)
+                (it != boutonVoir || distant || enFond())
         }
 
     private fun ouvrirBulle(densite: Float) {
@@ -3222,9 +3280,11 @@ object Pilotage {
         if (demandeAccord && SystemClock.elapsedRealtime() - derniereDemandeAccord > 60_000) { demandeAccord = false; sessionPilote = null; raisonAccord = ""; nomIA = null; rendreLaBulle() } // l'IA est partie
         if (demandeAccord && reboursFin > 0 && SystemClock.elapsedRealtime() >= reboursFin) accepterAccord()
         majLueurOeil()
+        // la page où l'IA travaille est affichée : le halo entier, comme quand elle se sert de l'écran ; il dit qui a la main sur cette page
+        val suivie = fondAffiche(); val pause = if (suivie && NavigateurFond.aSeanceFond()) SeanceFond.enPause() else enPause()
         val montrer = actif && haloActive(vue.context) && !demandeAccord && !distant
-        vue.leger = !ecranPris() && !enPause() // sans l'écran : un liseré fin, pâle et immobile ; la bulle dit que ça travaille
-        vue.montrer(montrer, enPause())
+        vue.leger = !ecranPris() && !pause && !suivie // sans l'écran : un liseré fin, pâle et immobile ; la bulle dit que ça travaille
+        vue.montrer(montrer, pause)
         val garder = SystemClock.elapsedRealtime() < bulleJusqua
         majNotifDemande() // avant la bulle : en « Notifications seulement », elle dépend de la notification
         bulle?.let { b ->
@@ -3250,6 +3310,7 @@ object Pilotage {
                 else if (enPauseManuelle) com.backpackoder.pocketgeist.R.string.pg_bulle_reprendre else com.backpackoder.pocketgeist.R.string.pg_bulle_pause)
             if (!aMontrer) { synchronized(annonces) { annonces.clear(); totalAnnonces = 0 }; if (!tacheEnCours) nomIA = null } // séance finie
         }
+        com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.majMain()
         majPastilles()
         majFiche()
         SeanceFond.tic(); travauxChanges()
@@ -3349,6 +3410,7 @@ object Pilotage {
             }
             val couleurs = if (pause) intArrayOf(0xFFFFB45E.toInt(), 0x66FFB45E, 0xFFFFB45E.toInt())
                            else intArrayOf(0xFFB39DFF.toInt(), 0xFF7C5CFA.toInt(), 0x55B39DFF, 0xFFB39DFF.toInt())
+            pinceau.alpha = 255 // le liseré pâle « sans l'écran » laissait sa transparence : le halo restait presque invisible (30/12/2026)
             val decalage = phase * (width + height)
             pinceau.shader = LinearGradient(-decalage, 0f, width + height - decalage, height.toFloat(), couleurs, null, Shader.TileMode.MIRROR)
             val rayon = 28 * densite

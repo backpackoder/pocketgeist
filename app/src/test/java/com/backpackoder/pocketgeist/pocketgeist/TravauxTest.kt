@@ -47,4 +47,10 @@ class TravauxTest {
         assertTrue(Travaux.desAutres(JSONObject("""{"id":""}"""), parti).isEmpty())
         assertTrue(Travaux.desAutres(JSONObject("""{"id":"abc"}"""), JSONArray("""[{"cle":"p","etat":"nimporte"}]""")).isEmpty())
     }
+    @Test fun quiALaMainSurLaPage() {
+        assertEquals(Travaux.Main.IA, Travaux.main(false, null, false))
+        for (r in listOf("manuelle", "utilisateur", "ecran", null)) assertEquals(Travaux.Main.MOI, Travaux.main(true, r, false))
+        assertEquals(Travaux.Main.A_TOI, Travaux.main(true, "a_toi", false)); assertEquals(Travaux.Main.QUESTION, Travaux.main(true, "question", false))
+        assertEquals(Travaux.Main.ACCORD, Travaux.main(false, null, true))
+    }
 }

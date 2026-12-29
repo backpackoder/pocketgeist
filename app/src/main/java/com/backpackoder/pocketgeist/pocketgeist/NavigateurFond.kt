@@ -48,7 +48,10 @@ object NavigateurFond {
     @Volatile private var proprietaire = ""
     const val OCCUPE = "PAUSE: OCCUPE: une autre IA se sert déjà du navigateur en arrière-plan de ce téléphone ; attends qu'elle ait fini"
     fun occupeParUnAutre(session: String) = seanceOuverte() != null && proprietaire.isNotEmpty() && proprietaire != session
-    fun relire() { aRelire = true }
+    /** La personne a rendu la main : l'IA repart tout de suite, en relisant la page. */
+    fun relire() { aRelire = true; dernierToucher = 0L }
+    /** La page est à l'IA de fond secondaire (SeanceFond), pas à celle de la bulle. */
+    fun aSeanceFond() = proprietaire.isNotEmpty() && SeanceFond.est(proprietaire)
     private const val GARDEE_MS = 10 * 60_000L   // après la séance, la page reste ouverte 10 min : la personne peut la regarder
     private val verrou = Any()                   // une action à la fois dans la page
     private val fermeture = Runnable { page?.let { if (it.hote == null) fermer() else page = null } }
@@ -270,7 +273,7 @@ object NavigateurFond {
                 if (p.hote == null) { if (ecran?.vivant != true) cacher(p) else p.vue.onResume() }
                 if (adresse.isNotEmpty()) p.vue.loadUrl(adresse)
             }
-            rendue = false; p
+            rendue = false; Pilotage.pageFondOuverte(); p
         }
     }
 
