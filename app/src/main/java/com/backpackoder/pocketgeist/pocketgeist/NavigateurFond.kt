@@ -294,6 +294,7 @@ object NavigateurFond {
         val agit = faire !in setOf("lire", "capture", "attendre")
         verifierUsage(p)
         if (agit) {
+            encorePermis()   // ⏸ ou ■ touché pendant que cette action attendait la précédente
             if (aRelire) throw Refus("RELIS: la personne a regardé cette page et a pu y changer quelque chose. Relis-la (faire=lire) avant d'agir.")
         }
         if (faire != "retour") verifierAdresse(surPrincipal { p.vue.url.orEmpty() })
@@ -376,7 +377,7 @@ object NavigateurFond {
             "defiler" -> { val r = js(c, p, "defiler(${texteJs(d.optString("vers").ifBlank { "bas" })})"); Thread.sleep(500); fin = !r.optBoolean("bouge") }
             "retour" -> { if (!surPrincipal { p.vue.canGoBack().also { if (it) p.vue.goBack() } }) throw Refus("Il n'y a pas de page d'avant."); stabiliser(c, p) }
             "recharger" -> { surPrincipal { p.vue.reload() }; stabiliser(c, p, 18_000) }
-            "capture" -> { val r = capture(p); encorePermis(); verifierUsage(p); return@synchronized r }
+            "capture" -> { val r = capture(c, p); encorePermis(); verifierUsage(p); return@synchronized r }
             else -> throw Refus("faire : ouvrir, lire, toucher, ecrire, choisir, touche, defiler, retour, recharger, attendre, capture ou fermer.")
         }
         // pause, arrêt, ou la personne qui prend la page pendant l'action : c'est fait, mais rien de la page ne part
@@ -397,9 +398,14 @@ object NavigateurFond {
     private val TOUCHES = mapOf("entree" to KeyEvent.KEYCODE_ENTER, "enter" to KeyEvent.KEYCODE_ENTER, "tab" to KeyEvent.KEYCODE_TAB, "echap" to KeyEvent.KEYCODE_ESCAPE, "escape" to KeyEvent.KEYCODE_ESCAPE,
         "bas" to KeyEvent.KEYCODE_DPAD_DOWN, "haut" to KeyEvent.KEYCODE_DPAD_UP, "gauche" to KeyEvent.KEYCODE_DPAD_LEFT, "droite" to KeyEvent.KEYCODE_DPAD_RIGHT, "effacer" to KeyEvent.KEYCODE_DEL)
 
-    private fun capture(p: PageNavigateur): JSONObject {
+    private fun capture(c: Context, p: PageNavigateur): JSONObject {
+        val secrets = js(c, p, "secrets()").optJSONArray("zones") ?: JSONArray()
         val b = surPrincipal { (if (p.hote == null) ecran?.capture() else null) ?: p.image() ?: throw Refus("La page n'est pas encore dessinée : attends un instant (attendre).") }
         val petite = Bitmap.createScaledBitmap(b, LARGEUR_CAPTURE, (b.height * LARGEUR_CAPTURE.toDouble() / b.width).toInt().coerceAtLeast(1), true)
+            .let { if (it.isMutable) it else it.copy(Bitmap.Config.ARGB_8888, true) }
+        val toile = android.graphics.Canvas(petite); val noir = android.graphics.Paint().apply { color = android.graphics.Color.BLACK }
+        for (i in 0 until secrets.length()) secrets.optJSONArray(i)?.let { z -> // un mot de passe ne part jamais, même affiché en clair
+            toile.drawRect((z.optDouble(0) * petite.width).toFloat() - 2, (z.optDouble(1) * petite.height).toFloat() - 2, (z.optDouble(2) * petite.width).toFloat() + 2, (z.optDouble(3) * petite.height).toFloat() + 2, noir) }
         val o = java.io.ByteArrayOutputStream(); petite.compress(Bitmap.CompressFormat.JPEG, 70, o)
         return JSONObject().put("jpeg", Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)).put("largeur", petite.width).put("hauteur", petite.height)
     }

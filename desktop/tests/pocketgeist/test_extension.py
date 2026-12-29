@@ -52,6 +52,20 @@ class Extension(unittest.TestCase):
         self.p.set_content("<form onsubmit='return false'><input type=password><button><i id=ic>→</i></button></form>")
         self.assertIn("CONNEXION_PROTEGEE", self.clic("#ic").get("erreur", ""))
 
+    def test_mot_de_passe_affiche_en_clair(self):
+        """« Voir le mot de passe » change le type du champ : l'IA ne le lit pas, n'y écrit pas et ne valide pas la connexion."""
+        self.p.set_content("<form onsubmit='return false'><input id=x type=password value=Secret123><input id=mot_de_passe value=Autre456><button id=ok>OK</button></form>")
+        lire = lambda: str(self.p.evaluate("(o) => {" + fonction("pgLire") + ";return pgLire(o)}", {}))
+        lire()
+        self.p.evaluate("document.querySelector('#x').type = 'text'")
+        lu = lire()
+        self.assertNotIn("Secret123", lu)
+        self.assertNotIn("Autre456", lu)
+        self.assertIn("'page_de_connexion': True", lu)
+        self.assertIn("CONNEXION_PROTEGEE", self.clic("#ok").get("erreur", ""))
+        r = self.p.evaluate("([d, p]) => {" + fonction("pgAgir") + ";return pgAgir(d, p)}", [{"action": "ecrire", "selecteur": "#x", "texte": "a"}, PERMIS])
+        self.assertIn("MOT_DE_PASSE", r.get("erreur", ""))
+
     def test_haut_remonte_d_un_ecran(self):
         self.p.set_content(PAGE)
         aller = lambda v: self.p.evaluate("(d) => {" + fonction("pgDefiler") + ";pgDefiler(d);return scrollY}", {"vers": v})

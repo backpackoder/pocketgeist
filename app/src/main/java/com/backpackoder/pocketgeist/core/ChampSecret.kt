@@ -7,7 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Les mots de passe ne partent jamais vers l'IA (29/12/2026) : ni leur texte (ni leur longueur), ni leur image. Vaut aussi quand
- * la personne a touché « afficher le mot de passe », tant que l'appli déclare encore un champ de mot de passe.
+ * la personne a touché « afficher le mot de passe », si l'appli déclare encore un mot de passe ou si le champ en porte le nom.
  */
 object ChampSecret {
     const val MASQUE = "••••"
@@ -22,7 +22,11 @@ object ChampSecret {
             else -> false
         }
     }
-    fun est(n: AccessibilityNodeInfo): Boolean = n.isPassword || n.isEditable && typeSecret(n.inputType)
+    /** Affiché en clair par un site, le champ ne se dit plus mot de passe : reste son nom, dans la page ou à l'écran. */
+    fun nomSecret(vararg noms: CharSequence?): Boolean = noms.any { it != null && it.length <= 120 && NOM_SECRET.containsMatchIn(it) }
+    private val NOM_SECRET = Regex("passw|passwd|pwd|mot.?de.?passe|contrase", RegexOption.IGNORE_CASE)
+    fun est(n: AccessibilityNodeInfo): Boolean = n.isPassword || n.isEditable && (typeSecret(n.inputType) ||
+        nomSecret(n.viewIdResourceName?.substringAfterLast('/'), n.hintText, n.contentDescription))
     fun texte(n: AccessibilityNodeInfo): String {
         val t = n.text?.toString() ?: ""
         return if (t.isEmpty() || !est(n) || n.isShowingHintText) t else MASQUE

@@ -291,7 +291,7 @@ class ActionDispatcher(
         }
         // le champ visé par set_text n'a pas forcément le focus : on regarde aussi celui-là (audit du 05/11/2026)
         val champVise = if (service != null && nomAction == "set_text" && (params.optString("text").isNotBlank() || params.optString("id").isNotBlank()))
-            com.backpackoder.pocketgeist.pocketgeist.ActionsDirectes.trouver(service, params.optString("text").ifBlank { null }, params.optString("id").ifBlank { null })?.isPassword == true else false
+            com.backpackoder.pocketgeist.pocketgeist.ActionsDirectes.trouver(service, params.optString("text").ifBlank { null }, params.optString("id").ifBlank { null })?.let { com.backpackoder.pocketgeist.core.ChampSecret.est(it) } == true else false
         if (service != null && nomAction in Politique.SAISIES && !pilote.motsDePasseAutorises(service) &&
             (champVise || pilote.champMotDePasse(service))) {
             return ApiResponse.Error("PROTEGE: c'est un champ de mot de passe et l'utilisateur n'a pas autorisé l'IA à en taper. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=mdp_ia). " +

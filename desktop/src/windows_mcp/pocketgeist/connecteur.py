@@ -372,14 +372,16 @@ def envoyer(message: dict) -> None:
 
 async def _dire_travaux(ws) -> None:
     """Ce que fait l'IA d'ici, pour les autres appareils du compte : dit en arrivant (même rien), puis quand cela change
-    (toutes les 2 s au plus), et rappelé toutes les 2 min."""
+    (toutes les 2 s au plus, 5 s pour une simple phrase), et rappelé toutes les 2 min."""
     from windows_mcp.pocketgeist import travaux
 
     dit, a = None, 0.0
     while True:
         try:
             l = travaux.pour_les_autres()
-            if _pg.R.get("compte") and (l != dit or (l and time.monotonic() - a > 120)):
+            age = time.monotonic() - a
+            presse = dit is None or [(x["cle"], x["etat"]) for x in l] != [(x["cle"], x["etat"]) for x in dit]
+            if _pg.R.get("compte") and (l != dit and (presse or age >= 5) or l and age > 120):
                 await ws.send(json.dumps({"travaux": l}))
                 dit, a = l, time.monotonic()
         except Exception as e:

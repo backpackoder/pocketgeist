@@ -1,7 +1,7 @@
 from __future__ import annotations
 from windows_mcp.uia import Control, ComboBoxControl, DocumentControl, CheckBoxControl, EditControl, ButtonControl, SliderControl, ScrollPattern, WindowControl, ImageControl, Rect, ExpandCollapseState, ToggleState, PatternId, PropertyId, AccessibleRoleNames, TreeScope, ControlFromHandle, UIADeadElementError, from_com_error, TextPatternRangeEndpoint
 from windows_mcp.tree.config import INTERACTIVE_CONTROL_TYPE_NAMES, DOCUMENT_CONTROL_TYPE_NAMES, INFORMATIVE_CONTROL_TYPE_NAMES, DEFAULT_ACTIONS, INTERACTIVE_ROLES, THREAD_MAX_RETRIES, STRUCTURAL_CONTROL_TYPE_NAMES
-from windows_mcp.tree.views import TreeElementNode, ScrollElementNode, TextElementNode, Center, BoundingBox, TreeState, SemanticNode, _prune_structural, _reverse_children_order, valeur_montrable
+from windows_mcp.tree.views import TreeElementNode, ScrollElementNode, TextElementNode, Center, BoundingBox, TreeState, SemanticNode, _prune_structural, _reverse_children_order, est_secret, valeur_montrable
 from windows_mcp.tree.cache_utils import (
     CacheRequestFactory,
     CachedControlHelper,
@@ -668,13 +668,9 @@ class Tree:
                                     pass
 
                             if isinstance(node,(EditControl,DocumentControl,ImageControl)):
-                                is_password = False
-                                try:
-                                    is_password = bool(node.CachedIsPassword)
-                                    if is_password:
-                                        metadata['is_password']=True
-                                except Exception:
-                                    pass
+                                is_password = est_secret(node)
+                                if is_password:
+                                    metadata['is_password']=True
 
                                 try:
                                     value = node.GetCachedPropertyValue(PropertyId.LegacyIAccessibleValueProperty)

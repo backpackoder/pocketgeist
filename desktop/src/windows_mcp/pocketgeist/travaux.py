@@ -109,6 +109,8 @@ def ordre_recu(p: dict) -> None:
     quoi = p.get("quoi")
     if quoi == "non" and s.demande_en_cours():
         s.refuser()
+    elif quoi == "non" and s.demande_droit:   # une autorisation demandée en cours de séance
+        s.repondre_droit("non")
     elif quoi == "arret" and s.active():
         s.arreter()
     elif quoi == "pause" and s.active() and s.pause is None:

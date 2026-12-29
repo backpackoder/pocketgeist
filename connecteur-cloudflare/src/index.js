@@ -977,6 +977,7 @@ export class Appareil {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/en_ligne") return json({ ok: !!vivante(this.state.getWebSockets()) });
+    if (url.pathname === "/travaux") this.seulA = 0; // un autre appareil du compte vient d'arriver
     if (url.pathname === "/travaux") return json({ travaux: this.fiche(vivante(this.state.getWebSockets())).travaux || [] });
     if (url.pathname === "/pousser") { // un message sans réponse, seulement aux versions qui le comprennent
       const { methode, params } = await req.json();
@@ -1017,6 +1018,8 @@ export class Appareil {
     // coupé pendant qu'une IA y travaillait : elle disparaît des autres bulles (sauf si l'appareil s'est déjà rebranché)
     if (f.travaux && f.travaux.length && !vivante(this.state.getWebSockets().filter((w) => w !== ws))) await this.diffuser(f.id, []);
   }
+  /** Réseau tombé sans adieu : comme une liaison fermée, sinon son IA restait affichée chez les autres (29/12/2026). */
+  webSocketError(ws) { return this.webSocketClose(ws, 1011); }
   fiche(ws) { try { return (ws && ws.deserializeAttachment()) || {}; } catch { return {}; } }
   /** 60 messages par minute au plus et par appareil : au-delà, ils sont ignorés (l'offre gratuite du connecteur). */
   tropVite() {
@@ -1024,12 +1027,20 @@ export class Appareil {
     this.cadence = this.cadence.filter((x) => t - x < 60_000);
     return this.cadence.push(t) > 60;
   }
+  /** Ce que la liaison retient (Cloudflare : 2 Ko au plus) : des textes trop longs sont raccourcis plutôt que perdus. */
+  retenir(ws, id, travaux) {
+    try { ws.serializeAttachment({ id, suit: true, travaux }); }
+    catch { ws.serializeAttachment({ id, suit: true, travaux: travaux.map((t) => ({ ...t, ia: t.ia.slice(0, 20), texte: t.texte.slice(0, 60) })) }); }
+  }
   pairs(id) { return rpc(registre(this.env), "/compte_pairs", { id }).catch(() => ({ ok: false, appareils: [] })); }
   async annoncerTravaux(ws, travaux) {
     const f = this.fiche(ws);
     if (!f.id || this.tropVite()) return;
     const arrive = !f.suit;
-    ws.serializeAttachment({ id: f.id, suit: true, travaux });
+    this.retenir(ws, f.id, travaux);
+    // seul dans son compte : inutile de le redemander au registre à chaque phrase (offre gratuite) ; un appareil qui arrive
+    // demande lui-même ce qui se passe ici
+    if (!arrive && Date.now() - (this.seulA || 0) < 60_000) return;
     const r = arrive || travaux.length || (f.travaux || []).length ? await this.diffuser(f.id, travaux, !arrive || travaux.length > 0) : null;
     if (!arrive || !r || !r.ok) return;
     await Promise.all(r.appareils.map(async (a) => { // il vient d'arriver : ce qui se passe déjà chez les autres
@@ -1039,6 +1050,7 @@ export class Appareil {
   }
   async diffuser(id, travaux, dire = true) {
     const r = await this.pairs(id);
+    this.seulA = r.ok && !r.appareils.length ? Date.now() : 0;
     if (r.ok && dire) await Promise.all(r.appareils.map((a) =>
       rpc(appareil(this.env, a.id), "/pousser", { methode: "autres/travaux", params: { appareil: r.moi, travaux } }).catch(() => {})));
     return r;

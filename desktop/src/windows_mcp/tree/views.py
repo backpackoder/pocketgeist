@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -297,13 +298,26 @@ class TextElementNode:
 ElementNode = TreeElementNode | ScrollElementNode | TextElementNode
 
 
+_NOM_SECRET = re.compile(r"passw|passwd|pwd|mot.?de.?passe|contrase", re.I)
+
+
+def nom_secret(nom) -> bool:
+    """Le nom d'un champ de mot de passe : un site qui l'affiche en clair ne le dit plus autrement (29/12/2026)."""
+    return isinstance(nom, str) and bool(_NOM_SECRET.search(nom[:120]))
+
+
+def est_secret(node) -> bool:
+    """Champ de mot de passe, même affiché en clair. Dans le doute (le champ ne répond pas) : oui."""
+    try:
+        # 50004 : champ de saisie (une page « Mot de passe oublié » n'est pas un mot de passe)
+        return bool(node.CachedIsPassword) or getattr(node, 'CachedControlType', 50004) == 50004 and nom_secret(getattr(node, 'CachedName', None))
+    except Exception:
+        return True
+
+
 def valeur_montrable(value, node) -> str:
     """Le contenu d'un champ, pour l'IA. Un mot de passe n'en sort jamais, même d'un programme qui le donne en clair (29/12/2026).
     Dans le doute (le champ ne répond pas), la valeur reste cachée."""
     if not value:
         return '(empty)'
-    try:
-        secret = bool(node.CachedIsPassword)
-    except Exception:
-        secret = True
-    return '(hidden: password)' if secret else value.strip()
+    return '(hidden: password)' if est_secret(node) else value.strip()

@@ -265,7 +265,9 @@ object Pilotage {
         else if (travailPrincipal(c)?.takeIf { it.cle == cle && it.lieu != Travaux.Lieu.CLOUD } != null) when (quoi) {
             "pause" -> if (!enPause()) mettreEnPause()
             "arret" -> arreterTout("arret")
-            "non" -> if (demandeAccord) refuserAccord()
+            "non" -> if (demandeAccord) refuserAccord() else if (droit != null) { // une autorisation demandée en cours de séance
+                repondreDroit(c, "non"); bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; travauxChanges()
+            }
         }
     }
     internal fun apres(ms: Long, f: () -> Unit) { principal.postDelayed(f, ms) }
@@ -1078,7 +1080,7 @@ object Pilotage {
     fun pageDeConnexion(service: AccessibilityService?): Boolean = try {
         fun cherche(n: android.view.accessibility.AccessibilityNodeInfo?, prof: Int): Boolean {
             if (n == null || prof > 40) return false
-            if (n.isPassword) return true
+            if (com.backpackoder.pocketgeist.core.ChampSecret.est(n)) return true
             for (i in 0 until n.childCount) if (cherche(n.getChild(i), prof + 1)) return true
             return false
         }
@@ -1293,8 +1295,8 @@ object Pilotage {
     /** Le champ où l'IA écrirait est un champ de mot de passe. */
     fun champMotDePasse(service: AccessibilityService?): Boolean = try {
         // la fenêtre active, puis les autres (écran partagé)
-        service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true ||
-            service?.let { ActionsDirectes.champActif(it) }?.isPassword == true
+        service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.let { com.backpackoder.pocketgeist.core.ChampSecret.est(it) } == true ||
+            service?.let { ActionsDirectes.champActif(it) }?.let { com.backpackoder.pocketgeist.core.ChampSecret.est(it) } == true
     } catch (_: Exception) { false }
 
     fun ecranDeReglagesProtege(service: AccessibilityService?): Boolean {

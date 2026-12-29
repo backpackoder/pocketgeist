@@ -88,3 +88,33 @@ test("contenu nettoyé et cadence limitée", async () => {
   for (let i = 0; i < 90; i++) await w.dire("pc", { travaux: [{ ...T, texte: "t" + i }] });
   assert.ok(w.ws.tel.recus.length <= 60);
 });
+
+test("réseau tombé sans adieu : le travail disparaît aussi chez les autres", async () => {
+  const w = monde();
+  await w.dire("tel", { travaux: [] }); await w.dire("pc", { travaux: [T] });
+  w.ws.pc.readyState = 3;
+  await w.objets.pc.webSocketError(w.ws.pc, new Error("coupé"));
+  assert.deepEqual(w.ws.tel.recus.at(-1).params.travaux, []);
+});
+
+test("seul dans son compte : le registre n'est pas redemandé à chaque phrase, et un appareil qui arrive voit la suite", async () => {
+  const w = monde(); let appels = 0;
+  w.m.set("compte:c1", { appareils: ["pc"] });
+  const vrai = w.objets.pc.pairs.bind(w.objets.pc); w.objets.pc.pairs = (id) => { appels++; return vrai(id); };
+  await w.dire("pc", { travaux: [] });
+  for (let i = 0; i < 10; i++) await w.dire("pc", { travaux: [{ ...T, texte: "t" + i }] });
+  assert.equal(appels, 1);
+  w.m.set("compte:c1", { appareils: ["pc", "tel"] });
+  await w.dire("tel", { travaux: [] });
+  assert.equal(w.ws.tel.recus.at(-1).params.travaux[0].texte, "t9");
+  await w.dire("pc", { travaux: [] });
+  assert.deepEqual(w.ws.tel.recus.at(-1).params.travaux, []);
+});
+
+test("textes trop longs pour la liaison : raccourcis, pas perdus", async () => {
+  const w = monde(), vrai = w.ws.pc.serializeAttachment.bind(w.ws.pc);
+  w.ws.pc.serializeAttachment = (v) => { if (JSON.stringify(v).length > 1000) throw new Error("trop gros"); vrai(v); };
+  await w.dire("tel", { travaux: [] });
+  await w.dire("pc", { travaux: [1, 2, 3, 4].map((n) => ({ ...T, cle: "s" + n, texte: "é".repeat(220) })) });
+  assert.equal(w.ws.tel.recus.at(-1).params.travaux.length, 4);
+});

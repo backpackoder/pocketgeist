@@ -13,6 +13,11 @@ class ChampSecretTest {
         assertTrue(ChampSecret.typeSecret(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD))
     }
 
+    @Test fun unSiteQuiAfficheLeMotDePasseEstReconnuASonNom() {
+        for (n in listOf("password", "user_passwd", "Mot de passe", "Contraseña", "new-password")) assertTrue(n, ChampSecret.nomSecret(null, n))
+        for (n in listOf("email", "Rechercher", "Passager 1", "Passeport", "Code postal")) assertFalse(n, ChampSecret.nomSecret(n, null))
+    }
+
     @Test fun lesAutresChampsRestentLisibles() {
         for (x in listOf(0, InputType.TYPE_CLASS_TEXT, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                 InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE)) assertFalse(ChampSecret.typeSecret(x))

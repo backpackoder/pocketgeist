@@ -115,6 +115,13 @@ def noms_du_geste(texte, nom=None):
     return [" ".join(n.lower().split()) for n in noms if n.strip()][:6]
 
 
+# Un champ de mot de passe, même quand le site l'affiche en clair (« voir le mot de passe » change son type) ; marqué dès qu'il
+# a été vu en mot de passe. « aPasse » : la zone en contient un.
+PASSE = r"""const passe = e => { if (!e || e.tagName !== 'INPUT') return false; if (e.type === 'password') { e.setAttribute('data-pg-mdp', ''); return true }
+  return e.hasAttribute('data-pg-mdp') || ['text', 'tel'].includes(e.type) && (/(current|new)-password/i.test(e.getAttribute('autocomplete') || '')
+    || /passw|passwd|pwd|mot.?de.?passe|contrase/i.test((e.name || '') + ' ' + (e.id || ''))); };
+  const aPasse = z => [...z.querySelectorAll('input')].some(passe);"""
+
 TROUVER = """(noms) => {
   const vus = [...document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[role=textbox],[onclick],label')].filter(e => {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
@@ -404,12 +411,12 @@ LIRE = """(pref) => {
     if (e.type === 'hidden') continue;
     n++; const id = pref ? pref + '.' + n : String(n); e.setAttribute('data-pg', id);
     vus.push({n: id, balise: e.tagName.toLowerCase(), type: e.type || null,
-      texte: (e.innerText || e.value && e.type !== 'password' && e.value || e.getAttribute('aria-label') || e.placeholder || e.title || e.name || '').trim().slice(0, 80)});
+      texte: (e.innerText || !passe(e) && e.value || e.getAttribute('aria-label') || e.placeholder || e.title || e.name || '').trim().slice(0, 80)});
     if (n >= 200) break;
   }
   return {titre: document.title, adresse: location.href, texte: (document.body.innerText || '').slice(0, 6000), elements: vus,
-          mot_de_passe: !!document.querySelector('input[type=password]')};
-}"""
+          mot_de_passe: aPasse(document)};
+}""".replace("{", "{ " + PASSE, 1)
 
 
 derniers_reglages = None
@@ -624,8 +631,8 @@ def sensible(e):
 
 def connexion(e):
     """Un bouton qui valide un formulaire avec un mot de passe : se connecter à un compte."""
-    return e.evaluate("""(x, sel) => { const b = (x.closest && x.closest(sel)) || x; const f = b.closest('form') || b.ownerDocument;
-      return !!f.querySelector('input[type=password]') && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button'); }""", BOUTON)
+    return e.evaluate("(x, sel) => { " + PASSE + """ const b = (x.closest && x.closest(sel)) || x; const f = b.closest('form') || b.ownerDocument;
+      return aPasse(f) && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button'); }""", BOUTON)
 
 
 def verifier_bouton(e, r):
@@ -668,7 +675,7 @@ TOUCHES_NEUTRES = r"Enter|Return|Tab|Escape|Page(Up|Down)|Arrow\w+|Home|End|Back
 
 
 def mot_de_passe(e):
-    return e is not None and bool(e.evaluate("e => ((e.tagName === 'LABEL' && e.control) || e).type === 'password'"))
+    return e is not None and bool(e.evaluate("e => { " + PASSE + " return passe((e.tagName === 'LABEL' && e.control) || e) }"))
 
 
 def verifier_entree(p, r, espace=False):
@@ -677,10 +684,10 @@ def verifier_entree(p, r, espace=False):
     e = element_actif(p)
     if e is None:
         return
-    champ = e.evaluate("""e => { const t = (e.type || '').toLowerCase(), ed = e.isContentEditable || e.tagName === 'TEXTAREA' || e.getAttribute('role') === 'textbox';
+    champ = e.evaluate("e => { " + PASSE + """ const t = (e.type || '').toLowerCase(), ed = e.isContentEditable || e.tagName === 'TEXTAREA' || e.getAttribute('role') === 'textbox';
       const saisie = ed || (e.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image', 'checkbox', 'radio'].includes(t));
       const ind = [t, e.getAttribute('role'), e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.form && e.form.getAttribute('role'), e.form && e.form.action].join(' ');
-      return {saisie, passe: !!(e.form || e.tagName === 'INPUT') && !!(e.form || e.ownerDocument).querySelector('input[type=password]'), recherche: /search|recherch|busc|combobox|\\bq\\b/i.test(ind)} }""")
+      return {saisie, passe: !!(e.form || e.tagName === 'INPUT') && aPasse(e.form || e.ownerDocument), recherche: /search|recherch|busc|combobox|\\bq\\b/i.test(ind)} }""")
     if not champ["saisie"]:
         return verifier_bouton(e, r)   # un bouton a le focus : Entrée ou Espace vaut un clic
     if espace:
@@ -913,7 +920,30 @@ TOUCHES = {"Enter", "Tab", "Shift+Tab", "Escape", "PageDown", "PageUp", "ArrowDo
            "Home", "End", "Backspace", "Delete", "Space"}
 
 
+# Pendant la capture, le texte des mots de passe est transparent : ni ses lettres, ni sa longueur.
+CACHER = "() => { " + PASSE + """ for (const e of document.querySelectorAll('input')) if (passe(e) && e.value && !e.hasAttribute('data-pg-cache')) {
+  e.setAttribute('data-pg-cache', e.style.getPropertyValue('color') + '|' + e.style.getPropertyPriority('color')); e.style.setProperty('color', 'transparent', 'important') } }"""
+REMONTRER = """() => { for (const e of document.querySelectorAll('[data-pg-cache]')) { const [c, i] = e.getAttribute('data-pg-cache').split('|');
+  e.removeAttribute('data-pg-cache'); e.style.removeProperty('color'); if (c) e.style.setProperty('color', c, i) } }"""
+
+
 def capture(p):
+    """L'image de la page pour l'IA, sans les mots de passe qui y sont tapés."""
+    def partout(script):
+        for cadre in p.frames[:12]:
+            try:
+                cadre.evaluate(script)
+            except Exception:   # cadre rechargé ou parti entre-temps
+                continue
+
+    partout(CACHER)
+    try:
+        return _capture(p)
+    finally:
+        partout(REMONTRER)
+
+
+def _capture(p):
     """Directement à Brave : Playwright rendait une image plus grande que la page (1440 pour 1080), d'où le blanc et les touchers à côté."""
     # en points de la page, ceux de cliquer_ici : à l'échelle 1,6 (session au format téléphone), l'image est réduite d'autant
     c = p.context.new_cdp_session(p)

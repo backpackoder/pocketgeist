@@ -94,6 +94,15 @@ class PlusieursIA(unittest.TestCase):
         travaux.ordre_recu({"cle": "p", "quoi": "arret"})
         self.assertFalse(self.s.active())
 
+    def test_refuser_de_loin_une_autorisation_en_cours_de_seance(self):
+        self.ia_locale()
+        self.s.demande_droit = {"cle": "mdp_ia", "raison": "Taper le code", "reponse": None}
+        self.assertEqual("demande", travaux.principal()["etat"])
+        travaux.ordre_recu({"cle": "p", "quoi": "non"})
+        self.assertEqual("non", self.s.demande_droit["reponse"])
+        self.assertTrue(self.s.active())
+        self.s.demande_droit = None
+
     def test_seul_le_travail_de_ce_pc_est_dit_aux_autres(self):
         distant._appliquer(dict(TRAVAILLE))
         self.assertEqual([], travaux.pour_les_autres())

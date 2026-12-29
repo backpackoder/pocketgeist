@@ -10,6 +10,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TravauxTest {
+    @Test fun `une phrase qui change n'est pas un changement d'etat`() {
+        val t = Travaux.Travail("p-1", Travaux.Lieu.ECRAN, texte = "a")
+        org.junit.Assert.assertEquals(Travaux.etats(listOf(t)), Travaux.etats(listOf(t.copy(texte = "b"))))
+        org.junit.Assert.assertNotEquals(Travaux.etats(listOf(t)), Travaux.etats(listOf(t.copy(etat = Travaux.Etat.DEMANDE))))
+    }
     private fun t(lieu: Lieu, etat: Etat) = Travail("x", lieu, etat = etat)
 
     @Test fun surUnAutreAppareilOnNePeutQueRalentir() {

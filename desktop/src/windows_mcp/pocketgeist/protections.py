@@ -139,12 +139,19 @@ def _installation(programme: str, titre: str = "") -> bool:
             or programme.endswith(".tmp") or any(t in titre for t in TITRES_INSTALLATION))
 
 
+def _est_mot_de_passe(c) -> bool:
+    """Champ de mot de passe, même affiché en clair par un site (il ne se dit plus mot de passe : son nom reste)."""
+    from windows_mcp.tree.views import nom_secret
+
+    return bool(c and (c.IsPassword or c.ControlType == 50004 and nom_secret(c.Name)))
+
+
 def _champ_mot_de_passe(x: int, y: int) -> bool:
     try:
         from windows_mcp.uia.controls import ControlFromPoint
 
         c = ControlFromPoint(int(x), int(y))
-        return bool(c and c.IsPassword)
+        return _est_mot_de_passe(c)
     except Exception:
         return False
 
@@ -154,7 +161,7 @@ def _focus_mot_de_passe() -> bool:
         from windows_mcp.uia.controls import GetFocusedControl
 
         c = GetFocusedControl()
-        return bool(c and c.IsPassword)
+        return _est_mot_de_passe(c)
     except Exception:
         return False
 

@@ -503,7 +503,11 @@ function pgLire(options) {
     return "cliquable";
   };
   // un champ dont la valeur est sensible n'est jamais renvoyé (mot de passe, carte bancaire, code à usage unique)
-  const sensible = (el) => el.type === "password" || /^(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || "") ||
+  // « voir le mot de passe » change le type du champ : il reste un mot de passe
+  const passe = (e) => { if (!e || e.tagName !== "INPUT") return false; const vus = (globalThis.__pgMdp ??= new WeakSet()); if (e.type === "password") { vus.add(e); return true; }
+    return vus.has(e) || ["text", "tel"].includes(e.type) && (/(current|new)-password/i.test(e.getAttribute("autocomplete") || "") || /passw|passwd|pwd|mot.?de.?passe|contrase/i.test((e.name || "") + " " + (e.id || ""))); };
+  const aPasse = () => [...document.querySelectorAll("input")].some(passe);
+  const sensible = (el) => passe(el) || /^(cc-|one-time-code|current-password|new-password)/i.test(el.getAttribute("autocomplete") || "") ||
     /pass|pwd|mot.?de.?passe|cvc|cvv|otp/i.test((el.name || "") + " " + (el.id || ""));
   const requete = 'a[href], button, input:not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable=true], ' +
     '[role=button], [role=link], [role=menuitem], [role=tab], [role=checkbox], [role=option], [role=switch], summary, [onclick]';
@@ -536,7 +540,7 @@ function pgLire(options) {
     if (href) x.href = href.slice(0, 400);
     if (s === "champ") {
       x.type = el.type || (el.isContentEditable ? "texte riche" : "texte");
-      if (el.type === "password") x.mot_de_passe = true;
+      if (passe(el)) x.mot_de_passe = true;
       else if (sensible(el)) x.sensible = true;
       else if (el.value) x.valeur = String(el.value).slice(0, 120);
     }
@@ -554,7 +558,7 @@ function pgLire(options) {
     adresse: location.href,
     elements: sortie,
     total: tous.length,
-    page_de_connexion: !!document.querySelector("input[type=password]"),
+    page_de_connexion: aPasse(),
     defilement: Math.round((scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)) * 100),
   };
 }
@@ -588,7 +592,10 @@ function pgAgir(d, permis) {
   const trouve = trouver();
   if (trouve.erreur) return trouve;
   const el = trouve.el;
-  const pageMdp = !!document.querySelector("input[type=password]");
+  const passe = (e) => { if (!e || e.tagName !== "INPUT") return false; const vus = (globalThis.__pgMdp ??= new WeakSet()); if (e.type === "password") { vus.add(e); return true; }
+    return vus.has(e) || ["text", "tel"].includes(e.type) && (/(current|new)-password/i.test(e.getAttribute("autocomplete") || "") || /passw|passwd|pwd|mot.?de.?passe|contrase/i.test((e.name || "") + " " + (e.id || ""))); };
+  const aPasse = () => [...document.querySelectorAll("input")].some(passe);
+  const pageMdp = aPasse();
   // le geste actionne le bouton qui contient l'élément (« 12,00 € » dans « Payer ») : tous ses noms comptent, pas le premier
   const bouton = el.closest("button, a, [role=button], [role=menuitem], [role=link], label, summary") || el;
   const cible = bouton.tagName === "LABEL" && bouton.control ? bouton.control : bouton;
@@ -621,7 +628,7 @@ function pgAgir(d, permis) {
     return { ok: true, texte: nom.slice(0, 80) };
   }
   if (d.action === "ecrire") {
-    if (el.type === "password" && !permis.mdp) {
+    if (passe(el) && !permis.mdp) {
       return { erreur: "MOT_DE_PASSE: c'est un champ mot de passe : tu n'y écris jamais. Demande à la personne de le remplir (outil AToi)." };
     }
     el.scrollIntoView({ block: "center" });

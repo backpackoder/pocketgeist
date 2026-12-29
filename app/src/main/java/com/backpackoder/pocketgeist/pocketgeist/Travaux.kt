@@ -61,6 +61,9 @@ object Travaux {
             .put("texte", it.texte.take(220)).put("etat", it.etat.name.lowercase())
     })
 
+    /** Qui travaille et dans quel état, sans les phrases : un changement ici se dit tout de suite. */
+    fun etats(l: List<Travail>): String = l.joinToString("|") { it.cle + ":" + it.etat }
+
     /** Ce qu'un autre appareil du compte vient de dire. */
     fun desAutres(appareil: JSONObject, travaux: JSONArray?): List<Travail> {
         val id = appareil.optString("id"); if (id.isBlank() || travaux == null) return emptyList()

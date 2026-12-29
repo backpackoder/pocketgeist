@@ -60,6 +60,43 @@ class Boutons(unittest.TestCase):
             S.verifier_bouton(e, PERMIS)
         S.verifier_bouton(self.p.locator("#lien").element_handle(), LIBRE)
 
+    def test_mot_de_passe_affiche_en_clair(self):
+        """« Voir le mot de passe » : le champ devient du texte ; ni sa valeur, ni son image, ni la connexion ne s'ouvrent à l'IA."""
+        self.p.set_content("<form><input id=u><input id=x type=password value=Secret123><input id=mot_de_passe value=Autre456><button id=ok>Suivant</button></form>")
+        S.mot_de_passe(self.p.locator("#x").element_handle())
+        self.p.evaluate("document.querySelector('#x').type = 'text'")
+        lu = str(self.p.evaluate(S.LIRE, ""))
+        self.assertNotIn("Secret123", lu)
+        self.assertNotIn("Autre456", lu)
+        self.assertTrue(S.mot_de_passe(self.p.locator("#x").element_handle()))
+        self.assertFalse(S.mot_de_passe(self.p.locator("#u").element_handle()))
+        self.refuse(lambda: S.verifier_bouton(self.p.locator("#ok").element_handle(), LIBRE), "CONNEXION")
+        plein = S.capture(self.p)
+        self.assertEqual("", self.p.evaluate("document.querySelector('#x').style.color"))
+        self.p.evaluate("for (const i of document.querySelectorAll('input')) i.value = ''")
+        self.assertEqual(plein, S.capture(self.p), "la capture montre le mot de passe")
+
+    def test_navigateur_du_telephone_meme_protection(self):
+        js = Path(__file__).resolve().parents[2] / "app/src/main/assets/navigateur.js"
+        if not js.exists():
+            self.skipTest("sans l'appli Android")
+        self.p.set_content("<form><input id=u value=moi><input id=x type=password value=Secret123><button id=ok>Suivant</button></form>")
+        self.p.evaluate(js.read_text())
+        self.p.evaluate("__pocketgeist.lire(); document.querySelector('#x').type = 'text'")
+        lu = self.p.evaluate("__pocketgeist.lire()")
+        self.assertNotIn("Secret123", str(lu))
+        self.assertIn("moi", str(lu))
+        self.assertTrue(lu["mot_de_passe"])
+        self.assertTrue(self.p.evaluate("__pocketgeist.champ(2, '').passe"))
+        self.assertTrue(self.p.evaluate("__pocketgeist.cible(3, '').connexion"))
+        self.assertEqual(1, len(self.p.evaluate("__pocketgeist.secrets().zones")))
+        # un composant du site (racine à part), sans formulaire
+        self.p.set_content("<div id=h></div>")
+        self.p.evaluate("document.querySelector('#h').attachShadow({mode:'open'}).innerHTML = '<input type=password value=Secret123><button>Entrer</button>'")
+        self.p.evaluate(js.read_text())
+        self.p.evaluate("__pocketgeist.lire()")
+        self.assertTrue(self.p.evaluate("__pocketgeist.cible(2, '').connexion"))
+
     def test_cliquer_dans_un_cadre_integre(self):
         e = S.element_sous(self.p, 440, 20)
         self.assertEqual(e.evaluate("e => e.closest('button').id"), "p2")
