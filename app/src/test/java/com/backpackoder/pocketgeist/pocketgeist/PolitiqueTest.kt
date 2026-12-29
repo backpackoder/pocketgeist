@@ -24,7 +24,7 @@ class PolitiqueTest {
         "clipboard/get", "clipboard/set",
         "overlay_offset", "overlay/offset", "overlay/set-visible", "overlay/visible", "overlay/is-visible", "socket_port",
         "screenshot", "state", "state_full", "state/liste", "a11y_tree", "a11y_tree_full", "phone_state",
-        "fichiers/lister", "fichiers/copier", "fichiers/supprimer", "fichiers/espace", "navigateur/liste", "navigateur/ouvrir", "files/list", "files/download",
+        "fichiers/lister", "fichiers/copier", "fichiers/supprimer", "fichiers/espace", "navigateur/liste", "navigateur/ouvrir", "navigateur/fond", "navigateur/montrer", "files/list", "files/download",
         "files/upload", "files/delete", "files/fetch", "files/push",
         "files/upload-desactive", "files/delete-desactive", "files/fetch-desactive", "files/push-desactive",
         "install", "distant/etat", "distant/appel", "liaison/confirmer",
@@ -172,6 +172,6 @@ class PolitiqueTest {
         // la porte (ActionDispatcher.controler) traite chaque catégorie ; une nouvelle catégorie doit y être ajoutée
         for (c in Categorie.values()) assertTrue(c.name,
             Politique.agit(c) || Politique.lit(c) || Politique.toujoursRefusee(c) ||
-                c in setOf(Categorie.TECHNIQUE, Categorie.ACCORD, Categorie.FICHIERS, Categorie.REGLAGE_POCKETGEIST))
+                c in setOf(Categorie.TECHNIQUE, Categorie.ACCORD, Categorie.FICHIERS, Categorie.PAGE_CACHEE, Categorie.REGLAGE_POCKETGEIST))
     }
 }

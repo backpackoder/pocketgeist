@@ -1140,6 +1140,20 @@ const GESTES = {
   touche: async (s, a) => { if (!(a.touche in TOUCHES)) throw new Erreur("Touche inconnue"); await geste(s, "global", { action: TOUCHES[a.touche] }); return `Touche ${a.touche}.`; },
 };
 
+const PARAMETRES_FOND = ["faire", "adresse", "seance", "nouvelle", "n", "texte", "champ", "option", "x", "y", "nom", "vers", "jusqu_a", "secondes", "ajouter"];
+/** La page du navigateur en arrière-plan, en texte : ce qui s'y lit, puis ce qui s'y touche (même forme que mcp/pocketgeist_mcp.py). */
+export function pageEnTexte(r) {
+  if (!r.elements) return "Fait.";
+  const l = [`${r.titre || "Page"} · ${r.adresse || ""} (seance=${r.seance})`, ...(r.notes || []).map((n) => "⚠ " + n)];
+  if (r.charge_encore) l.push("(la page charge encore)");
+  if (r.affichee) l.push("(la personne regarde cette page en ce moment)");
+  if (r.fin_de_page) l.push("(rien ne bouge : bout de la page)");
+  l.push("", String(r.texte || "").trim(), "", "Éléments :");
+  for (const e of r.elements) l.push([`[${e.n}] ${e.type} « ${e.texte || ""} »`, e.valeur && `= « ${e.valeur} »`, e.coche && "coché", e.desactive && "désactivé",
+    e.hors_vue && "hors de vue", e.options && e.options.length && "options : " + e.options.join(" | ")].filter(Boolean).join(" "));
+  if ((r.cadres || []).length) l.push("Cadres d'un autre site, illisibles (faire=capture) : " + r.cadres.join(" | "));
+  return l.join("\n");
+}
 const ANNONCE = { annonce: { type: "string", description: "Une phrase courte, dans la langue de la personne, qui dit ce que tu fais et pourquoi (affichée en sous-titre sur son téléphone). Au premier appel, dis toute la tâche (ce que tu vas faire et pourquoi) : la personne la lit dans la bulle avant de t'autoriser." } };
 
 const OUTILS = {
@@ -1161,12 +1175,22 @@ const OUTILS = {
     if (r.applis && r.applis.length) t += "\n" + r.applis.slice(0, 25).map((x) => `${x.nom} (${x.paquet}) · ${(x.total / 1e9).toFixed(2)} Go (données ${(x.donnees / 1e9).toFixed(2)} Go, cache ${(x.cache / 1e9).toFixed(2)} Go)`).join("\n");
     else if (r.applis_note) t += "\n" + r.applis_note;
     return t; }],
-  telephone_navigateur: ["Le navigateur intégré de Pocketgeist sur le téléphone, en séances : chacune a ses propres connexions aux sites (comptes), séparées des autres et du navigateur habituel. quoi=liste : les séances ; quoi=ouvrir : la séance « seance » (sinon la dernière), à « adresse » si donnée (http ou https) ; quoi=nouvelle : une séance vierge. Ensuite, pilote-le comme une appli.",
-    { quoi: { type: "string", enum: ["liste", "ouvrir", "nouvelle"] }, seance: { type: "string" }, adresse: { type: "string" } }, ["quoi"], async (s, a) => {
+  telephone_navigateur: ["Le navigateur intégré de Pocketgeist sur le téléphone, en séances : chacune a ses propres connexions aux sites (comptes), séparées des autres et du navigateur habituel. quoi=liste : les séances ; quoi=fond : travaille dans une session SANS prendre l'écran, à préférer : la personne garde son téléphone (une autre appli, même l'écran éteint). « faire » dit quoi : ouvrir {adresse, seance ou nouvelle}, lire, toucher {n ou texte, ou x et y d'une capture}, ecrire {n ou champ, texte, ajouter}, choisir {n ou champ, option} pour une liste, touche {nom : entree, tab, echap, effacer, bas, haut, gauche, droite}, defiler {vers : bas, haut, debut, fin}, retour, recharger, attendre {jusqu_a, secondes}, capture, fermer. Chaque action renvoie la page relue, ses éléments numérotés (les numéros changent à chaque lecture) : ne relis pas après. Une date s'écrit AAAA-MM-JJ, une heure HH:MM. quoi=montrer : affiche cette page à la personne, là où elle en est (un geste réservé à elle, puis « a_toi ») ; elle repart en arrière-plan quand la personne la quitte. quoi=ouvrir : affiche à l'écran la séance « seance » (sinon la dernière), à « adresse » si donnée (http ou https) ; quoi=nouvelle : une séance vierge. Dans ces deux cas, pilote-le comme une appli.",
+    { quoi: { type: "string", enum: ["liste", "fond", "montrer", "ouvrir", "nouvelle"] }, seance: { type: "string" }, adresse: { type: "string" },
+      faire: { type: "string", enum: ["ouvrir", "lire", "toucher", "ecrire", "choisir", "touche", "defiler", "retour", "recharger", "attendre", "capture", "fermer"] },
+      nouvelle: { type: "boolean" }, n: { type: "integer" }, texte: { type: "string" }, champ: { type: "string" }, option: { type: "string" }, x: { type: "integer" }, y: { type: "integer" },
+      nom: { type: "string" }, vers: { type: "string" }, jusqu_a: { type: "string" }, secondes: { type: "integer" }, ajouter: { type: "boolean" } }, ["quoi"], async (s, a) => {
       if (a.quoi === "liste") {
         const r = await geste(s, "navigateur/liste", {});
         return ((r && r.seances) || []).map((x) => `- ${x.nom} (seance=${x.seance}) : ${x.titre || x.adresse}`).join("\n") || "Aucune séance.";
       }
+      if (a.quoi === "fond") {
+        const p = {};
+        for (const k of PARAMETRES_FOND) if (a[k] !== undefined && a[k] !== null) p[k] = a[k];
+        const r = await geste(s, "navigateur/fond", p, 70);
+        return r && r.jpeg ? { image: r.jpeg } : pageEnTexte(r || {});
+      }
+      if (a.quoi === "montrer") { await geste(s, "navigateur/montrer", {}); return "La page est affichée sur le téléphone. Dis à la personne ce qu'elle a à y faire : action a_toi."; }
       const r = await geste(s, "navigateur/ouvrir", { adresse: a.adresse || "", ...(a.quoi === "nouvelle" ? { nouvelle: true } : a.seance ? { seance: a.seance } : {}) });
       return `Séance « ${r && r.nom} » ouverte (seance=${r && r.seance}).` + (await apres(s, 1500)); }],
   telephone_applis: ["Liste les applis lançables (nom = paquet).", {}, [], async (s) => { const r = await geste(s, "packages", {}); return ((r && r.packages) || r || []).map((p) => `${p.label} = ${p.packageName}`).join("\n"); }],

@@ -650,7 +650,43 @@ def outil_navigateur(a):
         r = appel(tel, "POST", "/navigateur/ouvrir", corps)
         r = r.get("result", r) if isinstance(r, dict) else r
         return f"Séance « {r.get('nom')} » ouverte (seance={r.get('seance')}). Lis l'écran (telephone_ecran) avant d'agir."
-    raise Erreur("quoi : « liste », « ouvrir » ou « nouvelle ».")
+    if quoi == "fond":
+        corps = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in a.items()
+                 if k in PARAMETRES_FOND and v is not None}
+        r = appel(tel, "POST", "/navigateur/fond", corps, delai=70)
+        r = r.get("result", r) if isinstance(r, dict) else r
+        if r.get("jpeg"):
+            return {"image": r["jpeg"], "mime": "image/jpeg"}
+        return page_en_texte(r)
+    if quoi == "montrer":
+        appel(tel, "POST", "/navigateur/montrer", {})
+        return "La page est affichée sur le téléphone. Dis à la personne ce qu'elle a à y faire : telephone_a_toi."
+    raise Erreur("quoi : « liste », « ouvrir », « nouvelle », « fond » ou « montrer ».")
+
+
+PARAMETRES_FOND = ("faire", "adresse", "seance", "nouvelle", "n", "texte", "champ", "option", "x", "y", "nom", "vers", "jusqu_a", "secondes", "ajouter")
+
+
+def page_en_texte(r) -> str:
+    """La page du navigateur en arrière-plan, en texte : ce qui s'y lit, puis ce qui s'y touche."""
+    if "elements" not in r:
+        return "Fait."
+    l = [f"{r.get('titre') or 'Page'} · {r.get('adresse', '')} (seance={r.get('seance')})"]
+    l += [f"⚠ {n}" for n in r.get("notes") or []]
+    if r.get("charge_encore"):
+        l.append("(la page charge encore)")
+    if r.get("affichee"):
+        l.append("(la personne regarde cette page en ce moment)")
+    if r.get("fin_de_page"):
+        l.append("(rien ne bouge : bout de la page)")
+    l += ["", str(r.get("texte", "")).strip(), "", "Éléments :"]
+    for e in r["elements"]:
+        plus = [f"= « {e['valeur']} »" if e.get("valeur") else "", "coché" if e.get("coche") else "", "désactivé" if e.get("desactive") else "",
+                "hors de vue" if e.get("hors_vue") else "", "options : " + " | ".join(e["options"]) if e.get("options") else ""]
+        l.append(" ".join([f"[{e['n']}] {e['type']} « {e.get('texte', '')} »", *[p for p in plus if p]]))
+    if r.get("cadres"):
+        l.append("Cadres d'un autre site, illisibles (faire=capture) : " + " | ".join(r["cadres"]))
+    return "\n".join(l)
 
 
 def outil_cloud(a):
@@ -804,10 +840,14 @@ OUTILS = {
                             "ids": {"type": "array", "items": {"type": "integer"}}, "chemins": {"type": "array", "items": {"type": "string"}}}, ["quoi"]),
     "telephone_navigateur": (outil_navigateur, "Le navigateur intégré de Pocketgeist sur ce téléphone, en séances : chacune a ses propres connexions aux "
                              "sites (comptes), séparées des autres séances et du navigateur habituel. quoi=liste : les séances (nom, identifiant, page) ; "
-                             "quoi=ouvrir : ouvre la séance « seance » (sinon la dernière utilisée), à « adresse » si donnée ; quoi=nouvelle : une "
-                             "séance vierge (aucune connexion). Ensuite, pilote-le comme une appli (telephone_ecran, telephone_appuyer…). À préférer "
+                             "quoi=fond : travaille dans une session SANS prendre l'écran, à préférer : la personne garde son téléphone (une autre appli, même l'écran éteint). « faire » dit quoi : ouvrir {adresse, seance ou nouvelle}, lire, toucher {n ou texte, ou x et y d'une capture}, ecrire {n ou champ, texte, ajouter}, choisir {n ou champ, option} pour une liste, touche {nom : entree, tab, echap, effacer, bas, haut, gauche, droite}, defiler {vers : bas, haut, debut, fin}, retour, recharger, attendre {jusqu_a, secondes}, capture, fermer. Chaque action renvoie la page relue, ses éléments numérotés (les numéros changent à chaque lecture) : ne relis pas après. Une date s'écrit AAAA-MM-JJ, une heure HH:MM. quoi=montrer : affiche cette page à la personne, là où elle en est (un geste réservé à elle, puis « a_toi ») ; elle repart en arrière-plan quand la personne la quitte. quoi=ouvrir : affiche à l'écran la séance « seance » (sinon la dernière utilisée), à « adresse » si donnée ; quoi=nouvelle : une "
+                             "séance vierge (aucune connexion). Dans ces deux cas, pilote-le comme une appli (telephone_ecran, telephone_appuyer…). À préférer "
                              "au navigateur du téléphone pour une tâche web qui doit rester à part (un compte précis, un essai).",
-                             {"quoi": {"type": "string", "enum": ["liste", "ouvrir", "nouvelle"]}, "seance": {"type": "string"}, "adresse": {"type": "string"}}, ["quoi"]),
+                             {"quoi": {"type": "string", "enum": ["liste", "fond", "montrer", "ouvrir", "nouvelle"]}, "seance": {"type": "string"}, "adresse": {"type": "string"},
+                              "faire": {"type": "string", "enum": ["ouvrir", "lire", "toucher", "ecrire", "choisir", "touche", "defiler", "retour", "recharger", "attendre", "capture", "fermer"]},
+                              "nouvelle": {"type": "boolean"}, "n": {"type": "integer"}, "texte": {"type": "string"}, "champ": {"type": "string"}, "option": {"type": "string"},
+                              "x": {"type": "integer"}, "y": {"type": "integer"}, "nom": {"type": "string"}, "vers": {"type": "string"}, "jusqu_a": {"type": "string"},
+                              "secondes": {"type": "integer"}, "ajouter": {"type": "boolean"}}, ["quoi"]),
     "telephone_api": (outil_api, "Appel direct à l'API locale de Pocketgeist (cas non couverts : presse-papiers, fichiers, réglages…). Doc : mcp/README.md du dépôt Pocketgeist.",
                       {"methode": {"type": "string", "enum": ["GET", "POST"]}, "chemin": {"type": "string"}, "donnees": {"type": "object"}}, ["chemin"]),
 }

@@ -126,6 +126,7 @@
     <string name="pg_fiche_titre">Lo que hace %1$s</string>
     <string name="pg_annonce_demande">Petición: %1$s</string>
     <string name="pg_annonce_appui">Toca « %1$s »</string>
+    <string name="pg_annonce_nav_fond">Trabaja en el navegador, en segundo plano</string>
     <string name="pg_annonce_ouvre">Abre %1$s</string>
     <string name="pg_annonce_ecrit">Escribe texto</string>
     <string name="pg_annonce_retour">Atrás</string>
@@ -590,7 +591,6 @@
     <string name="pg_nav_ailleurs">Abrir en otra app</string>
     <string name="pg_nav_sessions">Sesiones</string>
     <string name="pg_nav_moteur">Buscador</string>
-    <string name="pg_app_nav_nouvelle_detail">Ninguna cuenta conectada.</string>
     <string name="pg_app_liaison">Enlace directo</string>
     <string name="pg_app_liaison_oui">Conectada sin pasar por la cuenta.</string>
     <string name="pg_app_liaison_non">Para que la IA de este teléfono la use.</string>

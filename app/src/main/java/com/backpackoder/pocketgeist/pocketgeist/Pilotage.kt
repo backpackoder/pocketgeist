@@ -1326,6 +1326,7 @@ object Pilotage {
         if (seanceOuverte) Journal.note("fin_seance")
         relire = false; pausePourEcrire = false // une nouvelle séance repart de zéro
         ecranUtilise = false
+        principal.post { NavigateurFond.finDeSeance() }
         accordDonne = false
         sessionPilote = null
         // une pause « je touche » ou « À toi » ne survit pas à la séance (sinon halo orange et ▶ sans fin ; audit)

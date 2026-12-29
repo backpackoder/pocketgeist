@@ -2,14 +2,31 @@ package com.backpackoder.pocketgeist.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.pocketgeist.Connecteur
 import com.backpackoder.pocketgeist.pocketgeist.Ecran
 import com.backpackoder.pocketgeist.pocketgeist.Feuille
+import com.backpackoder.pocketgeist.pocketgeist.NavigateurFond
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
 
 /**
@@ -29,23 +46,97 @@ class SessionsActivity : AppCompatActivity() {
         e.entete(getString(R.string.pg_app_navigateur), Connecteur.nomDeCetAppareil(this)) { finish() }
     }
 
-    override fun onResume() { super.onResume(); dessiner() }
+    override fun onResume() { super.onResume(); dessiner(); e.racine.post(suivre) }
+    override fun onPause() { e.racine.removeCallbacks(suivre); super.onPause() }
+
+    /** Les images qui changent pendant qu'on regarde : celle d'où l'on vient (elle finit de s'enregistrer), celle où l'IA travaille. */
+    private val images = mutableMapOf<String, ImageView>()
+    private val dates = mutableMapOf<String, Long>()
+    private val suivre: Runnable = object : Runnable { override fun run() {
+        NavigateurFond.noterApercu(this@SessionsActivity)
+        for ((id, v) in images) poserImage(id, v)
+        e.racine.postDelayed(this, 1000)
+    } }
+
+    private fun poserImage(id: String, v: ImageView) {
+        val f = NavigateurSeances.apercu(this, id); val d = f.lastModified()
+        if (d == 0L || d == dates[id]) return
+        val b = BitmapFactory.decodeFile(f.path) ?: return
+        val premiere = v.drawable == null
+        dates[id] = d; v.setImageBitmap(b); cadrer(v)
+        if (premiere) { v.alpha = 0f; v.animate().alpha(1f).setDuration(180).start() }
+    }
+
+    /** L'image prend toute la largeur ; ce qui dépasse en bas est coupé (le haut d'une page est ce qui la fait reconnaître). */
+    private fun cadrer(v: ImageView) {
+        val b = v.drawable ?: return
+        if (v.width > 0) v.imageMatrix = Matrix().apply { val k = maxOf(v.width / b.intrinsicWidth.toFloat(), v.height / b.intrinsicHeight.toFloat()); setScale(k, k) }
+    }
 
     private fun dessiner() {
         while (e.colonne.childCount > 1) e.colonne.removeViewAt(e.colonne.childCount - 1)
+        images.clear(); dates.clear()
         val toutes = NavigateurSeances.toutes(this)
-        if (toutes.isNotEmpty()) {
-            val m = e.menu()
-            for (x in toutes) e.ligneMenu(m, R.drawable.ic_t_globe, x.nom,
-                sous = if (NavigateurSeances.accueilDUnMoteur(x.adresse)) null else x.titre.ifBlank { Uri.parse(x.adresse).host ?: x.adresse },
-                fin = Triple(R.drawable.ic_t_points, getString(R.string.pg_app_nav_options, x.nom)) { options(this, x) { dessiner() } }) { ouvrir(x.id) }
+        val parLigne = (resources.configuration.screenWidthDp / 200).coerceIn(2, 5)
+        val cartes = toutes.map { carte(it) }.toMutableList()
+        // « Nouvelle session » finit la dernière rangée ; pleine largeur quand il n'y reste pas de place
+        val aCote = cartes.size % parLigne != 0
+        if (aCote) cartes += nouvelle()
+        for (rang in cartes.chunked(parLigne)) {
+            val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (k in 0 until parLigne) l.addView(rang.getOrNull(k) ?: View(this), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (k > 0) leftMargin = e.dp(12) })
+            e.colonne.addView(l, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, e.dp(256)).apply { bottomMargin = e.dp(12) })
         }
-        e.ligneMenu(e.menu(), R.drawable.ic_t_plus, getString(R.string.pg_app_nav_nouvelle),
-            sous = if (NavigateurActivity.profilsSepares()) getString(R.string.pg_app_nav_nouvelle_detail) else null, fleche = false) {
-            ouvrir(NavigateurSeances.creer(this, getString(R.string.pg_nav_seance)).id) }
+        if (!aCote) e.ligneMenu(e.menu(), R.drawable.ic_t_plus, getString(R.string.pg_app_nav_nouvelle), fleche = false) { creer() }
         e.ligneMenu(e.menu(), R.drawable.ic_t_loupe, getString(R.string.pg_nav_moteur), NavigateurSeances.moteur(this).nom) { choisirMoteur(this) { dessiner() } }
         if (!NavigateurActivity.profilsSepares()) e.explication(e.colonne, getString(R.string.pg_app_nav_detail_commun))
     }
+
+    private fun couleur(id: Int) = ContextCompat.getColor(this, id)
+    private fun fond(c: Int) = GradientDrawable().apply { cornerRadius = e.dp(20).toFloat(); setColor(couleur(c)) }
+    private fun tuile(description: String, action: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; clipToOutline = true; background = fond(R.color.pg_carte)
+        val bord = GradientDrawable().apply { cornerRadius = e.dp(20).toFloat(); setColor(Color.TRANSPARENT); setStroke(e.dp(1), couleur(R.color.pg_bord)) }
+        foreground = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(couleur(R.color.pg_accent), 50)), bord, fond(R.color.pg_carte))
+        isClickable = true; isFocusable = true; contentDescription = description; setOnClickListener { action() }
+    }
+
+    /** Une session : son nom et « ⋯ », l'image de sa page, et le titre de la page. */
+    private fun carte(x: NavigateurSeances.Seance): View {
+        val titre = if (NavigateurSeances.accueilDUnMoteur(x.adresse)) NavigateurSeances.MOTEURS.firstOrNull { Uri.parse(it.accueil).host == Uri.parse(x.adresse).host }?.nom.orEmpty()
+            else x.titre.ifBlank { Uri.parse(x.adresse).host ?: x.adresse }
+        val t = tuile(listOf(x.nom, titre).filter { it.isNotBlank() }.joinToString(", ")) { ouvrir(x.id) }
+        val tete = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(e.dp(14), 0, 0, 0) }
+        tete.addView(TextView(this).apply { text = x.nom; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(couleur(R.color.pg_texte)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tete.addView(e.icone(R.drawable.ic_t_points, couleur(R.color.pg_texte_doux)).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription = getString(R.string.pg_app_nav_options, x.nom); setPadding(e.dp(11), e.dp(11), e.dp(11), e.dp(11))
+            val f = TypedValue(); theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, f, true); setBackgroundResource(f.resourceId)
+            isClickable = true; isFocusable = true; setOnClickListener { options(this@SessionsActivity, x) { dessiner() } }
+        }, LinearLayout.LayoutParams(e.dp(46), e.dp(46)))
+        t.addView(tete)
+        // la page jamais ouverte depuis cette version n'a pas encore d'image : le globe, sur le fond
+        val cadre = FrameLayout(this).apply { setBackgroundColor(couleur(R.color.pg_carte2)) }
+        cadre.addView(e.icone(R.drawable.ic_t_globe, couleur(R.color.pg_texte_doux)).apply { alpha = 0.45f }, FrameLayout.LayoutParams(e.dp(40), e.dp(40), Gravity.CENTER))
+        val v = ImageView(this).apply { scaleType = ImageView.ScaleType.MATRIX; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> cadrer(this) } }
+        cadre.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        fun trait() = t.addView(View(this).apply { setBackgroundColor(couleur(R.color.pg_bord)) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, e.dp(1)))
+        trait()   // une page blanche se confondrait avec la carte
+        t.addView(cadre, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        trait()
+        t.addView(TextView(this).apply { text = titre; textSize = 13f; setTextColor(couleur(R.color.pg_texte_doux)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(e.dp(14), e.dp(9), e.dp(12), e.dp(11)) })
+        images[x.id] = v; poserImage(x.id, v)
+        return t
+    }
+
+    private fun nouvelle() = tuile(getString(R.string.pg_app_nav_nouvelle)) { creer() }.apply {
+        gravity = Gravity.CENTER
+        addView(e.icone(R.drawable.ic_t_plus, couleur(R.color.pg_accent)), LinearLayout.LayoutParams(e.dp(34), e.dp(34)))
+        addView(TextView(context).apply { setText(R.string.pg_app_nav_nouvelle); textSize = 15f; gravity = Gravity.CENTER; setTextColor(couleur(R.color.pg_texte)); setPadding(e.dp(8), e.dp(10), e.dp(8), 0) })
+    }
+
+    private fun creer() = ouvrir(NavigateurSeances.creer(this, getString(R.string.pg_nav_seance)).id)
 
     private fun ouvrir(id: String) = startActivity(Intent(this, NavigateurActivity::class.java).putExtra(NavigateurActivity.EXTRA_SEANCE, id))
 

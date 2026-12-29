@@ -122,6 +122,7 @@
     <string name="pg_fiche_titre">What %1$s is doing</string>
     <string name="pg_annonce_demande">Request: %1$s</string>
     <string name="pg_annonce_appui">Tapping “%1$s”</string>
+    <string name="pg_annonce_nav_fond">Works in the browser, in the background</string>
     <string name="pg_annonce_ouvre">Opening %1$s</string>
     <string name="pg_annonce_ecrit">Typing text</string>
     <string name="pg_annonce_retour">Going back</string>
@@ -586,7 +587,6 @@
     <string name="pg_nav_ailleurs">Open in another app</string>
     <string name="pg_nav_sessions">Sessions</string>
     <string name="pg_nav_moteur">Search engine</string>
-    <string name="pg_app_nav_nouvelle_detail">No account signed in.</string>
     <string name="pg_app_liaison">Direct link</string>
     <string name="pg_app_liaison_oui">Linked without going through the account.</string>
     <string name="pg_app_liaison_non">So that the AI on this phone can use it.</string>

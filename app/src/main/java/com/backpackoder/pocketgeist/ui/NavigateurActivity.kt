@@ -1,26 +1,19 @@
 package com.backpackoder.pocketgeist.ui
 
-import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -28,12 +21,11 @@ import android.widget.ProgressBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.pocketgeist.Feuille
+import com.backpackoder.pocketgeist.pocketgeist.NavigateurFond
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
+import com.backpackoder.pocketgeist.pocketgeist.PageNavigateur
 
 /**
  * Le navigateur intégré de Pocketgeist (16/12/2026) : une séance (son profil à elle : cookies, connexions aux sites),
@@ -41,7 +33,7 @@ import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
  * L'IA le pilote comme n'importe quelle appli, avec les mêmes protections ; c'est le seul écran de Pocketgeist qu'elle a le droit de lire (Pilotage.ecranDePocketgeist).
  * Les fichiers téléchargés vont dans Téléchargements ; un site qui demande un fichier ouvre le sélecteur d'Android.
  */
-class NavigateurActivity : AppCompatActivity() {
+class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
     companion object {
         const val EXTRA_SEANCE = "seance"
         const val EXTRA_ADRESSE = "adresse"
@@ -49,22 +41,20 @@ class NavigateurActivity : AppCompatActivity() {
         @Volatile var auPremierPlan = false
             private set
         /** Le navigateur gère-t-il un profil par séance (WebView récente) ? Sinon toutes les séances partagent le même. */
-        fun profilsSepares() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        fun profilsSepares() = PageNavigateur.profilsSepares()
     }
 
-    private lateinit var page: WebView
+    /** La page de cette séance : la sienne, ou celle où l'IA travaille en arrière-plan (NavigateurFond), reprise telle quelle. */
+    private var porteuse: PageNavigateur? = null
+    private val page: WebView get() = (porteuse ?: reprendre()).vue
+    private lateinit var cadre: FrameLayout
     private lateinit var adresse: EditText
     private lateinit var progression: ProgressBar
     private lateinit var seance: String
     private var choixFichier: ValueCallback<Array<Uri>>? = null
     private fun couleur(id: Int) = ContextCompat.getColor(this, id)
-    /** Les cookies de cette séance (son profil), ou ceux du navigateur intégré s'il n'a qu'un profil. */
-    private fun cookies(): CookieManager = (if (profilsSepares()) try {
-        ProfileStore.getInstance().getProfile(NavigateurSeances.profil(seance))?.cookieManager
-    } catch (_: Exception) { null } else null) ?: CookieManager.getInstance()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NavigateurSeances.finirEffacements(this)
@@ -100,55 +90,7 @@ class NavigateurActivity : AppCompatActivity() {
         progression = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progressTintList = ColorStateList.valueOf(couleur(R.color.pg_accent)); visibility = View.GONE
         }
-        val cadre = FrameLayout(this)
-        page = WebView(this)
-        // un profil par séance : ses cookies et ses connexions ne se mélangent pas aux autres séances
-        if (profilsSepares()) try {
-            ProfileStore.getInstance().getOrCreateProfile(NavigateurSeances.profil(seance))
-            WebViewCompat.setProfile(page, NavigateurSeances.profil(seance))
-        } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.bouton", e) }
-        page.settings.apply {
-            javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
-            loadWithOverviewMode = true; useWideViewPort = true; builtInZoomControls = true; displayZoomControls = false
-            setSupportMultipleWindows(false); mediaPlaybackRequiresUserGesture = true
-        }
-        page.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                val u = r.url
-                // http(s) reste ici ; les autres liens (mailto:, tel:, intent:, applis) s'ouvrent dans l'appli prévue
-                if (u.scheme == "http" || u.scheme == "https") return false
-                if (u.scheme.equals("pocketgeist", true)) return true // une page ne déclenche jamais Pocketgeist lui-même
-                try { startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.shouldOverrideUrlLoading", e) }
-                return true
-            }
-            override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { if (!adresse.hasFocus()) adresse.setText(url) }
-            override fun onPageFinished(v: WebView, url: String) {
-                if (!adresse.hasFocus()) adresse.setText(url)
-                NavigateurSeances.noterPage(this@NavigateurActivity, seance, url, v.title.orEmpty())
-                cookies().flush()
-            }
-        }
-        page.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(v: WebView, p: Int) {
-                progression.progress = p; progression.visibility = if (p in 1..99) View.VISIBLE else View.GONE
-            }
-            override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
-                choixFichier?.onReceiveValue(null); choixFichier = cb
-                return try { startActivityForResult(p.createIntent(), 4710); true } catch (_: Exception) { choixFichier = null; false }
-            }
-        }
-        page.setDownloadListener { url, agent, disposition, type, _ ->
-            try {
-                val nom = URLUtil.guessFileName(url, disposition, type)
-                val dm = getSystemService(DownloadManager::class.java)
-                dm.enqueue(DownloadManager.Request(Uri.parse(url)).setMimeType(type).addRequestHeader("User-Agent", agent)
-                    .addRequestHeader("Cookie", cookies().getCookie(url) ?: "")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, nom))
-                android.widget.Toast.makeText(this, getString(R.string.pg_nav_telechargement, nom), android.widget.Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) { com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurActivity.onShowFileChooser", e) }
-        }
-        cadre.addView(page, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        cadre = FrameLayout(this)
         cadre.addView(progression, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))
         racine.addView(cadre, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         val bas = barreDuBas()
@@ -163,9 +105,40 @@ class NavigateurActivity : AppCompatActivity() {
         }
         title = s.nom
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = retour() })
-        if (savedInstanceState != null) page.restoreState(savedInstanceState)
-        else page.loadUrl(intent.getStringExtra(EXTRA_ADRESSE)?.takeIf { it.isNotBlank() } ?: s.adresse.ifBlank { NavigateurSeances.moteur(this).accueil })
+        val demandee = intent.getStringExtra(EXTRA_ADRESSE)?.takeIf { it.isNotBlank() && savedInstanceState == null }
+        val enFond = NavigateurFond.page(seance)
+        if (enFond != null) { montrer(enFond); demandee?.let { page.loadUrl(it) } }
+        else {
+            val p = PageNavigateur(this, seance); montrer(p)
+            if (savedInstanceState == null || p.vue.restoreState(savedInstanceState) == null) p.vue.loadUrl(demandee ?: s.adresse.ifBlank { NavigateurSeances.moteur(this).accueil })
+        }
     }
+
+    private fun montrer(p: PageNavigateur) {
+        if (porteuse === p && p.vue.parent === cadre) return
+        porteuse?.let { if (it !== p) { it.hote = null; it.fermer() } }
+        porteuse = p
+        p.detacher(); p.contexte.baseContext = this; p.hote = this
+        cadre.addView(p.vue, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        p.vue.onResume()
+        p.vue.url?.let { adresse(it) }
+    }
+
+    /** Plus de page (rendue à l'IA puis fermée, ou perdue faute de mémoire) : une neuve, au même endroit. */
+    private fun reprendre(): PageNavigateur = NavigateurFond.page(seance)?.also { montrer(it) } ?: PageNavigateur(this, seance).also {
+        montrer(it); it.vue.loadUrl(NavigateurSeances.une(this, seance)?.adresse?.ifBlank { null } ?: NavigateurSeances.moteur(this).accueil)
+    }
+
+    override fun adresse(url: String) { if (!adresse.hasFocus()) adresse.setText(url) }
+    override fun progression(p: Int) { progression.progress = p; progression.visibility = if (p in 1..99) View.VISIBLE else View.GONE }
+    override fun choisirFichier(cb: ValueCallback<Array<Uri>>, p: WebChromeClient.FileChooserParams): Boolean {
+        choixFichier?.onReceiveValue(null); choixFichier = cb
+        return try { startActivityForResult(p.createIntent(), 4710); true } catch (_: Exception) { choixFichier = null; false }
+    }
+    override fun perdue() { porteuse = null; if (auPremierPlan) reprendre() }
+
+    /** La personne touche la page elle-même : l'IA qui y travaille attend. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean { NavigateurFond.toucheePar(seance); return super.dispatchTouchEvent(ev) }
 
     /** Ce qui est tapé dans la barre : une adresse (avec ou sans https://) ou une recherche. */
     private fun aller(texte: String) {
@@ -231,8 +204,23 @@ class NavigateurActivity : AppCompatActivity() {
         if (requestCode == 4710) { choixFichier?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); choixFichier = null }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); page.saveState(outState) }
-    override fun onResume() { super.onResume(); auPremierPlan = true; page.onResume() }
-    override fun onPause() { auPremierPlan = false; page.onPause(); cookies().flush(); super.onPause() }
-    override fun onDestroy() { (page.parent as? FrameLayout)?.removeView(page); page.destroy(); super.onDestroy() }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); porteuse?.vue?.saveState(outState) }
+    override fun onResume() {
+        super.onResume(); auPremierPlan = true
+        // l'IA y a travaillé pendant que cet écran était caché : c'est sa page qui revient, là où elle en est
+        NavigateurFond.page(seance)?.let { montrer(it) }
+        page.onResume()
+    }
+    override fun onPause() {
+        auPremierPlan = false
+        porteuse?.let { if (!NavigateurFond.tient(it)) it.vue.onPause(); it.cookies().flush()
+            it.image()?.let { i -> NavigateurSeances.noterApercu(applicationContext, seance, i) } }
+        super.onPause()
+    }
+    /** Je suis passé à une autre appli : la page où l'IA travaille retourne en arrière-plan, sans s'arrêter. */
+    override fun onStop() {
+        porteuse?.let { if (NavigateurFond.tient(it)) { porteuse = null; if (it.hote === this) { it.hote = null; NavigateurFond.rendre(it) } } } // (déjà reprise par un écran neuf : à lui)
+        super.onStop()
+    }
+    override fun onDestroy() { porteuse?.let { if (it.hote === this) { it.hote = null; if (NavigateurFond.tient(it)) NavigateurFond.rendre(it) else it.fermer() } }; porteuse = null; super.onDestroy() }
 }

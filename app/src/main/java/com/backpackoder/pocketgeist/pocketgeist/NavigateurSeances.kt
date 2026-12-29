@@ -75,9 +75,24 @@ object NavigateurSeances {
     fun noterPage(c: Context, id: String, adresse: String, titre: String) =
         modifier(c, id) { it.put("adresse", adresse.take(2000)).put("titre", titre.take(200)).put("vue", System.currentTimeMillis()) }
 
+    /** L'image de la page, montrée dans la liste des sessions (29/12/2026) : dans le téléphone seulement, jamais sauvegardée ailleurs. */
+    fun apercu(c: Context, id: String) = java.io.File(java.io.File(c.noBackupFilesDir, "apercus").apply { mkdirs() }, "$id.jpg")
+    private val images = java.util.concurrent.Executors.newSingleThreadExecutor()
+    fun noterApercu(c: Context, id: String, image: android.graphics.Bitmap) = images.execute {
+        try {
+            if (une(c, id) == null) return@execute   // supprimée entre-temps
+            val l = 540; val p = android.graphics.Bitmap.createScaledBitmap(image, l, (image.height * l.toLong() / image.width).toInt().coerceAtLeast(1), true)
+            val f = apercu(c, id); val neuf = java.io.File(f.path + ".neuf")
+            neuf.outputStream().use { p.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }
+            neuf.renameTo(f)
+            if (une(c, id) == null) f.delete()
+        } catch (e: Exception) { Journal.ignoree("NavigateurSeances.noterApercu", e) }
+    }
+
     /** Supprime la session et son profil (cookies, connexions, historique). Un profil encore en mémoire ne s'efface pas : il
      *  est alors vidé tout de suite, et supprimé à la prochaine ouverture du navigateur. */
     fun supprimer(c: Context, id: String) {
+        NavigateurFond.oublier(id)
         if (!effacerProfil(id)) {
             try {
                 androidx.webkit.ProfileStore.getInstance().getProfile(profil(id))?.let { it.cookieManager.removeAllCookies(null); it.cookieManager.flush(); it.webStorage.deleteAllData() }
@@ -88,6 +103,7 @@ object NavigateurSeances {
         val a = lire(c); val b = JSONArray()
         for (i in 0 until a.length()) if (a.getJSONObject(i).optString("id") != id) b.put(a.getJSONObject(i))
         ecrire(c, b)
+        apercu(c, id).delete()
     }
 
     /** Le nom du profil WebView de la séance (un profil par séance). */

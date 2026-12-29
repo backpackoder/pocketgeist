@@ -27,6 +27,8 @@ object Politique {
         INSTALLATION,
         /** Les fichiers du téléphone (lister, copier, supprimer) : accord + le réglage de chacun (Fichiers.permis). */
         FICHIERS,
+        /** Agit dans une page du navigateur intégré que personne ne voit : accord, pause et arrêt ; l'écran reste à la personne. */
+        PAGE_CACHEE,
         /** Un réglage de Pocketgeist : seulement la liaison locale, depuis le serveur local HTTP, avec « réglages » accordé. */
         REGLAGE_POCKETGEIST,
         /** Toujours refusé : écrire ou envoyer des fichiers, les anciennes routes ; changer les liaisons de Pocketgeist (connecteur, distant). */
@@ -92,6 +94,8 @@ object Politique {
         "fichiers/espace" to A,
         // le navigateur intégré : lire la liste avec l'accord ; l'ouvrir comme on ouvre une appli (toutes les protections)
         "navigateur/liste" to A, "navigateur/ouvrir" to Regle(Categorie.ACTION),
+        // y travailler sans prendre l'écran (29/12/2026) : ses protections sont dans NavigateurFond ; montrer la page prend l'écran
+        "navigateur/fond" to Regle(Categorie.PAGE_CACHEE), "navigateur/montrer" to Regle(Categorie.ACTION),
         // réglages de Pocketgeist
         "reglages/websocket" to Regle(Categorie.REGLAGE_POCKETGEIST, Liaisons.HTTP_SEUL),
         "reglages/connecteur" to R, "reglages/distant" to R,

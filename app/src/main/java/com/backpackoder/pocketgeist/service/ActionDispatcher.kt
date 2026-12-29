@@ -184,6 +184,13 @@ class ActionDispatcher(
                         "(Pocketgeist → Réglages → Protections). Propose de l'activer (telephone_autoriser ou action autoriser, reglage=$cle).")
                 null
             }
+            // le navigateur intégré en arrière-plan : l'écran reste à la personne (ni halo, ni pause quand elle touche)
+            categorie == Politique.Categorie.PAGE_CACHEE -> {
+                refusPause()?.let { return it }
+                pilote.signalerDemande(); pilote.signalerSansEcran()
+                service?.let { pilote.annoncerAuto(it.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_nav_fond)) }
+                null
+            }
             // la liaison locale (installation d'applis) : seulement avec « Laisser l'IA modifier les réglages »
             categorie == Politique.Categorie.REGLAGE_POCKETGEIST -> {
                 val c = service ?: return ApiResponse.Error("Accessibility service not available")
@@ -666,6 +673,25 @@ class ActionDispatcher(
                     .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_SEANCE, s.id)
                     .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_ADRESSE, adresse))
                 ApiResponse.RawObject(JSONObject().put("seance", s.id).put("nom", s.nom))
+            }
+            "navigateur/fond" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.agir(c, params)) }
+                catch (e: com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.Refus) { ApiResponse.Error(e.message ?: "Refusé") }
+                catch (e: Exception) {
+                    com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurFond.agir", e)
+                    ApiResponse.Error("Navigateur : ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+            // la page où l'IA travaille s'affiche, là où elle en est : pour un geste réservé à la personne (À toi)
+            "navigateur/montrer" -> {
+                val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
+                val id = com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.seanceOuverte()
+                    ?: return ApiResponse.Error("Aucune page ouverte en arrière-plan.")
+                c.startActivity(android.content.Intent(c, com.backpackoder.pocketgeist.ui.NavigateurActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_SEANCE, id))
+                ApiResponse.RawObject(JSONObject().put("seance", id))
             }
             "fichiers/espace" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
