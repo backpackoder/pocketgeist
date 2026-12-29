@@ -1647,6 +1647,7 @@ def _boucle_tk() -> None:
         for c in (cb, ce, cs, cl, ci):
             c.cacher()
         etat["ouvert"] = False
+        etat["tirer"] = None  # tenue à la souris quand la séance finit : aucun « lâcher » n'arrivera
         su_place["visible"] = False
         etat["cle_texte"] = etat["cle_boite"] = None
         _pg.ZONE_PANNEAU = None

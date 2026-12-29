@@ -53,7 +53,8 @@ class ReglagesIA(private val a: Activity, private val e: Ecran) {
         }
         ligne.addView(ch, LinearLayout.LayoutParams(e.dp(96), LinearLayout.LayoutParams.WRAP_CONTENT))
         ligne.addView(TextView(a).apply { text = unite; textSize = 13f; setTextColor(couleur(R.color.pg_texte_doux)); setPadding(e.dp(6), 0, 0, 0) },
-            LinearLayout.LayoutParams(e.dp(56), LinearLayout.LayoutParams.WRAP_CONTENT))
+            // la colonne suit la taille du texte : « étapes » tenait sur deux lignes avec un texte agrandi
+            LinearLayout.LayoutParams((e.dp(56) * a.resources.configuration.fontScale.coerceAtLeast(1f)).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT))
         dans.addView(ligne)
         return ch
     }

@@ -46,6 +46,12 @@ class TestIA(unittest.TestCase):
         self.assertEqual(A.connecter_cle("mystere"), {"erreur": "cle_inconnue"})
         self.assertEqual(self.cle, "")
 
+    def test_une_reponse_coupee_ou_refusee_ne_passe_pas_pour_faite(self):
+        for raison in ("max_tokens", "length", "refusal", "content_filter", "end_turn", None):
+            self.assertNotIn("✓", A._reponse_finale("", raison))
+        self.assertEqual(A._reponse_finale(" fini ", "end_turn"), "fini")
+        self.assertTrue(A._reponse_finale("début", "max_tokens").startswith("début\n\n"))
+
     def test_la_boucle_execute_l_outil_demande_puis_repond(self):
         pg.R.update(assistant_cle_adresse="https://x/v1", assistant_modeles=["m"], assistant_modele="m")
         reponses = [{"choices": [{"message": {"content": None, "tool_calls": [{"id": "1", "function": {"name": "Snapshot", "arguments": '{"annonce": "Je lis"}'}}]}}]},

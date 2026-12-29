@@ -286,7 +286,7 @@
     <string name="pg_envoi_ia_detail">Desactivado: ante uno de estos botones, la IA te pregunta en la burbuja o te deja pulsar.</string>
     <string name="pg_droit_appli">usar %1$s</string>
     <string name="pg_annonce_regarde">Mira la pantalla</string>
-    <string name="pg_calmes_detail">En estas apps (un juego, por ejemplo), la IA no te pregunta nada: espera a que salgas.</string>
+    <string name="pg_calmes_detail">«No molestar»: en estas apps (un juego, por ejemplo), la IA no te pregunta nada; espera a que salgas.</string>
     <string name="pg_appli_calme">No molestar</string>
     <string name="pg_appli_interdite">Prohibida</string>
     <string name="pg_appli_permise">Permitida</string>

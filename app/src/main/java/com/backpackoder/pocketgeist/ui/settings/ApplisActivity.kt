@@ -56,7 +56,7 @@ class ApplisActivity : AppCompatActivity() {
             val l = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
                 .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
                 .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
-            runOnUiThread { applis = l; afficher("") }
+            runOnUiThread { applis = l; afficher(recherche.text.toString()) }
         }.start()
     }
 

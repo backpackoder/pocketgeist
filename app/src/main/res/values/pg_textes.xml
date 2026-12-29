@@ -282,7 +282,7 @@
     <string name="pg_envoi_ia_detail">Off: at one of these buttons, the AI asks you in the bubble or lets you tap.</string>
     <string name="pg_droit_appli">use %1$s</string>
     <string name="pg_annonce_regarde">Looks at the screen</string>
-    <string name="pg_calmes_detail">In these apps (a game, for example), the AI does not ask you anything: it waits until you leave.</string>
+    <string name="pg_calmes_detail">“Do not disturb”: in these apps (a game, for example), the AI does not ask you anything; it waits until you leave.</string>
     <string name="pg_appli_calme">Do not disturb</string>
     <string name="pg_appli_interdite">Forbidden</string>
     <string name="pg_appli_permise">Allowed</string>

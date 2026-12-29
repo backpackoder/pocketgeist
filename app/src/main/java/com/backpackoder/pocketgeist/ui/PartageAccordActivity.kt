@@ -24,6 +24,8 @@ class PartageAccordActivity : AppCompatActivity() {
     }
 
     private var repondu = false
+    private var confirme = false
+    override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putBoolean("confirme", confirme) }
     private val reprise get() = intent.getBooleanExtra(EXTRA_REPRISE, false)
 
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -43,6 +45,8 @@ class PartageAccordActivity : AppCompatActivity() {
             if (b == null) { if (Partage.repriseUtile()) confirmer() else finish() }
             return
         }
+        // écran recréé (téléphone tourné) pendant la confirmation d'Android : elle est déjà ouverte, sa réponse arrivera
+        if (b?.getBoolean("confirme") == true) { confirme = true; return }
         val de = Partage.demandeEnCours()
         if (de == null) { finish(); return }
         if (intent.getBooleanExtra(EXTRA_ACCEPTER, false)) { accepter(); return }
@@ -72,6 +76,7 @@ class PartageAccordActivity : AppCompatActivity() {
     /** La confirmation d'Android, toujours pour tout l'écran : avec « une seule appli » (proposé depuis Android 14), les
      *  notifications, la bulle et les autres applis ne seraient pas dans l'image. */
     private fun confirmer() {
+        confirme = true
         val mpm = getSystemService(MediaProjectionManager::class.java)
         capture.launch(if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
             else mpm.createScreenCaptureIntent())

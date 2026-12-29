@@ -51,11 +51,19 @@ class QuestionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         construire()
+        // tourner le téléphone ou changer de thème refait la page : ce qui est déjà écrit reste
+        savedInstanceState?.getString("brouillon")?.let { champ.setText(it); champ.setSelection(it.length) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("brouillon", champ.text?.toString().orEmpty())
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        construire() // une nouvelle question pendant que la page est ouverte
+        val brouillon = champ.text?.toString().orEmpty()
+        construire(); champ.setText(brouillon); champ.setSelection(brouillon.length) // une nouvelle question pendant que la page est ouverte
     }
 
     private fun construire() {

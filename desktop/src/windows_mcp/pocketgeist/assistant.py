@@ -552,6 +552,20 @@ def _resultat(res) -> tuple[list[dict], bool]:
     return contenu or [{"type": "text", "text": "(rien)"}], bool(getattr(res, "is_error", False))
 
 
+def _reponse_finale(texte: str, raison: str | None) -> str:
+    """Ce que l'IA a répondu ; une réponse coupée ou refusée se dit (avant le 29/12/2026, « ✓ » la faisait passer pour faite)."""
+    texte = texte.strip()
+    if raison in ("refusal", "content_filter"):
+        fin = _pg.texte("L'IA a refusé cette demande.", "The AI refused this request.", "La IA rechazó esta petición.")
+    elif raison in ("max_tokens", "length", "model_context_window_exceeded"):
+        fin = _pg.texte("La réponse de l'IA a été coupée avant la fin : la demande n'est peut-être pas terminée.",
+                        "The AI's answer was cut off: the request may not be finished.",
+                        "La respuesta de la IA se cortó: puede que la petición no esté terminada.")
+    else:
+        return texte or _pg.texte("L'IA a terminé sans rien écrire.", "The AI finished without writing anything.", "La IA terminó sin escribir nada.")
+    return f"{texte}\n\n{fin}" if texte else fin
+
+
 async def _boucle(sid: str) -> str:
     global _statut
     import anthropic
@@ -572,13 +586,13 @@ async def _boucle(sid: str) -> str:
             if _arret.is_set():
                 await _fin(mcp)
                 return _pg.texte("Arrêté.", "Stopped.", "Detenido.")
-            rep = await asyncio.to_thread(client.messages.create, model=choisi, max_tokens=4096, system=_systeme(lieu),
+            rep = await asyncio.to_thread(client.messages.create, model=choisi, max_tokens=16000, system=_systeme(lieu),
                                           tools=outils, messages=msgs, thinking={"type": "adaptive"})
             msgs.append({"role": "assistant", "content": rep.content})
             appels = [b for b in rep.content if b.type == "tool_use"]
             if rep.stop_reason != "tool_use" or not appels:
                 await _fin(mcp)
-                return "\n".join(b.text for b in rep.content if b.type == "text").strip() or "✓"
+                return _reponse_finale("\n".join(b.text for b in rep.content if b.type == "text"), rep.stop_reason)
             resultats = []
             for b in appels:
                 if _arret.is_set():
@@ -623,12 +637,13 @@ async def _boucle_compatible(sid: str) -> str:
                 await _fin(mcp)
                 return _pg.texte("Arrêté.", "Stopped.", "Detenido.")
             rep = await asyncio.to_thread(_appel_service, adresse, cle, "/chat/completions", {"model": choisi, "messages": msgs, "tools": outils})
-            m = ((rep.get("choices") or [{}])[0].get("message")) or {}
+            choix = (rep.get("choices") or [{}])[0]
+            m = choix.get("message") or {}
             appels = m.get("tool_calls") or []
             msgs.append({"role": "assistant", "content": m.get("content") or "", **({"tool_calls": appels} if appels else {})})
             if not appels:
                 await _fin(mcp)
-                return str(m.get("content") or "").strip() or "✓"
+                return _reponse_finale(str(m.get("content") or m.get("refusal") or ""), choix.get("finish_reason"))
             for a in appels:
                 f = a.get("function") or {}
                 if _arret.is_set():

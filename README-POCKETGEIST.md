@@ -170,6 +170,11 @@ Page publique : https://pocketgeist.pages.dev/confidentialite.html (source `site
   - `set_text` remplace tout le champ : pour ajouter, le clavier ; le stockage partagé ne distingue pas les majuscules ; `_` et `%` sont des jokers pour LIKE ;
   - une copie de session tient le verrou de l'appareil du début à la fin ;
   - le téléphone virtuel peut lui-même planter (son `system_server` redémarre) : regarder `/data/system/dropbox` avant d'accuser l'appli, puis l'éteindre et le rallumer.
+- **Quatrième audit du 29/12/2026** (Android 1.74.4, ordinateur 165) : lecture de tous les écrans, rien de grave :
+  - un champ de saisie créé en code sans identifiant perd son texte quand Android recrée l'écran (rotation, mode sombre, taille du texte) : lui donner un `id`, ou garder le brouillon dans `onSaveInstanceState` ;
+  - une réponse de l'IA refusée ou coupée (`stop_reason`) ne s'affiche pas comme terminée ;
+  - une largeur fixe à côté d'un texte suit `fontScale` ; une ligne de la fenêtre de l'ordinateur doit tenir à 360 px ;
+  - `mode sombre` + texte à 1,3 sur le téléphone virtuel montrent ces défauts en une minute.
 
 ## Essai d'installation à partir de zéro (27/11/2026)
 

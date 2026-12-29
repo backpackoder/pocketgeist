@@ -48,7 +48,7 @@ padding:8px 16px;border-radius:12px;font-size:13.5px;z-index:9;animation:apparai
 .echange{padding:8px 0;border-top:1px solid var(--bord)}.echange:first-of-type{border-top:0}
 .echange .rep{color:var(--accent);margin-top:3px}
 .question-ia{border:1px solid var(--accent)}.etiquette{font-size:12px;font-weight:600;color:var(--accent);margin-bottom:6px;letter-spacing:.02em}
-.fil-bulles{display:flex;flex-direction:column;gap:8px}.bul{max-width:85%;padding:9px 12px;border-radius:14px;line-height:1.4;animation:apparait .18s ease}
+.bul{overflow-wrap:anywhere}.fil-bulles{display:flex;flex-direction:column;gap:8px}.bul{max-width:85%;padding:9px 12px;border-radius:14px;line-height:1.4;animation:apparait .18s ease}
 .bul.ia{align-self:flex-start;background:var(--fond);border:1px solid var(--bord)}.bul.moi{align-self:flex-end;background:var(--bouton);color:var(--sur-bouton)}
 .danger-texte{color:var(--erreur)}.licence{white-space:pre-wrap;font-size:11.5px;color:var(--doux);max-height:320px;overflow:auto;margin:8px 0 4px}.repli{padding:8px 0;border-top:1px solid var(--bord)}.repli:first-child{border-top:0}.repli>summary{display:block;cursor:pointer;line-height:1.45}@keyframes apparait{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .voile{position:fixed;top:92px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--carte) 94%,transparent);color:var(--texte);border:1px solid var(--violet);border-radius:16px;padding:8px 10px 8px 16px;font-size:14px;z-index:6;max-width:90%;text-align:center;display:flex;align-items:center;gap:6px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
@@ -61,7 +61,7 @@ padding:8px 16px;border-radius:12px;font-size:13.5px;z-index:9;animation:apparai
 display:grid;place-items:center;cursor:pointer;transition:transform .15s,background .15s,border-color .15s}
 .rond:hover{background:var(--carte2);border-color:var(--violet);transform:scale(1.06)}
 .rond svg{width:20px;height:20px}
-.retour{font-size:20px}
+.retour{font-size:20px;flex:none}
 .carte{background:var(--carte);border:1px solid var(--bord);border-radius:var(--rayon);padding:18px;margin-bottom:14px}
 .anime .carte,.anime .section{animation:monte .28s ease both}.anime .carte:nth-of-type(2){animation-delay:.03s}.anime .carte:nth-of-type(3){animation-delay:.06s}
 @keyframes monte{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -103,7 +103,7 @@ color:var(--texte);font:15px "Segoe UI",sans-serif;padding:12px 14px;outline:non
 textarea:focus,input:focus,select:focus{border-color:var(--violet)}
 textarea{min-height:110px;resize:vertical}
 .fil{display:flex;flex-direction:column;gap:10px;margin-top:4px}
-.msg{max-width:88%;padding:11px 14px;border-radius:16px;white-space:pre-wrap;user-select:text;animation:monte .25s ease both}
+.msg{max-width:88%;overflow-wrap:anywhere;padding:11px 14px;border-radius:16px;white-space:pre-wrap;user-select:text;animation:monte .25s ease both}
 .msg.moi{align-self:flex-end;background:var(--bouton);color:var(--sur-bouton);border-bottom-right-radius:6px}
 .msg.ia{align-self:flex-start;background:var(--carte2);border:1px solid var(--bord);border-bottom-left-radius:6px}
 .statut{display:flex;align-items:center;gap:10px;color:var(--accent);font-size:14px;margin-top:12px}
@@ -115,6 +115,8 @@ textarea{min-height:110px;resize:vertical}
 .vide{color:var(--doux);text-align:center;padding:16px}
 .appli{display:flex;align-items:center;gap:12px;padding:9px 4px;border-top:1px solid var(--bord)}
 .appli:first-child{border-top:0}.appli span{flex:1}
+.appli span:first-child{min-width:0;overflow-wrap:anywhere}
+@media(max-width:600px){.appli{flex-wrap:wrap;gap:8px 10px}.appli span:first-child{flex:1 1 100%}.appli .doux{flex:1 1 0!important}} /* fenêtre étroite : le nom, puis les deux interrupteurs dessous */
 .pied{color:var(--doux);opacity:.8;font-size:12.5px;text-align:center;margin-top:18px}
 details.plus summary{cursor:pointer;color:var(--accent);padding:16px 6px;font-size:15px;list-style-position:inside}
 .lien{color:var(--accent);cursor:pointer;text-decoration:none;font-size:13.5px}.lien:hover{text-decoration:underline}
@@ -492,7 +494,7 @@ licences(){if(!LIC){api('licences').then(r=>{LIC=r.composants||[];dessiner(true)
  return entete(T('Licences des composants','Component licences','Licencias de los componentes'),'',"page='reglages';reglage('apropos')")+
  '<div class="carte">'+LIC.map((c,i)=>`<details class="repli"><summary>${ic('document')} ${esc(c.nom)} ${c.version?`<span class="doux petit">${esc(c.version)}</span>`:''} <span class="doux petit">· ${esc(c.licence||'?')}</span></summary>${c.texte?`<pre class="licence">${esc(c.texte)}</pre>`:''}</details>`).join('')+'</div>'},
 applis(){const r=R();return entete(T('Applis : ne pas déranger, interdites','Apps: do not disturb, forbidden','Apps: no molestar, prohibidas'),'',"page='reglages';reglage('protections')")+
- `<div class="carte"><div class="doux petit">${T('Comme les applis de Tailscale : toutes sauf celles que tu coches, ou seulement celles que tu coches. Dans une appli interdite, l\'IA ne lit ni n\'agit ; elle peut seulement en sortir. Ne pas déranger : dans ces applis (un jeu, par exemple), aucune demande de permission n\'apparaît, l\'IA attend que tu en sortes ; si tu as déjà accepté, la session continue.','Like Tailscale\'s apps: all except the ones you tick, or only the ones you tick. In a forbidden app the AI neither reads nor acts; it can only leave. Do not disturb: in these apps (a game, for example) no permission request appears, the AI waits until you leave; if you already accepted, the session goes on.','Como las apps de Tailscale: todas menos las que marques, o solo las que marques. No molestar: en estas apps (un juego, por ejemplo) no aparece ninguna petición de permiso, la IA espera a que salgas; si ya aceptaste, la sesión continúa.')}</div>
+ `<div class="carte"><div class="doux petit">${T('Toutes sauf celles que tu coches, ou seulement celles que tu coches. Dans une appli interdite, l\'IA ne lit ni n\'agit ; elle peut seulement en sortir. Ne pas déranger : dans ces applis (un jeu, par exemple), aucune demande de permission n\'apparaît, l\'IA attend que tu en sortes ; si tu as déjà accepté, la session continue.','All except the ones you tick, or only the ones you tick. In a forbidden app the AI neither reads nor acts; it can only leave. Do not disturb: in these apps (a game, for example) no permission request appears, the AI waits until you leave; if you already accepted, the session goes on.','Todas menos las que marques, o solo las que marques. No molestar: en estas apps (un juego, por ejemplo) no aparece ninguna petición de permiso, la IA espera a que salgas; si ya aceptaste, la sesión continúa.')}</div>
  ${choix('applis_mode',[['sauf',T('Toutes sauf celles cochées','All except the ticked ones','Todas menos las marcadas'),''],['seulement',T('Seulement celles cochées','Only the ticked ones','Solo las marcadas'),'']])}</div>
  <div class="carte"><input type="text" id="cherche" placeholder="${T('Chercher ou ajouter (ex. keepass.exe)','Search or add (e.g. keepass.exe)','Buscar o añadir (p. ej. keepass.exe)')}" oninput="filtrer()" onkeydown="if(event.key==='Enter')ajouter()"><div id="liste" style="margin-top:10px"><div class="vide">…</div></div></div>`},
 question(){return pageTalk()},

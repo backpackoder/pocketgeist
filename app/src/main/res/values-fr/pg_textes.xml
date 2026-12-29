@@ -286,7 +286,7 @@
     <string name="pg_envoi_ia_detail">Désactivé : devant un de ces boutons, l\'IA te demande dans la bulle ou te laisse appuyer.</string>
     <string name="pg_droit_appli">utiliser %1$s</string>
     <string name="pg_annonce_regarde">Regarde l\'écran</string>
-    <string name="pg_calmes_detail">Dans ces applis (un jeu, par exemple), l\'IA ne te demande rien : elle attend que tu en sortes.</string>
+    <string name="pg_calmes_detail">« Ne pas déranger » : dans ces applis (un jeu, par exemple), l\'IA ne te demande rien ; elle attend que tu en sortes.</string>
     <string name="pg_appli_calme">Ne pas déranger</string>
     <string name="pg_appli_interdite">Interdite</string>
     <string name="pg_appli_permise">Permise</string>

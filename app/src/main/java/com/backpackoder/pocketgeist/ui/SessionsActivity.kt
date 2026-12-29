@@ -48,6 +48,8 @@ class SessionsActivity : AppCompatActivity() {
 
     override fun onResume() { super.onResume(); dessiner(); e.racine.post(suivre) }
     override fun onPause() { e.racine.removeCallbacks(suivre); super.onPause() }
+    // le téléphone tourne : le nombre de cartes par rangée suit la nouvelle largeur
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); dessiner() }
 
     /** Les images qui changent pendant qu'on regarde : celle d'où l'on vient (elle finit de s'enregistrer), celle où l'IA travaille. */
     private val images = mutableMapOf<String, ImageView>()

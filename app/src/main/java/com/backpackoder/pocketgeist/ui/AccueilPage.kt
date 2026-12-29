@@ -161,6 +161,7 @@ class AccueilPage(private val a: AppCompatActivity, private val demanderNotifs: 
             background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(c(R.color.pg_carte)); setStroke(dp(1) + 1, c(R.color.pg_bord)) }
         }
         champ.apply {
+            id = android.R.id.input // avec un identifiant, Android garde ce qui est écrit quand l'écran tourne
             hint = s(R.string.pg_assistant_indice); textSize = 17f; minLines = 1; maxLines = 6; background = null; setPadding(0, dp(10), dp(8), dp(8))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setTextColor(c(R.color.pg_texte)); setHintTextColor(c(R.color.pg_texte_doux))

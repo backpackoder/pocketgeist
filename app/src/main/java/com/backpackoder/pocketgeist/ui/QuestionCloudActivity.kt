@@ -24,6 +24,7 @@ class QuestionCloudActivity : AppCompatActivity() {
         val carte = e.carte(null)
         carte.addView(TextView(this).apply { text = question; textSize = 19f; setLineSpacing(0f, 1.18f); setTextIsSelectable(true); setTextColor(c(R.color.pg_texte)); setPadding(0, e.dp(4), 0, e.dp(8)) })
         val champ = EditText(this).apply {
+            id = android.R.id.edit // avec un identifiant, Android garde ce qui est écrit quand l'écran tourne
             hint = getString(R.string.pg_echanges_reponse); textSize = 16f; minLines = 3; maxLines = 8; gravity = Gravity.TOP or Gravity.START
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setTextColor(c(R.color.pg_texte)); setHintTextColor(c(R.color.pg_texte_doux)); setPadding(e.dp(14), e.dp(12), e.dp(14), e.dp(12))
