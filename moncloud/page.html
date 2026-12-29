@@ -140,7 +140,7 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
                    padding:calc(20px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); animation:arriver .22s ease-out; }
   @keyframes arriver { from { opacity:0; transform:translateY(10px); } }
   body.liste #page-sessions { display:block; }
-  #page-sessions > div { max-width:560px; margin:0 auto; }
+  #page-sessions > div { max-width:860px; margin:0 auto; }
   .tete { display:flex; align-items:center; gap:12px; margin-bottom:20px; min-height:44px; }
   .tete button { width:42px; height:42px; flex:none; display:grid; place-items:center; border-radius:14px; border:1px solid var(--trait); background:var(--carte); color:var(--doux); cursor:pointer; }
   .tete button svg { width:22px; height:22px; }
@@ -148,6 +148,21 @@ var t=localStorage.getItem('pg-theme');if(t==='nuit')t='sombre';if(t&&t!=='syste
   .menu { background:var(--carte); border:1px solid var(--trait); border-radius:20px; overflow:hidden; margin-bottom:14px; }
   .menu .session { padding:0 4px 0 12px; } .menu .session:last-child { border-bottom:0; }
   .session small.libre { color:var(--vert); } .session small.pris { color:var(--orange); }
+  /* les sessions en cartes, avec l'image de leur page (29/12/2026), comme dans l'appli */
+  .grille { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-bottom:14px; }
+  @media (min-width:900px) { .grille { grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); } }
+  .vignette { position:relative; min-width:0; background:var(--carte); border:1px solid var(--trait); border-radius:20px; overflow:hidden; transition:border-color .15s, transform .15s, box-shadow .15s; }
+  .vignette button { border:0; background:none; color:var(--texte); font:inherit; cursor:pointer; }
+  .vignette .aller { display:flex; flex-direction:column; width:100%; height:100%; padding:0; text-align:left; } .vignette .aller:disabled { opacity:.45; cursor:default; }
+  .vignette b { display:block; padding:11px 40px 11px 13px; font-size:15px; font-weight:600; line-height:22px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vignette .image { aspect-ratio:1.15; display:grid; place-items:center; background:var(--fond); border:solid var(--trait); border-width:1px 0; overflow:hidden; }
+  .vignette .image svg { width:36px; height:36px; color:var(--doux); opacity:.55; } .vignette img { width:100%; height:100%; object-fit:cover; object-position:left top; display:block; min-height:0; }
+  .vignette.eteinte img { opacity:.5; }
+  .vignette small { display:block; padding:9px 14px 11px; font-size:13px; line-height:17px; color:var(--doux); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vignette small.libre { color:var(--vert); } .vignette small.pris { color:var(--orange); }
+  .vignette .geste { position:absolute; top:0; right:0; width:44px; height:44px; display:grid; place-items:center; color:var(--doux); } .vignette .geste svg { width:19px; height:19px; }
+  .vignette .neuve { min-height:200px; align-items:center; justify-content:center; gap:10px; text-align:center; font-size:15px; } .vignette .neuve svg { width:32px; height:32px; color:var(--bouton); }
+  .vignette:active { transform:scale(.98); } @media (hover:hover) { .vignette:has(.aller:not(:disabled)):hover { border-color:var(--bouton); box-shadow:0 6px 18px rgba(0,0,0,.14); } }
   .session button { transition:background .15s; } @media (hover:hover) { .session button:hover:not(:disabled) { background:var(--fond); } }
   .deux { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .carte-choix { display:flex; align-items:center; gap:12px; width:100%; text-align:left; border:2px solid var(--trait); border-radius:16px; background:var(--fond); padding:12px 13px;
@@ -1338,6 +1353,28 @@ function montrerListe() {   // le retour d'Android fait la même chose que le bo
 }
 function allerListe() { if (surListe) return; partir(); surListe = true; document.body.classList.remove('zoom-ouvert'); if (etat) afficher(etat); rafraichir(); }
 let listeDessinee = '';
+// L'image de chaque session : ce que son écran montrait quand on l'a quittée ici. Gardée dans ce navigateur seulement
+// (jamais sur le serveur ni donnée à une IA), effacée avec la session ou en se déconnectant.
+function lireImages(menage) {
+  let i = {}; try { i = JSON.parse(localStorage.getItem('pg-images')) || {}; } catch (_) {}
+  if (menage) { const n = Object.keys(i).length; for (const id of Object.keys(i)) if (!ap(id)) delete i[id]; if (Object.keys(i).length !== n) garderImages(i); }
+  return i;
+}
+function garderImages(i) { try { localStorage.setItem('pg-images', JSON.stringify(i)); } catch (_) {} }
+function prendreImage() {
+  const a = dev(); if (!SEUL || !a || a.etat !== 'allume') return;
+  try {
+    const aire = x => (x.videoWidth || x.width) * (x.videoHeight || x.height);
+    const e = [...$('vue').contentDocument.querySelectorAll('canvas, video')].filter(x => aire(x) > 40000).sort((x, y) => aire(y) - aire(x))[0]; if (!e) return;
+    const l = e.videoWidth || e.width, h = Math.min(e.videoHeight || e.height, l * 1.5), c = document.createElement('canvas');
+    c.width = 420; c.height = Math.round(h * 420 / l);
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(e, 0, 0, l, h, 0, 0, c.width, c.height);
+    const p = g.getImageData(0, 0, c.width, c.height).data; let vide = true;   // pas encore d'image : une seule couleur
+    for (let k = 4; k < p.length && vide; k += 404) vide = Math.abs(p[k] - p[0]) + Math.abs(p[k + 1] - p[1]) + Math.abs(p[k + 2] - p[2]) < 12;
+    if (vide) return;
+    const i = lireImages(); i[vue] = c.toDataURL('image/jpeg', .72); garderImages(i); listeDessinee = '';
+  } catch (_) {}
+}
 function dessinerListe() {
   const cr = (etat.copies || {}).creation || {}, ids = idsSessions(), pont = window.PocketgeistAppli;
   const signe = JSON.stringify([langue, qui, etat.nom, cr, occupe, ids.map(id => { const a = ap(id); return [id, nomAppareil(id), a.etat, a.occupe, a.main && a.main.qui, a.demande && a.demande.qui, a.ensemble, a.format]; })]);
@@ -1347,21 +1384,23 @@ function dessinerListe() {
   if (pont && pont.fermer) { const b = el('button'); b.innerHTML = svg('retour'); b.title = b.ariaLabel = t('fermer'); b.onclick = () => pont.fermer(); tete.append(b); }
   const x = el('div'); x.append(el('h1', null, t(estTel(vue) ? 'telephone' : 'navigateur')), el('small', null, etat.nom || '')); tete.append(x);
   const c = $('corps-sessions'); c.innerHTML = '';
-  const ligne = (boite, icone, nom, sous, classe, agir, inactif) => {
-    const l = el('div', 'session'), b = el('button', 'aller'); b.innerHTML = svg(icone); b.disabled = !!inactif; b.onclick = agir;
-    const z = el('span'); z.append(el('b', null, nom)); if (sous) z.append(el('small', classe, sous)); b.append(z); l.append(b); boite.append(l); return l;
-  };
-  const m = el('div', 'menu');
+  const m = el('div', 'grille'), images = lireImages(true);
+  const carte = (classe, agir, inactif) => { const l = el('div', 'vignette'), b = el('button', 'aller' + classe); b.disabled = !!inactif; b.onclick = agir; l.append(b); m.append(l); return [l, b]; };
   for (const id of ids) {
     const a = ap(id), allumee = a.etat === 'allume', moi = a.main && a.main.qui === qui;
     const sous = a.occupe === 'eteindre' ? t('arret') : a.etat === 'eteint' ? ta('s_eteint') : !allumee ? t(a.etat) : texteMain(id);
-    const l = ligne(m, estTel(id) || a.format === 'telephone' ? 'telephone' : 'ordinateur', nomAppareil(id), sous, !allumee ? '' : a.main && !moi ? 'pris' : 'libre', () => ouvrirSession(id), a.etat === 'absent');
+    const [l, b] = carte('', () => ouvrirSession(id), a.etat === 'absent'); l.classList.toggle('eteinte', !allumee);
+    const i = el('span', 'image'); i.innerHTML = svg(estTel(id) || a.format === 'telephone' ? 'telephone' : 'ordinateur');
+    if (images[id]) { const x = el('img'); x.alt = ''; x.src = images[id]; i.replaceChildren(x); }
+    b.append(el('b', null, nomAppareil(id)), i, el('small', !allumee ? '' : a.main && !moi ? 'pris' : 'libre', sous));
     const g = el('button', 'geste'); g.innerHTML = ICONE_POINTS; g.title = g.ariaLabel = t('options') + ' : ' + nomAppareil(id); g.onclick = () => { choisirVue(id); ouvrirInfo(); }; l.append(g);
   }
-  if (cr.en_cours) ligne(m, 'plus', ta('creation'), '', '', null, true);
-  c.append(m);
   const genre = estTel(vue) ? 'telephone' : 'navigateur';
-  if (genre === 'navigateur' || (etat.copies || {}).telephone_multiple) { const n = el('div', 'menu'); ligne(n, 'plus', ta(genre === 'navigateur' ? 'nouvelle' : 'nouveau_tel'), '', '', () => nouvelleSession(genre), cr.en_cours); c.append(n); }
+  if (cr.en_cours || genre === 'navigateur' || (etat.copies || {}).telephone_multiple) {
+    const [, b] = carte(' neuve', () => nouvelleSession(genre), cr.en_cours); b.innerHTML = svg('plus');
+    b.append(el('span', null, cr.en_cours ? ta('creation') : ta(genre === 'navigateur' ? 'nouvelle' : 'nouveau_tel')));
+  }
+  c.append(m);
   if (cr.erreur) c.append(el('div', 'compte-err', (TA[langue] || TA.en).e[cr.erreur] || cr.erreur));
 }
 function carteChoix(icone, texte, sous, choisi, agir) {
@@ -1644,7 +1683,7 @@ $('grand-allumer').onclick = marcheArret;
 
 // ----- connexion : le jeton, ou un code d'appairage à 6 chiffres -----
 function deconnecte() {
-  etat = null; vueChargee = false; changerVue('about:blank');
+  etat = null; vueChargee = false; changerVue('about:blank'); try { localStorage.removeItem('pg-images'); } catch (_) {}
   document.body.classList.add('deconnecte');
   setTimeout(() => $('champ-jeton').focus(), 100);
 }
@@ -1713,7 +1752,7 @@ arriver().then(envoyerVivant);
 setInterval(() => { if (!document.hidden && etat) rafraichir(); }, 3000);
 setInterval(envoyerVivant, 30000);   // page ouverte = je regarde (spectateur ou main) ; sert aussi au délai d'arrêt
 // page quittée (autre appli, écran éteint, appli fermée) : le serveur lâchera la main si on ne revient pas vite
-function partir() { if (etat && !surListe) navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ ...moiMeme(), appareil: vue, page: true })], { type: 'application/json' })); }
+function partir() { if (!etat || surListe) return; prendreImage(); navigator.sendBeacon('api/absent', new Blob([JSON.stringify({ ...moiMeme(), appareil: vue, page: true })], { type: 'application/json' })); }
 
 // ----- écran du téléphone : le recharger après une coupure du flux vidéo (message de pocketgeist.js, même origine),
 // au retour sur la page et au passage en plein écran (au plus une fois toutes les 4 s) -----
