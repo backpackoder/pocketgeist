@@ -117,6 +117,22 @@ class Protections(unittest.TestCase):
         self.assertEqual(S.S["messages"], [])
         S.changer(etat="libre")
 
+    def test_la_main_de_la_personne_met_l_ia_en_pause(self):
+        self.addCleanup(lambda: S.changer(etat="libre", pause=None, arret=0.0, main_personne=None, pause_main=False))
+        S.changer(etat="accepte", pause=None, arret=0.0)
+        S.main_personne(100)
+        with self.assertRaises(S.Refus):
+            S.encore_permis()
+        S.main_personne(None); S.encore_permis()
+        S.main_personne(200); S.repondre_bulle("reprendre"); S.main_personne(200)
+        S.encore_permis()   # ▶ alors qu'elle a encore la main : c'est elle qui décide
+        S.repondre_bulle("pause"); S.main_personne(None)
+        with self.assertRaises(S.Refus):
+            S.encore_permis()   # sa pause à elle reste
+        S.changer(etat="demande", pause=None); S.main_personne(300); S.repondre_bulle("oui")
+        with self.assertRaises(S.Refus):
+            S.encore_permis()   # séance acceptée pendant qu'elle se sert du navigateur
+
     def test_le_journal_ne_grossit_pas_sans_fin(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(S, "JOURNAL", t + "/j"), mock.patch.object(S, "JOURNAL_MAX", 2000):
             for i in range(200):
@@ -187,6 +203,28 @@ class ArretEnFile(unittest.TestCase):
             self.assertTrue(str(r).startswith(attendu), r)
             self.assertEqual(fait, ["cliquer"] if attendu == "fait" else [])
         S.changer(etat="libre", arret=0.0, pause=None)
+
+
+@unittest.skipIf(S is None, "Playwright absent")
+class PauseEtHorsSeance(unittest.TestCase):
+    """En pause ou sans séance, rien de l'écran ne part vers l'IA (29/12/2026)."""
+
+    def tearDown(self):
+        S.changer(etat="libre", arret=0.0, pause=None)
+
+    def test_la_page_lue_juste_avant_la_pause_ne_part_pas(self):
+        S.changer(etat="accepte", arret=0.0, pause="manuelle")
+        for action in ("lire", "capture", "onglets"):
+            with self.assertRaises(S.Refus) as c:
+                S.sans_contenu(action, {"texte": "SECRET"})
+            self.assertTrue(str(c.exception).startswith("PAUSE"))
+        r = S.sans_contenu("cliquer", {"texte": "SECRET"})
+        self.assertTrue(r["fait"])
+        self.assertNotIn("SECRET", str(r))
+
+    def test_sans_pause_la_page_part(self):
+        S.changer(etat="accepte", arret=0.0, pause=None)
+        self.assertEqual(S.sans_contenu("lire", {"texte": "bonjour"}), {"texte": "bonjour"})
 
 
 if __name__ == "__main__":

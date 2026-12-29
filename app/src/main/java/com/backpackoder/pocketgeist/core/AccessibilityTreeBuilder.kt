@@ -131,7 +131,7 @@ object AccessibilityTreeBuilder {
             put("packageName", node.packageName?.toString() ?: "")
 
             // Text content
-            put("text", node.text?.toString() ?: "")
+            put("text", ChampSecret.texte(node))
             put("contentDescription", node.contentDescription?.toString() ?: "")
             put("hint", node.hintText?.toString() ?: "")
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
@@ -208,7 +208,7 @@ object AccessibilityTreeBuilder {
             }
 
             // Text selection info
-            if (node.text != null) {
+            if (node.text != null && !ChampSecret.est(node)) { // la position du curseur dirait la longueur
                 put("textSelectionStart", node.textSelectionStart)
                 put("textSelectionEnd", node.textSelectionEnd)
             }

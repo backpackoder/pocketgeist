@@ -60,7 +60,7 @@ object JsonBuilders {
             put("keyboardVisible", state.keyboardVisible)
             put("isEditable", state.isEditable)
             put("focusedElement", JSONObject().apply {
-                put("text", state.focusedElement?.text)
+                put("text", state.focusedElement?.let { if (it.text == null) null else ChampSecret.texte(it) })
                 put("className", state.focusedElement?.className)
                 put("resourceId", state.focusedElement?.viewIdResourceName ?: "")
             })

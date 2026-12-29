@@ -136,6 +136,7 @@ object Connecteur {
                     connecte = true; attente = 5_000L
                     principal.post { surEtat?.invoke() }
                     garderEnVie(this)
+                    AutresAppareils.bonjour()
                 }
                 override fun onMessage(message: String?) {
                     if (message == null || message == "pong" || client !== this) return
@@ -163,11 +164,18 @@ object Connecteur {
         val c = appli
         client = null
         connecte = false
+        AutresAppareils.coupee()
         principal.post { surEtat?.invoke() }
         if (c != null && actif(c)) {
             principal.postDelayed({ travail.execute { connecter() } }, attente)
             attente = (attente * 2).coerceAtMost(120_000L)
         }
+    }
+
+    /** Un message de ce téléphone au connecteur (sans réponse). */
+    internal fun envoyer(m: JSONObject): Boolean {
+        val cl = client ?: return false; if (!connecte || !cl.isOpen) return false
+        return try { cl.send(m.toString()); true } catch (e: Exception) { Journal.ignoree("Connecteur.envoyer", e); false }
     }
 
     private fun garderEnVie(cl: WebSocketClient) {
@@ -182,6 +190,9 @@ object Connecteur {
         val id = d.opt("id")
         // le navigateur cloud de la personne : ce téléphone relaie (fil à part : une attente là-bas ne bloque pas le téléphone)
         when (d.optString("method")) {
+            // les IA des autres appareils du compte (29/12/2026) : sans réponse attendue
+            "autres/travaux" -> { d.optJSONObject("params")?.let { AutresAppareils.recevoir(it) }; return }
+            "autres/ordre" -> { d.optJSONObject("params")?.let { Pilotage.ordreDAilleurs(it.optString("cle"), it.optString("quoi")) }; return }
             "distant/etat" -> {
                 val c = appli
                 val r = JSONObject().put("relie", c != null && Distant.relie(c)).put("nom", Distant.nom)

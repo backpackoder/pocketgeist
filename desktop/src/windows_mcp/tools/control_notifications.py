@@ -395,6 +395,23 @@ class ControlToolGate(Middleware):
                                                 "question à la personne), appelle EndSession."))
         return resultat
 
+    @staticmethod
+    def _pg_sans_contenu(lecture: bool, resultat: Any) -> None:
+        """⏸ ou ■ pendant l'outil : ce qu'il a lu ne part pas vers l'IA (29/12/2026). Une lecture se refait plus tard ; un geste
+        dans la page est dit fait, sans la page, pour qu'elle ne le refasse pas."""
+        from windows_mcp.pocketgeist import seance
+
+        if seance.pause is None and (seance._accord or seance.active()):
+            return
+        if lecture:
+            raise ToolError("PAUSE: la personne a mis en pause pendant la lecture : rien ne t'est montré. Rappelle le même outil pour attendre ▶.")
+        from mcp.types import TextContent
+
+        resultat.content = [TextContent(type="text", text="L'action est faite, ne la refais pas. La personne a mis en pause : la page ne "
+                                        "t'est pas montrée. Relis-la quand elle aura repris.")]
+        if getattr(resultat, "structured_content", None) is not None:
+            resultat.structured_content = None
+
     async def _pg_appel(self, context: MiddlewareContext, call_next: Callable) -> Any:
         self.notifier.remember(context)
         name = context.message.name
@@ -455,7 +472,10 @@ class ControlToolGate(Middleware):
                 args["args"] = _json.loads(args["args"])
             seance.lancement_autorise = (chemin, tuple(args.get("args") or ()), args.get("cwd"))  # l'outil le consomme
         if name in politique.SANS_PRISE_DE_MAIN:  # n'agissent pas sur l'écran (souris, clavier) : pas de prise de main ; Page passe par le code de la page
-            return await call_next(context)
+            resultat = await call_next(context)
+            if name == "Page":
+                self._pg_sans_contenu(politique.PAGE_ACTIONS.get(args.get("action")) == politique.LECTURE, resultat)
+            return resultat
         import time as _time
 
         debut_outil = _time.monotonic()
@@ -491,6 +511,8 @@ class ControlToolGate(Middleware):
                 resultat = await call_next(context)
             finally:
                 self._pg_execution = _time.monotonic() - debut_lecture  # le journal ne mesurait pas les lectures
+            if name != "Wait":
+                self._pg_sans_contenu(True, resultat)
             if name in ("Snapshot", "Screenshot"):
                 seance.apres_outil()  # elle vient de voir l'écran
                 seance.relire = False

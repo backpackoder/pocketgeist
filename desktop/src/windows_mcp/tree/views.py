@@ -295,3 +295,15 @@ class TextElementNode:
 
 
 ElementNode = TreeElementNode | ScrollElementNode | TextElementNode
+
+
+def valeur_montrable(value, node) -> str:
+    """Le contenu d'un champ, pour l'IA. Un mot de passe n'en sort jamais, même d'un programme qui le donne en clair (29/12/2026).
+    Dans le doute (le champ ne répond pas), la valeur reste cachée."""
+    if not value:
+        return '(empty)'
+    try:
+        secret = bool(node.CachedIsPassword)
+    except Exception:
+        secret = True
+    return '(hidden: password)' if secret else value.strip()

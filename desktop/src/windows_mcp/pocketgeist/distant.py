@@ -17,6 +17,11 @@ _vu = {"version": 0, "annonces": [], "a_toi": "", "en_seance": False}
 # (16/12/2026) ; ses demandes d'accord, annonces et questions passent alors par lui.
 # « cloud » : à quel cloud (distant_adresse) appartient cette adresse ; elle ne vaut plus rien après un changement.
 _cible = {"base": "", "vu": 0.0, "coupe": False, "reponse": None, "cloud": ""}
+# plusieurs IA (29/12/2026) : le dernier état du navigateur suivi, s'il est affiché à côté (une IA se sert de ce PC), et les
+# autres navigateurs du cloud où une IA travaille en même temps
+_cote = {"dernier": None, "actif": False}
+_autres: dict[str, dict] = {}
+_applique = threading.RLock()
 _reveil = threading.Event()   # un cloud vient d'être relié : la boucle n'attend pas la fin de sa pause
 
 
@@ -35,11 +40,101 @@ def cloud_change() -> None:
     global voir, nom
     voir = nom = ""
     _suivre_cible("")
+    _autres.clear()
+    _cote.update(dernier=None, actif=False)
     _couper_attente()
     _vu["version"] = 0
     if _vu["en_seance"]:
         _appliquer({})   # la séance de l'ancien cloud se ferme dans la bulle
     _reveil.set()
+
+
+def _en_cours(r: dict | None) -> bool:
+    return bool(r) and r.get("etat") in ("demande", "accepte")
+
+
+def _viser(base: str) -> None:
+    """L'IA vise un navigateur : la bulle le suit, sauf si une IA travaille déjà dans celui qu'elle suit (l'autre s'ajoute à côté)."""
+    voulue = base or _principal()
+    if voulue != _base() and _en_cours(_cote["dernier"]):
+        _suivre_a_cote(voulue)
+        return
+    _suivre_cible(base)
+    _autres.pop(voulue, None)
+
+
+def _suivre_a_cote(base: str, etat: dict | None = None) -> None:
+    v = _autres.get(base)
+    if v:
+        v["vu"] = time.time()
+        return
+    v = _autres[base] = {"etat": etat, "vu": time.time()}
+    cloud = _principal()
+
+    def suivre():
+        version = pannes = 0
+        while _autres.get(base) is v and cloud == _principal():
+            try:
+                r = _appel("/suivre", {"depuis": version}, 35, base=base)
+                version, pannes, v["etat"] = int(r.get("version") or 0), 0, r
+                if not _en_cours(r) and time.time() - v["vu"] > 60:
+                    break
+            except Exception as e:
+                pannes += 1
+                if pannes > 5:
+                    ignoree("distant._suivre_a_cote", e)
+                    break
+                time.sleep(5)
+        if _autres.get(base) is v:
+            del _autres[base]
+
+    threading.Thread(target=suivre, name="pocketgeist-distant-a-cote", daemon=True).start()
+
+
+def mettre_a_cote() -> None:
+    """Une IA vient demander ce PC pendant qu'une autre travaille dans le cloud : celle du cloud continue, à côté."""
+    _vu.update(en_seance=False, annonces=[], a_toi="", question=None)
+    _cote["actif"] = _en_cours(_cote["dernier"])
+
+
+def reprendre_la_bulle() -> None:
+    """Le PC est libre : la séance du cloud reprend la bulle."""
+    if _cote["actif"] and _cote["dernier"] is not None:
+        _appliquer(_cote["dernier"])
+
+
+def travaux() -> list[dict]:
+    """Les séances du cloud qui ne tiennent pas la bulle."""
+    from windows_mcp.pocketgeist import travaux as t
+
+    l = [t.du_cloud("cloud", _cote["dernier"])] if _cote["actif"] else []
+    return [x for x in l + [t.du_cloud("cloud:" + b, v["etat"]) for b, v in sorted(_autres.items())] if x]
+
+
+def base_de(cle: str) -> str:
+    return _base() if cle == "cloud" else cle.removeprefix("cloud:")
+
+
+def question(cle: str) -> dict | None:
+    r = _cote["dernier"] if cle == "cloud" else (_autres.get(cle.removeprefix("cloud:")) or {}).get("etat")
+    return (r or {}).get("question") if (r or {}).get("pause") == "question" else None
+
+
+def montrer(cle: str) -> None:
+    """« Voir » un navigateur suivi à côté : il devient celui que la vue montre ; l'ancien reste suivi s'il travaille."""
+    global voir
+    if cle == "cloud":
+        return
+    base = cle.removeprefix("cloud:")
+    v = _autres.pop(base, None)
+    if not v:
+        return
+    ancien, etat = _base(), _cote["dernier"]
+    _suivre_cible("" if base == _principal() else base)
+    if _en_cours(etat):
+        _suivre_a_cote(ancien, etat)
+    _cote.update(dernier=v["etat"], actif=True)
+    voir = (v["etat"] or {}).get("voir") or voir
 
 
 def _suivre_cible(base: str) -> None:
@@ -49,6 +144,7 @@ def _suivre_cible(base: str) -> None:
     if base == _cible["base"]:
         return
     _cible.update(base=base, cloud=_principal())
+    _cote["dernier"] = None
     _vu["version"] = 0
     _couper_attente()
 
@@ -164,9 +260,9 @@ def appel_ia(action: str, donnees: dict, navigateur: str = "") -> dict:
             if e:
                 return e
             base = moncloud.adresse().rstrip("/") + "/distant-" + navigateur
-            _suivre_cible(base)
+            _viser(base)
             return _appel("/" + action, donnees, 260, base=base)
-        _suivre_cible("")
+        _viser("")
         return _appel("/" + action, donnees, 260, base=_pg.R["distant_adresse"].rstrip("/"))
     except urllib.error.HTTPError as e:
         try:
@@ -238,10 +334,12 @@ def _allumer_copie(id_: str) -> dict | None:
     return {"erreur": f"{id_} ne démarre pas (1 min 30) : réessaie dans un moment."}
 
 
-def repondre(quoi: str, texte_reponse: str | None = None) -> None:
+def repondre(quoi: str, texte_reponse: str | None = None, base: str = "") -> None:
+    vers = base or _base()   # celui qu'on voit au moment du geste, même si la bulle en suit un autre juste après
+
     def envoyer():
         try:
-            _appel("/repondre", {"quoi": quoi, "par": "pc", **({"texte": texte_reponse} if texte_reponse is not None else {})}, 10)
+            _appel("/repondre", {"quoi": quoi, "par": "pc", **({"texte": texte_reponse} if texte_reponse is not None else {})}, 10, base=vers)
         except Exception as e:
             from windows_mcp.pocketgeist import journal as _j
 
@@ -250,9 +348,26 @@ def repondre(quoi: str, texte_reponse: str | None = None) -> None:
 
 
 def _appliquer(r: dict) -> None:
+    with _applique:
+        _appliquer_etat(r)
+
+
+def _appliquer_etat(r: dict) -> None:
     global voir
     s = _pg.seance
     global nom
+    _cote["dernier"] = r
+    if not s.distant and (s.active() or s.demande_en_cours()):  # une IA se sert de ce PC : celle du cloud se suit à côté
+        voir = r.get("voir") or ""
+        nouvelle = r.get("etat") == "demande" and not _cote["actif"]
+        _vu.update(en_seance=False, annonces=[], a_toi="", question=None)
+        _cote["actif"] = _en_cours(r)
+        if nouvelle:
+            from windows_mcp.pocketgeist import sons
+
+            sons.demande()
+        return
+    _cote["actif"] = False
     voir = r.get("voir") or ""
     nom = (r.get("nom") or "").strip()[:40]
     etat = r.get("etat")
@@ -392,6 +507,13 @@ def _boucle() -> None:
                 _suivre_cible("")
             if r.get("etat") == "demande" and not _pg.seance.demande:
                 _j.note("distant_demande", active=_pg.seance.active(), ia=r.get("ia") or "")
+            if not _en_cours(r):   # le navigateur suivi a fini, un autre travaille : à lui la bulle
+                b = next((b for b, v in list(_autres.items()) if _en_cours(v["etat"])), None)
+                if b:
+                    _appliquer(r)
+                    _autres.pop(b, None)
+                    _suivre_cible("" if b == _principal() else b)
+                    continue
             _appliquer(r)
             derniere_erreur = ""
         except Exception as e:  # noté une fois (pas à chaque essai), pour savoir pourquoi une demande n'arrive pas

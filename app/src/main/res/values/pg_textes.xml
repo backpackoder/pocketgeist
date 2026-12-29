@@ -595,4 +595,14 @@
     <string name="pg_coupure_texte">The phone turned off its accessibility access. Tap to turn it back on.</string>
     <string name="pg_coupure_etape">The phone shut Pocketgeist down. Allow it to start automatically to prevent this.</string>
     <string name="pg_coupure_remettre">The phone shut Pocketgeist down. Open Accessibility, choose Pocketgeist and turn it back on.</string>
+    <string name="pg_travail_ecran">This phone</string>
+    <string name="pg_travail_fond">In the background</string>
+    <string name="pg_travail_cloud">Cloud</string>
+    <string name="pg_travail_demande">asks to start</string>
+    <string name="pg_travail_a_toi">your turn</string>
+    <string name="pg_travail_question">has a question</string>
+    <string name="pg_travail_pause">paused</string>
+    <string name="pg_travail_voir">See</string>
+    <string name="pg_travail_arreter">Stop</string>
+    <plurals name="pg_travaux_nombre"><item quantity="one">%d AI at work</item><item quantity="other">%d AIs at work</item></plurals>
 </resources>

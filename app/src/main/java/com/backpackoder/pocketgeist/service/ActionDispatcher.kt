@@ -68,7 +68,10 @@ class ActionDispatcher(
         val regle = Politique.POLITIQUE[nom]
         val debut = android.os.SystemClock.elapsedRealtime()
         val r = if (regle == null) ApiResponse.Error(Politique.refusInconnue(nom))
-            else controler(nom, regle, params, origin) ?: executer(nom, params)
+            else controler(nom, regle, params, origin) ?: executer(nom, params).let { lu ->
+                // la pause est arrivée pendant la lecture (elle dure jusqu'à une seconde) : rien ne part (29/12/2026)
+                if (Politique.rendDesDonnees(regle) || nom == "fichiers/lister") refusPause() ?: lu else lu
+            }
         // journal de diagnostic : nom de l'action, durée, réussite ou erreur ; jamais l'écran ni le texte (le lire n'est pas noté)
         if (nom !in setOf("journal", "session/etat", "session/messages", "ping", "version", "session/annonce", "session/question_etat")) {
             val erreur = (r as? ApiResponse.Error)?.message
@@ -151,6 +154,11 @@ class ActionDispatcher(
             } else {
                 (descriptionAuto(nom, params) ?: service?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_regarde))?.let { pilote.raisonParDefaut(it) }
             }
+            // le navigateur en arrière-plan pendant qu'une autre IA tient l'écran : sa propre séance (29/12/2026)
+            if (categorie == Politique.Categorie.PAGE_CACHEE && service != null && pilote.occupeParUneAutre(seance)) {
+                pilote.porteFond(service, seance)?.let { return ApiResponse.Error(it) }
+                return null
+            }
             service?.let { s -> (if (http) attendreAccord(s, seance) else pilote.accord(s, seance))?.let { return ApiResponse.Error(it) } }
             if (http) pilote.signalerDemande()
         }
@@ -162,6 +170,8 @@ class ActionDispatcher(
             Politique.agit(categorie) -> controlerGeste(nom, categorie, params, service)
             Politique.lit(categorie) -> {
                 refusPause()?.let { return it }
+                // je me sers de mon téléphone et elle ne tenait plus l'écran : elle me redemande la main avant de regarder
+                if (categorie == Politique.Categorie.LECTURE) pilote.redemanderEcran()?.let { return ApiResponse.Error(it) }
                 pilote.signalerDemande()
                 // l'IA lit l'écran : à partir de là, mes touchers comptent (pas pour l'état du téléphone seul)
                 if (categorie == Politique.Categorie.LECTURE) pilote.signalerEcranLu()
@@ -198,6 +208,7 @@ class ActionDispatcher(
                     "(Pocketgeist → Réglages → Protections) ; explique-lui comment l'activer s'il le souhaite.") else null
             }
             categorie == Politique.Categorie.ACCORD -> { if (regle.droit != null) refusPause()?.let { return it }; pilote.signalerDemande(); null }
+            categorie == Politique.Categorie.DONNEES -> { refusPause()?.let { return it }; pilote.signalerDemande(); null }
             categorie == Politique.Categorie.TECHNIQUE -> null
             // une catégorie sans règle ici : refusée (refus par défaut)
             else -> ApiResponse.Error(Politique.refusInconnue(nom))
@@ -336,8 +347,27 @@ class ActionDispatcher(
         return null
     }
 
+    /** Les messages de l'IA qui travaille en arrière-plan pendant qu'une autre tient l'écran : ils ne touchent qu'à sa séance. */
+    private fun seanceDuFond(method: String, params: JSONObject): ApiResponse? {
+        val f = com.backpackoder.pocketgeist.pocketgeist.SeanceFond
+        if (!f.est(com.backpackoder.pocketgeist.pocketgeist.Pilotage.idDe(sessionDe(params)))) return null
+        f.presence()
+        return when (method) {
+            "session/start" -> ApiResponse.Success("Session started")
+            "session/end" -> { f.finir(); ApiResponse.Success("Session ended") }
+            "session/annonce" -> { f.annoncer(params.optString("texte")); ApiResponse.Success("Announced") }
+            "session/a_toi" -> if (f.ouverte()) { f.aToi(params.optString("texte")); ApiResponse.Success("Asked") } else ApiResponse.Error("PAUSE: en attente de l'accord de l'utilisateur")
+            "session/etat" -> ApiResponse.RawObject(JSONObject().put("pilote", true).put("pause", f.enPause())
+                .put("raison", if (f.enPause()) "manuelle" else JSONObject.NULL).put("gestes", org.json.JSONArray()).put("geste_ms", 0))
+            "session/question", "session/autoriser", "session/reponse" ->
+                ApiResponse.Error("OCCUPE: une autre IA se sert de l'écran de ce téléphone : pose ta question à la personne dans la conversation, ou fais autrement.")
+            else -> null
+        }
+    }
+
     /** L'exécution, une fois la porte passée (controler) : un nom principal de la table Politique par branche. */
     private fun executer(method: String, params: JSONObject): ApiResponse {
+        if (method.startsWith("session/")) seanceDuFond(method, params)?.let { return it }
         // POLITIQUE:DEBUT (PolitiqueTest vérifie que chaque nom de branche a sa catégorie dans Politique)
         return when (method) {
             "journal" -> ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.Journal.lire(params.optLong("depuis", 0L)))
@@ -676,7 +706,7 @@ class ActionDispatcher(
             }
             "navigateur/fond" -> {
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
-                try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.agir(c, params)) }
+                try { ApiResponse.RawObject(com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.agir(c, params, com.backpackoder.pocketgeist.pocketgeist.Pilotage.idDe(sessionDe(params)))) }
                 catch (e: com.backpackoder.pocketgeist.pocketgeist.NavigateurFond.Refus) { ApiResponse.Error(e.message ?: "Refusé") }
                 catch (e: Exception) {
                     com.backpackoder.pocketgeist.pocketgeist.Journal.ignoree("NavigateurFond.agir", e)

@@ -44,6 +44,11 @@ object NavigateurFond {
     @Volatile private var aRelire = false
     @Volatile private var rendue = true          // la séance de l'IA est finie : la suivante ouvre sa page elle-même
     @Volatile private var dernierToucher = 0L
+    /** L'IA à qui est la page tant que sa séance dure : une autre attend son tour (une seule page à la fois). */
+    @Volatile private var proprietaire = ""
+    const val OCCUPE = "PAUSE: OCCUPE: une autre IA se sert déjà du navigateur en arrière-plan de ce téléphone ; attends qu'elle ait fini"
+    fun occupeParUnAutre(session: String) = seanceOuverte() != null && proprietaire.isNotEmpty() && proprietaire != session
+    fun relire() { aRelire = true }
     private const val GARDEE_MS = 10 * 60_000L   // après la séance, la page reste ouverte 10 min : la personne peut la regarder
     private val verrou = Any()                   // une action à la fois dans la page
     private val fermeture = Runnable { page?.let { if (it.hote == null) fermer() else page = null } }
@@ -51,6 +56,15 @@ object NavigateurFond {
     /** La page où l'IA travaille dans cette séance, ou null. */
     fun page(seance: String): PageNavigateur? = page?.takeIf { it.seance == seance && !it.morte }
     fun seanceOuverte(): String? = page?.takeIf { !it.morte && !rendue }?.seance
+    /** La personne se sert de la page affichée : elle vient d'y toucher, ou elle y tape (son clavier est ouvert). L'IA n'y lit
+     *  rien et n'y fait rien pendant ce temps (29/12/2026 : elle pouvait lire ce que la personne était en train de taper). */
+    private fun enUsage(p: PageNavigateur): Boolean {
+        if (p.hote == null) return false
+        if (SystemClock.elapsedRealtime() - dernierToucher < 4_000) return true
+        return dernierToucher > dernierToucherIA && surPrincipal { p.vue.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true }
+    }
+    private fun verifierUsage(p: PageNavigateur) { if (enUsage(p)) throw Refus("PAUSE: la personne se sert de cette page en ce moment ; attends qu'elle ait fini.") }
+    @Volatile private var dernierToucherIA = 0L
     fun tient(p: PageNavigateur) = page === p && !p.morte
     fun toucheePar(seance: String) { if (page?.seance == seance) dernierToucher = SystemClock.elapsedRealtime() }
 
@@ -63,7 +77,7 @@ object NavigateurFond {
     /** Fin de la séance (terminée, arrêtée, expirée). */
     fun finDeSeance() {
         if (page == null) return
-        rendue = true; page?.let { if (it.hote == null && !it.morte) it.vue.onPause() }   // plus personne ne s'en sert : elle ne consomme plus rien
+        rendue = true; proprietaire = ""; page?.let { if (it.hote == null && !it.morte) it.vue.onPause() }   // plus personne ne s'en sert : elle ne consomme plus rien
         principal.removeCallbacks(fermeture); principal.postDelayed(fermeture, GARDEE_MS)
     }
 
@@ -150,9 +164,18 @@ object NavigateurFond {
     private fun texteJs(s: String) = JSONObject.quote(s).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     private fun vise(d: JSONObject, cle: String): String = "${d.optString("n").trim().toIntOrNull() ?: 0},${texteJs(d.optString(cle))}"
 
+    /** La pause de la séance à qui est la page (pas celle d'une autre IA, sur l'écran). Séance arrêtée pendant l'action : pareil. */
+    private fun enPause() = rendue || if (SeanceFond.est(proprietaire)) SeanceFond.enPause() else Pilotage.enPause()
+
     /** Juste avant de faire : la personne a pu toucher ■ ou ⏸ pendant que l'action attendait. */
+    private fun encorePermisAvant(session: String) {
+        if (SeanceFond.est(session)) SeanceFond.refusPause()?.let { throw Refus(it) }
+        else if (Pilotage.enPause()) throw Refus(if (Pilotage.raisonPause == "arret") "STOPPED: l'utilisateur a arrêté le pilotage" else "PAUSE: la personne a mis en pause ; attends qu'elle appuie sur ▶")
+    }
     private fun encorePermis() {
-        if (!Pilotage.enPause()) return
+        if (SeanceFond.est(proprietaire)) { SeanceFond.refusPause()?.let { throw Refus(it) }; return }
+        if (rendue) throw Refus("STOPPED: la séance est finie")
+        if (!enPause()) return
         throw Refus(if (Pilotage.raisonPause == "arret") "STOPPED: l'utilisateur a arrêté le pilotage" else "PAUSE: la personne a mis en pause ; attends qu'elle appuie sur ▶")
     }
 
@@ -219,6 +242,7 @@ object NavigateurFond {
 
     private fun toucher(p: PageNavigateur, fx: Double, fy: Double) = surPrincipal {
         val x = (fx * p.vue.width).toFloat(); val y = (fy * p.vue.height).toFloat(); val t = SystemClock.uptimeMillis()
+        dernierToucherIA = SystemClock.elapsedRealtime()
         val bas = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }
         p.vue.dispatchTouchEvent(bas); bas.recycle()
         principal.postDelayed({
@@ -250,21 +274,30 @@ object NavigateurFond {
         }
     }
 
+    /** Un droit donné « pour cette séance » vaut pour l'IA qui l'a demandé, pas pour l'autre. */
+    private fun droit(c: Context, cle: String) = if (SeanceFond.est(proprietaire)) Pilotage.droitPermanent(c, cle) || SeanceFond.permet(cle) else Pilotage.droitAccorde(c, cle)
+
     /** Une action de l'IA. [d] : « faire » et ses paramètres. L'accord de la séance et les pauses sont déjà vérifiés. */
-    fun agir(c: Context, d: JSONObject): JSONObject = synchronized(verrou) {
-        encorePermis()
+    fun agir(c: Context, d: JSONObject, session: String = ""): JSONObject = synchronized(verrou) {
+        if (occupeParUnAutre(session)) throw Refus(OCCUPE)
+        if (rendue) proprietaire = session   // une page gardée après une séance n'est plus à personne
         val faire = d.optString("faire")
-        if (faire == "ouvrir") { val p = ouvrir(c, d); stabiliser(c, p, 18_000); return@synchronized lire(c, p) }
+        if (faire == "ouvrir") {
+            page(d.optString("seance"))?.let { verifierUsage(it) }
+            encorePermisAvant(session)
+            val p = ouvrir(c, d); stabiliser(c, p, 18_000)
+            return@synchronized if (enPause() || enUsage(p)) sansPage(p) else lire(c, p).let { r -> if (enPause() || enUsage(p)) sansPage(p) else r }
+        }
         val p = page?.takeIf { !it.morte && !rendue } ?: throw Refus("Aucune page ouverte en arrière-plan : commence par faire=ouvrir.")
         if (p.hote == null && ecran?.vivant != true) surPrincipal { cacher(p) }
         if (faire == "fermer") { surPrincipal { if (p.hote == null) fermer() else page = null }; return@synchronized JSONObject().put("ok", true) }
         val agit = faire !in setOf("lire", "capture", "attendre")
+        verifierUsage(p)
         if (agit) {
-            if (p.hote != null && SystemClock.elapsedRealtime() - dernierToucher < 4_000) throw Refus("PAUSE: la personne se sert de cette page en ce moment ; attends qu'elle ait fini.")
             if (aRelire) throw Refus("RELIS: la personne a regardé cette page et a pu y changer quelque chose. Relis-la (faire=lire) avant d'agir.")
         }
         if (faire != "retour") verifierAdresse(surPrincipal { p.vue.url.orEmpty() })
-        val envoi = Pilotage.droitAccorde(c, "envoi_ia"); val connexion = Pilotage.connexionAutorisee(c); val passe = Pilotage.motsDePasseAutorises(c)
+        val envoi = droit(c, "envoi_ia"); val connexion = droit(c, "connexion_ia"); val passe = droit(c, "mdp_ia")
         val argent = { js(c, p, "argent()").optString("texte") }
         fun absent(i: JSONObject) { if (i.optBoolean("absent")) throw Refus("Cet élément n'est plus dans la page : relis-la (faire=lire).") }
         fun refuser(r: String?) { if (r != null) { Journal.note("protege", "quoi" to "navigateur"); throw Refus(r) } }
@@ -272,12 +305,13 @@ object NavigateurFond {
             "liste" -> "C'est une liste déroulante : utilise faire=choisir (n, option)."
             "fichier" -> "Choisir un fichier est à la personne : montre-lui la page (montrer)."
             else -> "C'est un champ « $it » : utilise faire=ecrire avec la valeur (date : AAAA-MM-JJ, heure : HH:MM)." }) } }
+        var fin = false
         when (faire) {
             "lire" -> Unit
             "attendre" -> {
-                val quoi = d.optString("jusqu_a").trim().lowercase(); val fin = SystemClock.elapsedRealtime() + (d.optDouble("secondes", 10.0) * 1000).toLong().coerceIn(500, 20_000)
-                while (SystemClock.elapsedRealtime() < fin) {
-                    encorePermis(); Thread.sleep(500)
+                val quoi = d.optString("jusqu_a").trim().lowercase(); val limite = SystemClock.elapsedRealtime() + (d.optDouble("secondes", 10.0) * 1000).toLong().coerceIn(500, 20_000)
+                while (SystemClock.elapsedRealtime() < limite) {
+                    encorePermis(); verifierUsage(p); Thread.sleep(500)
                     if (quoi.isNotEmpty() && try { js(c, p, "lire()").let { quoi in it.optString("texte").lowercase() || quoi in it.optString("adresse").lowercase() } } catch (_: Refus) { false }) break
                 }
             }
@@ -339,13 +373,24 @@ object NavigateurFond {
                 surPrincipal { p.vue.requestFocus(); p.vue.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); p.vue.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
                 stabiliser(c, p)
             }
-            "defiler" -> { val r = js(c, p, "defiler(${texteJs(d.optString("vers").ifBlank { "bas" })})"); Thread.sleep(500); if (!r.optBoolean("bouge")) return@synchronized lire(c, p).put("fin_de_page", true) }
+            "defiler" -> { val r = js(c, p, "defiler(${texteJs(d.optString("vers").ifBlank { "bas" })})"); Thread.sleep(500); fin = !r.optBoolean("bouge") }
             "retour" -> { if (!surPrincipal { p.vue.canGoBack().also { if (it) p.vue.goBack() } }) throw Refus("Il n'y a pas de page d'avant."); stabiliser(c, p) }
             "recharger" -> { surPrincipal { p.vue.reload() }; stabiliser(c, p, 18_000) }
-            "capture" -> return@synchronized capture(p)
+            "capture" -> { val r = capture(p); encorePermis(); verifierUsage(p); return@synchronized r }
             else -> throw Refus("faire : ouvrir, lire, toucher, ecrire, choisir, touche, defiler, retour, recharger, attendre, capture ou fermer.")
         }
-        lire(c, p)
+        // pause, arrêt, ou la personne qui prend la page pendant l'action : c'est fait, mais rien de la page ne part
+        if (enPause() || enUsage(p)) return@synchronized if (agit) sansPage(p) else { encorePermis(); throw Refus("PAUSE: la personne se sert de cette page en ce moment ; attends qu'elle ait fini.") }
+        val r = lire(c, p)
+        if (enPause() || enUsage(p)) { aRelire = true; if (agit) return@synchronized sansPage(p); encorePermis(); throw Refus("PAUSE: la personne se sert de cette page en ce moment ; attends qu'elle ait fini.") }
+        if (fin) r.put("fin_de_page", true)
+        r
+    }
+    /** Une action faite, sans le contenu de la page : l'IA ne la refait pas, et relit quand la personne a fini. */
+    private fun sansPage(p: PageNavigateur): JSONObject {
+        aRelire = true
+        return JSONObject().put("seance", p.seance).put("titre", "").put("adresse", "").put("texte", "").put("elements", JSONArray())
+            .put("notes", JSONArray(listOf("L'action est faite : ne la refais pas. La personne a mis en pause ou se sert de la page, son contenu ne t'est pas montré. Relis (faire=lire) quand elle a fini.")))
     }
 
     private const val LARGEUR_CAPTURE = 720

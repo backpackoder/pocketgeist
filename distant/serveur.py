@@ -95,6 +95,19 @@ def encore_permis():
             raise Refus("PAUSE: la personne a mis en pause. Rappelle le même outil pour attendre encore.")
 
 
+def sans_contenu(action, res):
+    """⏸ ou ■ pendant l'action : rien de la page ne part vers l'IA (29/12/2026). Une lecture est refusée ; un geste est dit fait,
+    sans la page, pour qu'elle ne le refasse pas."""
+    try:
+        encore_permis()
+        return res
+    except Refus:
+        if action in ("lire", "capture", "onglets", "telechargements"):
+            raise
+        return {"fait": True, "suite": "PAUSE: l'action est faite, ne la refais pas. La personne a mis en pause : la page ne t'est pas montrée. "
+                                       "Relis-la (lire) quand elle aura repris."}
+
+
 def noms_du_geste(texte, nom=None):
     """Ce que la personne doit toucher : « element » donné (plusieurs noms séparés par |), sinon ce que la consigne cite
     entre guillemets (« Appuie sur « Se connecter » »)."""
@@ -254,16 +267,19 @@ def repondre_bulle(quoi, par="", texte=None):
     if quoi in ("oui", "non", "telephone", "pc") and S["etat"] != "demande":
         return
     if quoi == "oui":
-        changer(etat="accepte", reponse="oui", par=par)  # la séance appartient à l'appareil qui a accepté
+        S["debut_a"] = time.time()
+        tient = bool(S.get("main_personne")) and time.time() - S.get("main_vue", 0) < 60   # la personne se sert du navigateur : l'IA attend
+        changer(etat="accepte", reponse="oui", par=par,  # la séance appartient à l'appareil qui a accepté
+                pause="manuelle" if tient else None, pause_main=tient)
     elif quoi == "non":
         changer(etat="libre", reponse="non", raison="")
     elif quoi in ("telephone", "pc"):
         changer(etat="libre", reponse=quoi, raison="")
     elif quoi == "pause":
-        changer(pause="manuelle")
+        changer(pause="manuelle", pause_main=False)   # sa pause à elle : rendre la main ne l'enlève pas
     elif quoi == "reprendre":
         if S["pause"] != "question":  # une question attend sa réponse, pas un ▶
-            changer(pause=None, a_toi="")
+            changer(pause=None, a_toi="", pause_main=False)
     elif quoi == "reponse_question":
         if S["pause"] == "question":
             changer(pause=None, question=None, reponse_question=str(texte or "").strip()[:2000])
@@ -275,6 +291,24 @@ def repondre_bulle(quoi, par="", texte=None):
     elif quoi == "arret":
         changer(etat="libre", pause=None, a_toi="", arret=time.time(), annonces=[], question=None, messages=[])
         fin_seance()
+
+
+def main_personne(depuis):
+    """La personne a pris (ou rendu : None) la main sur la page de Mon cloud : l'IA est en pause tant qu'elle l'a, sans rien voir
+    de ce qu'elle tape (29/12/2026). Répété par Mon cloud : une même prise ne remet pas en pause après un ▶."""
+    with cv:
+        avant, S["main_personne"], S["main_vue"] = S.get("main_personne"), depuis, time.time()
+        if depuis and depuis != avant:
+            if S["etat"] == "accepte" and not S["pause"]:
+                S.update(pause="manuelle", pause_main=True)
+        elif not depuis and S.get("pause_main"):
+            if S["pause"] == "manuelle":
+                S["pause"] = None
+            S["pause_main"] = False
+        else:
+            return
+        S["version"] += 1
+        cv.notify_all()
 
 
 def suivre(depuis):
@@ -933,6 +967,9 @@ class Requete(BaseHTTPRequestHandler):
                 repondre_bulle(d.get("quoi"), str(d.get("par") or ""), d.get("texte"))
                 noter("bulle_" + str(d.get("quoi")), True)
                 return self.repondre(200, {"ok": True})
+            if action == "main":   # Mon cloud : la personne a pris ou rendu la main sur sa page
+                main_personne(d.get("depuis") or None)
+                return self.repondre(200, {"ok": True})
             if action == "terminer":
                 changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None, messages=[])
                 fin_seance()
@@ -980,8 +1017,13 @@ class Requete(BaseHTTPRequestHandler):
                 # seulement pendant une séance acceptée, ou dans les 15 minutes après (01/12/2026)
                 if S["etat"] != "accepte" and time.time() - S.get("fin_a", 0) > 900:
                     raise Refus("SEANCE: les téléchargements se récupèrent pendant une séance acceptée (ou juste après) : commence par une action.")
+                if S["etat"] == "accepte":
+                    encore_permis()
                 nom = os.path.basename(str(d.get("nom") or ""))
                 chemin = os.path.join(TELECHARGEMENTS, nom)
+                # la séance finie, seulement ce qui y a été téléchargé (29/12/2026 : tout le dossier restait lisible 15 min)
+                if S["etat"] != "accepte" and os.path.isfile(chemin) and not S.get("debut_a", 0) <= os.path.getmtime(chemin) <= S.get("fin_a", 0) + 5:
+                    raise Refus("SEANCE: ce fichier ne vient pas de la séance qui vient de finir : commence par une action.")
                 if not nom or not os.path.isfile(chemin):
                     raise Refus("Fichier introuvable dans les téléchargements (action telechargements pour la liste).")
                 contenu = open(chemin, "rb").read()
@@ -1023,6 +1065,8 @@ class Requete(BaseHTTPRequestHandler):
                     ok, res = sortie.get(timeout=25)
                     if not ok and isinstance(res, Refus):   # ■, ⏸, ou un site interdit : dit tout de suite
                         raise res
+                    if ok:
+                        encore_permis()   # ⏸ pendant la lecture : rien ne part
                     if ok and (cherche in str(res.get("adresse", "")).lower() or cherche in str(res.get("texte", "")).lower()):
                         S["derniere"] = time.time()
                         noter(action, True)
@@ -1048,7 +1092,7 @@ class Requete(BaseHTTPRequestHandler):
             if not ok:
                 raise res
             noter(action, True)
-            self.repondre(200, res)
+            self.repondre(200, sans_contenu(action, res))
         except Refus as e:
             noter(action, False, str(e).split(":")[0])
             self.repondre(403, {"erreur": str(e)})

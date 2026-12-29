@@ -123,7 +123,8 @@ export default {
         const v = id ? await rpc(registre(env), "/verifier", { id, secret }) : { ok: false };
         // 410 : fiche effacée (« Couper toutes les connexions ») : l'appli oublie son identifiant et se réinscrit
         if (!v.ok) return new Response(v.inconnu ? "appareil inconnu" : "refusé", { status: v.inconnu ? 410 : 401 });
-        return appareil(env, id).fetch(req);
+        const h = new Headers(req.headers); h.set("x-pg-appareil", id); // l'identité vérifiée ici, jamais celle que l'appareil dirait
+        return appareil(env, id).fetch(new Request(req, { headers: h }));
       }
       if (p === "/appareil/code" && req.method === "POST") {
         const [id, secret] = authAppareil(req, url);
@@ -832,6 +833,17 @@ export class Registre {
         }
         return json({ ok: true, masque: c.masque, appareils });
       }
+      case "/compte_pairs": { // les autres appareils du même compte (appel interne : la liaison de l'appareil est déjà vérifiée)
+        const app = await this.s.get("app:" + d.id);
+        const c = app && app.compte && (await this.s.get("compte:" + app.compte));
+        if (!c || !c.appareils.includes(d.id)) return json({ ok: false, appareils: [] });
+        const appareils = [];
+        for (const id of c.appareils) {
+          const a = id !== d.id && (await this.s.get("app:" + id));
+          if (a && a.genre !== "cloud") appareils.push({ id, genre: a.genre || "telephone", nom: a.nom || "" });
+        }
+        return json({ ok: true, moi: { id: d.id, genre: app.genre || "telephone", nom: app.nom || "" }, appareils });
+      }
       case "/compte_retirer": {
         if (!(await okApp())) return json({ ok: false });
         const app = await this.s.get("app:" + d.id);
@@ -942,8 +954,18 @@ export class Registre {
 // La liaison en cours d'un appareil : la dernière ouverte. Cloudflare rend encore celles déjà fermées ici tant que l'autre
 // côté n'a pas répondu (téléphone passé du Wi-Fi à la 4G) : elles ne comptent plus (28/12/2026).
 const vivante = (liste) => liste.filter((w) => w.readyState === undefined || w.readyState === 1).pop();
+// Plusieurs IA en même temps (29/12/2026) : chaque appareil du compte dit aux autres ce qu'une IA fait chez lui (jamais l'écran),
+// pour qu'une seule bulle les montre toutes. De loin, on peut seulement ralentir l'IA : pause, arrêt, refus. ✓ et ▶ restent sur
+// l'appareil où elle travaille. Rien n'est gardé après la liaison.
+const ETATS_TRAVAIL = ["demande", "travaille", "pause", "a_toi", "question"];
+const ORDRES_TRAVAIL = ["pause", "arret", "non"];
+export function travauxPropres(liste) {
+  const mot = (v, n) => String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, n);
+  return (Array.isArray(liste) ? liste : []).slice(0, 4).filter((t) => t && ETATS_TRAVAIL.includes(t.etat) && mot(t.cle, 40))
+    .map((t) => ({ cle: mot(t.cle, 40), lieu: t.lieu === "fond" ? "fond" : "ecran", ia: mot(t.ia, 40), texte: mot(t.texte, 220), etat: t.etat }));
+}
 export class Appareil {
-  constructor(state) { this.state = state; this.attente = new Map(); this.n = 0;
+  constructor(state, env) { this.state = state; this.env = env; this.attente = new Map(); this.n = 0; this.cadence = [];
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
   async fetch(req) {
     const url = new URL(req.url);
@@ -951,9 +973,18 @@ export class Appareil {
       for (const ancien of this.state.getWebSockets()) try { ancien.close(1000, "remplacé"); } catch {}
       const [client, serveur] = Object.values(new WebSocketPair());
       this.state.acceptWebSocket(serveur);
+      serveur.serializeAttachment({ id: req.headers.get("x-pg-appareil") || "" });
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/en_ligne") return json({ ok: !!vivante(this.state.getWebSockets()) });
+    if (url.pathname === "/travaux") return json({ travaux: this.fiche(vivante(this.state.getWebSockets())).travaux || [] });
+    if (url.pathname === "/pousser") { // un message sans réponse, seulement aux versions qui le comprennent
+      const { methode, params } = await req.json();
+      const ws = vivante(this.state.getWebSockets());
+      if (!ws || !this.fiche(ws).suit) return json({ ok: false });
+      ws.send(JSON.stringify({ method: methode, params }));
+      return json({ ok: true });
+    }
     if (url.pathname === "/fermer") { // fiche effacée : la liaison de l'appareil est coupée
       for (const w of this.state.getWebSockets()) { try { w.close(4401, "efface"); } catch (_) {} }
       return json({ ok: true });
@@ -975,10 +1006,51 @@ export class Appareil {
   }
   async webSocketMessage(ws, message) {
     let d; try { d = JSON.parse(message); } catch { return; }
+    if (d && Array.isArray(d.travaux)) return this.annoncerTravaux(ws, travauxPropres(d.travaux));
+    if (d && d.ordre && typeof d.ordre === "object") return this.transmettreOrdre(ws, d.ordre);
     const ok = d && this.attente.get(d.id);
     if (ok) { this.attente.delete(d.id); ok(d); }
   }
-  async webSocketClose(ws, code) { try { ws.close(code, "fin"); } catch {} }
+  async webSocketClose(ws, code) {
+    const f = this.fiche(ws);
+    try { ws.close(code, "fin"); } catch {}
+    // coupé pendant qu'une IA y travaillait : elle disparaît des autres bulles (sauf si l'appareil s'est déjà rebranché)
+    if (f.travaux && f.travaux.length && !vivante(this.state.getWebSockets().filter((w) => w !== ws))) await this.diffuser(f.id, []);
+  }
+  fiche(ws) { try { return (ws && ws.deserializeAttachment()) || {}; } catch { return {}; } }
+  /** 60 messages par minute au plus et par appareil : au-delà, ils sont ignorés (l'offre gratuite du connecteur). */
+  tropVite() {
+    const t = Date.now();
+    this.cadence = this.cadence.filter((x) => t - x < 60_000);
+    return this.cadence.push(t) > 60;
+  }
+  pairs(id) { return rpc(registre(this.env), "/compte_pairs", { id }).catch(() => ({ ok: false, appareils: [] })); }
+  async annoncerTravaux(ws, travaux) {
+    const f = this.fiche(ws);
+    if (!f.id || this.tropVite()) return;
+    const arrive = !f.suit;
+    ws.serializeAttachment({ id: f.id, suit: true, travaux });
+    const r = arrive || travaux.length || (f.travaux || []).length ? await this.diffuser(f.id, travaux, !arrive || travaux.length > 0) : null;
+    if (!arrive || !r || !r.ok) return;
+    await Promise.all(r.appareils.map(async (a) => { // il vient d'arriver : ce qui se passe déjà chez les autres
+      const t = (await rpc(appareil(this.env, a.id), "/travaux", {}).catch(() => ({}))).travaux || [];
+      if (t.length) try { ws.send(JSON.stringify({ method: "autres/travaux", params: { appareil: a, travaux: t } })); } catch {}
+    }));
+  }
+  async diffuser(id, travaux, dire = true) {
+    const r = await this.pairs(id);
+    if (r.ok && dire) await Promise.all(r.appareils.map((a) =>
+      rpc(appareil(this.env, a.id), "/pousser", { methode: "autres/travaux", params: { appareil: r.moi, travaux } }).catch(() => {})));
+    return r;
+  }
+  async transmettreOrdre(ws, o) {
+    const f = this.fiche(ws);
+    if (!f.id || !ORDRES_TRAVAIL.includes(o.quoi) || this.tropVite()) return;
+    const r = await this.pairs(f.id);
+    if (!r.ok || !r.appareils.some((a) => a.id === o.appareil)) return; // seulement un appareil du même compte
+    await rpc(appareil(this.env, o.appareil), "/pousser",
+      { methode: "autres/ordre", params: { quoi: o.quoi, cle: String(o.cle || "").slice(0, 40), de: r.moi.nom } }).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

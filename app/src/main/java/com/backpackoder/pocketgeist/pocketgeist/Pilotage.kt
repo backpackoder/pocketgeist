@@ -159,6 +159,152 @@ object Pilotage {
     @Volatile private var apresArret = false
     private fun idExterne(session: String) = session.ifBlank { "?" }.let { if (it == "distant" || it == Tutoriel.SESSION) "ia-$it" else it }
 
+    // ---- Plusieurs IA en même temps (29/12/2026) : une à l'écran, une dans le navigateur en arrière-plan, d'autres dans le cloud
+    // ou sur un autre appareil. Pilotage garde celle que montre la bulle ; les autres sont dans sa liste (travaux). ----
+    @Volatile private var arreteDe: String? = null
+    @Volatile private var arreteA = 0L
+    /** Une IA a une séance (ou la demande) sur ce téléphone : celles du cloud s'affichent à côté. */
+    fun seanceLocale() = !distant && (seanceOuverte || demandeAccord || accordDonne && SystemClock.elapsedRealtime() - accordA < 120_000L)
+    fun idDe(session: String) = idExterne(session)
+    /** Une autre IA que celle-ci tient ce téléphone (le cloud ne compte pas : il laisse la place). */
+    fun occupeParUneAutre(session: String): Boolean {
+        val id = idExterne(session)
+        if (AgentIA.enCours && !AgentIA.parServeur) return Thread.currentThread() !== AgentIA.fil
+        if (tacheEnCours) return sessionTache != null && sessionTache != id
+        return sessionPilote != null && sessionPilote != id && seanceLocale()
+    }
+    /** L'IA de la bulle n'a pas besoin de l'écran (elle est dans le cloud, ou dans le navigateur en arrière-plan) : elle passe à
+     *  côté et continue ; celle qui demande l'écran prend la bulle. Faux : elle s'en sert, l'autre attend. */
+    private fun laisserLEcran(): Boolean {
+        if (demandeAccord) return false // jamais pendant une demande : un ✓ irait à la mauvaise IA
+        if (distant) {
+            distant = false; Journal.note("a_cote", "quoi" to "cloud")
+            fermerSeance(silencieuse = true); demandeAccord = false; reboursFin = 0L; nomIA = null
+            Distant.mettreACote(); return true
+        }
+        val p = sessionPilote ?: return false
+        if (!seanceOuverte || ecranUtilise || demandeAccord || droit != null || questionEtat == "attente" || SeanceFond.actif() ||
+            tacheEnCours || AgentIA.enCours || Tutoriel.enCours || NavigateurFond.seanceOuverte() == null) return false
+        if (enPause() && raisonPause !in setOf("manuelle", "a_toi")) return false
+        Journal.note("a_cote", "quoi" to "fond")
+        SeanceFond.adopter(SeanceFond.Etat(p, nomIA.orEmpty(), synchronized(annonces) { annonces.lastOrNull { it != ligneDemande } }.orEmpty(),
+            if (enPause()) raisonPause else null, if (raisonPause == "a_toi") texteAToi else "", permis.toSet()))
+        fermerSeance(silencieuse = true); nomIA = null
+        return true
+    }
+    private fun reprendreDuFond(e: SeanceFond.Etat) {
+        sessionPilote = e.id; nomIA = e.ia.ifBlank { null }; accordDonne = true; accordA = SystemClock.elapsedRealtime(); raisonAccord = ""
+        permis.addAll(e.permis)
+        ouvrirSeance(silencieuse = true)
+        if (e.texte.isNotBlank()) annoncer(e.texte)
+        if (e.pause != null) { texteAToi = e.aToi; pauseJusqua = Long.MAX_VALUE; raisonPause = e.pause }
+        principal.post { actualiserHalo() }
+    }
+    /** Séance finie, demande refusée ou restée sans réponse : la bulle passe à l'IA qui continue (sinon elle disparaissait, 29/12/2026). */
+    private fun rendreLaBulle() { principal.postDelayed({ releve() }, 600) }
+    /** La bulle vient de se libérer : l'IA qui continuait en arrière-plan, sinon celle du cloud, la reprend. */
+    private fun releve() {
+        val c = contexteService ?: return
+        if (seanceOuverte || demandeAccord || tacheEnCours || AgentIA.enCours) return
+        val e = synchronized(this) { if (seanceLocale()) null else SeanceFond.rendre()?.also { reprendreDuFond(it) } }
+        if (e == null) Distant.reprendreLaBulle(c)
+        travauxChanges()
+    }
+    /** L'accord et la pause de l'IA qui travaille en arrière-plan à côté d'une autre (null : elle peut agir). */
+    fun porteFond(c: Context, session: String): String? {
+        val id = idExterne(session)
+        if (verrouille() && !SeanceFond.est(id)) return "$ATTENTE_ACCORD (téléphone verrouillé) ; réessaie dans quelques secondes"
+        return SeanceFond.porte(c, id, nomsIA[id].orEmpty(), raisonsEnAttente.remove(id) ?: if (SeanceFond.est(id)) "" else c.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_nav_fond))
+    }
+    fun fermerPageFond() { principal.post { NavigateurFond.finDeSeance() } }
+
+    /** Le travail que montre la bulle elle-même, ou null. */
+    private fun travailPrincipal(c: Context): Travaux.Travail? {
+        val actif = demandeAccord || seanceOuverte || tacheEnCours || AgentIA.enCours
+        if (!actif || Tutoriel.enCours) return null
+        val fond = !distant && !ecranUtilise && NavigateurFond.seanceOuverte() != null
+        val lieu = if (distant) Travaux.Lieu.CLOUD else if (fond) Travaux.Lieu.FOND else Travaux.Lieu.ECRAN
+        val etat = when {
+            demandeAccord || droit != null -> Travaux.Etat.DEMANDE
+            enPause() && raisonPause == "a_toi" -> Travaux.Etat.A_TOI
+            enPause() && raisonPause == "question" -> Travaux.Etat.QUESTION
+            enPause() -> Travaux.Etat.PAUSE
+            else -> Travaux.Etat.TRAVAILLE
+        }
+        val texte = when (etat) {
+            Travaux.Etat.DEMANDE -> if (droit != null) droitRaison else raisonAccord
+            Travaux.Etat.A_TOI -> texteAToi
+            Travaux.Etat.QUESTION -> questionTexte
+            else -> synchronized(annonces) { annonces.lastOrNull() }.orEmpty()
+        }
+        return Travaux.Travail(sessionPilote?.let { "p-" + it.hashCode().toUInt().toString(16) } ?: "assistant", lieu, when (lieu) {
+            Travaux.Lieu.CLOUD -> Distant.nom.ifBlank { c.getString(com.backpackoder.pocketgeist.R.string.pg_travail_cloud) }
+            Travaux.Lieu.FOND -> c.getString(com.backpackoder.pocketgeist.R.string.pg_travail_fond)
+            else -> c.getString(com.backpackoder.pocketgeist.R.string.pg_travail_ecran)
+        }, nomIA.orEmpty(), texte, etat, principal = true)
+    }
+    /** Toutes les IA qui travaillent pour moi en ce moment, celle de la bulle d'abord. Vide si la bulle n'a rien à montrer. */
+    fun travaux(c: Context): List<Travaux.Travail> {
+        val p = travailPrincipal(c) ?: return emptyList()
+        return listOf(p) + listOfNotNull(SeanceFond.travail(c)) + Distant.travaux(c) + AutresAppareils.travaux()
+    }
+    /** Un travail a commencé, changé ou fini, ici ou ailleurs. */
+    fun travauxChanges() { principal.post { contexteService?.let { AutresAppareils.dire(it, travauxDIci(it)) }; majListe() } }
+    private fun travauxDIci(c: Context) = listOfNotNull(travailPrincipal(c), SeanceFond.travail(c)?.let { it.copy(cle = "fond") }).filter { !it.ailleurs && it.lieu != Travaux.Lieu.CLOUD }
+    private fun majListe() {
+        val c = contexteService ?: return
+        val b = bulle; val l = travaux(c)
+        BulleTravaux.maj(c, l, b != null && b.visibility == View.VISIBLE, rangee)
+        NotifDemandes.aCote(c, l.firstOrNull { it.attend && !it.principal })
+    }
+    /** Un geste venu d'un autre appareil du compte : seulement pour ralentir l'IA d'ici. */
+    fun ordreDAilleurs(cle: String, quoi: String) = principal.post {
+        Journal.note("ordre_ailleurs", "quoi" to quoi)
+        val c = contexteService ?: return@post
+        if (cle == "fond") when (quoi) { "pause" -> SeanceFond.mettreEnPause(); "arret" -> SeanceFond.arreter(); "non" -> if (!SeanceFond.ouverte()) SeanceFond.refuser() }
+        else if (travailPrincipal(c)?.takeIf { it.cle == cle && it.lieu != Travaux.Lieu.CLOUD } != null) when (quoi) {
+            "pause" -> if (!enPause()) mettreEnPause()
+            "arret" -> arreterTout("arret")
+            "non" -> if (demandeAccord) refuserAccord()
+        }
+    }
+    internal fun apres(ms: Long, f: () -> Unit) { principal.postDelayed(f, ms) }
+    internal fun gesteIARecent() = SystemClock.elapsedRealtime() - derniereActionIA < MARGE_GESTE_IA_MS
+    /** Le texte de la bulle s'efface pendant que la liste est ouverte à sa place. */
+    internal fun voilerTexte(oui: Boolean) { ficheCadre?.animate()?.alpha(if (oui) 0f else 1f)?.setDuration(120)?.start(); fleche?.animate()?.alpha(if (oui) 0f else 1f)?.setDuration(120)?.start() }
+    internal fun fermerBoutons() { bulle?.let { if (bulleOuverte) fermerBulle(it.resources.displayMetrics.density) } }
+    /** Un bouton de la liste (ou de la notification) d'une IA qui n'est pas celle de la bulle. */
+    internal fun gesteSur(c: Context, t: Travaux.Travail, g: Travaux.Geste) {
+        if (verrouille()) return
+        Journal.note("a_cote", "geste" to g.name, "lieu" to t.lieu.name)
+        if (g == Travaux.Geste.VOIR) { BulleTravaux.fermer(); BulleTravaux.voir(c, t); return }
+        if (g == Travaux.Geste.REPONDRE) {
+            BulleTravaux.fermer()
+            try { c.startActivity(android.content.Intent(c, com.backpackoder.pocketgeist.ui.QuestionCloudActivity::class.java).putExtra("cle", t.cle).putExtra("nom", t.nomLieu)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Journal.ignoree("Pilotage.gesteSur", e) }
+            return
+        }
+        when {
+            t.ailleurs -> AutresAppareils.ordonner(t.cle, when (g) { Travaux.Geste.PAUSE -> "pause"; Travaux.Geste.REFUSER -> "non"; else -> "arret" })
+            t.lieu == Travaux.Lieu.CLOUD -> Distant.repondreA(c, t.cle, when (g) { Travaux.Geste.ACCEPTER -> "oui"; Travaux.Geste.REFUSER -> "non"; Travaux.Geste.PAUSE -> "pause"; Travaux.Geste.REPRENDRE -> "reprendre"; else -> "arret" })
+            else -> when (g) {
+                Travaux.Geste.ACCEPTER -> SeanceFond.accepter(); Travaux.Geste.REFUSER -> SeanceFond.refuser()
+                Travaux.Geste.PAUSE -> SeanceFond.mettreEnPause(); Travaux.Geste.REPRENDRE -> SeanceFond.reprendre(); else -> SeanceFond.arreter()
+            }
+        }
+    }
+    /** Le même bouton, touché dans la notification. */
+    private fun coteParNotification(c: Context, geste: String, jeton: String) {
+        val t = travaux(c).firstOrNull { !it.principal && NotifDemandes.jeton(it) == jeton } ?: return
+        val g = Travaux.Geste.entries.firstOrNull { it.name == geste } ?: return
+        if (g in Travaux.gestes(t)) gesteSur(c, t, g)
+    }
+    /** Où est la bulle (sur l'écran), pour poser sa liste à côté. */
+    internal fun placeBulle(): android.graphics.Rect? = bulle?.takeIf { it.visibility == View.VISIBLE && !rangee }?.let {
+        val t = (TAILLE_FANTOME * it.resources.displayMetrics.density).toInt(); android.graphics.Rect(fantomeX, fantomeY, fantomeX + t, fantomeY + t) }
+    /** La ligne de l'IA de la bulle : ses boutons habituels. */
+    internal fun ouvrirBoutons() { bulle?.let { ouvrirBulle(it.resources.displayMetrics.density) } }
+
     @Synchronized
     fun accord(c: Context, session: String = ""): String? {
         // « distant » et « tutoriel » sont des séances internes : une IA extérieure ne peut pas se présenter sous ces noms
@@ -184,6 +330,11 @@ object Pilotage {
         if (accordDonne && !seanceOuverte && maintenant0 - accordA > 120_000L) { accordDonne = false; sessionPilote = null }
         var pilote = sessionPilote
         // (plus de relève au bout de 30 s : une IA qui réfléchit garde sa séance ; elle se termine seule après 3 min sans signe de vie)
+        // ■ ne vaut que pour l'IA arrêtée : une autre a pu reprendre la bulle entre-temps (29/12/2026)
+        if (id == arreteDe && maintenant0 - arreteA < PAUSE_ARRET_MS)
+            return "STOPPED: l'utilisateur a arrêté le pilotage. Ne réessaie pas tout seul : demande-lui dans la conversation."
+        if (pilote != null && pilote != id && (seanceOuverte || accordDonne || demandeAccord) && laisserLEcran()) pilote = null
+        if (SeanceFond.est(id) && pilote == null) SeanceFond.rendre()?.let { reprendreDuFond(it); return null } // seule de nouveau : l'écran lui est permis aussi
         if (pilote != null && pilote != id && (seanceOuverte || accordDonne || demandeAccord)) {
             autresIA[id] = SystemClock.elapsedRealtime() // une petite notification le dit (09/12/2026 : plus dans la bulle)
             contexteService?.let { cx -> principal.post { majAutresIA(cx) } }
@@ -213,6 +364,7 @@ object Pilotage {
         if (reboursFin > 0 && maintenant >= reboursFin) { accepterAccord(); if (accordDonne) return null } // refusé si le téléphone est verrouillé
         if (mode == "rebours" && demandeAccord && reboursFin == 0L && !verrouille()) { reboursFin = maintenant + 3_000; principal.post { actualiserHalo() } } // déverrouillé : ses 3 secondes
         if (!demandeAccord) {
+            derniereDemandeAccord = maintenant // avant : la bulle la croirait vieille d'une minute et l'effacerait
             demandeAccord = true; choixAppareil = false
             // la demande : bulle repliée, texte simple (pas la boîte, qui polluait l'écran) : on sait tout de suite de quoi il s'agit
             setFicheVisible(c, true); setFicheDetaillee(c, false); principal.post { majBoutonInfos(); majPastilles() }
@@ -277,6 +429,7 @@ object Pilotage {
     /** L'assistant passe au navigateur du cloud pendant sa tâche : la séance ouverte sur ce téléphone se ferme, sinon elle
      *  cacherait la demande d'accord du navigateur (27/12/2026). */
     fun laisserPlaceAuDistant() { if (seanceOuverte && !distant) fermerSeance() }
+    fun droitPermanent(c: Context, cle: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(cle, false)
 
     fun seanceDistante() {
         if (!distant) { distant = true; sessionPilote = "distant" }
@@ -307,7 +460,7 @@ object Pilotage {
         // la page du navigateur reste affichée si je la regarde : je peux continuer à m'en servir après la séance
         val c = contexteService
         distant = false; demandeAccord = false
-        if (seanceOuverte) fermerSeance() else sessionPilote = null
+        if (seanceOuverte) fermerSeance() else { sessionPilote = null; rendreLaBulle() }
         if (c != null) principal.post { actualiserHalo() }
     }
 
@@ -347,7 +500,7 @@ object Pilotage {
         }
         sessionPilote = null
         demandeAccord = false; reboursFin = 0L
-        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }
+        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }; rendreLaBulle()
     }
 
     fun refuserAccord() {
@@ -357,7 +510,7 @@ object Pilotage {
         if (distant) { contexteService?.let { Distant.repondre(it, "non") }; distant = false }
         sessionPilote = null; raisonAccord = ""; nomIA = null
         demandeAccord = false; reboursFin = 0L; refusJusqua = SystemClock.elapsedRealtime()
-        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }
+        principal.post { bulle?.let { fermerBulle(it.resources.displayMetrics.density, force = true) }; actualiserHalo() }; rendreLaBulle()
     }
 
     // ---- « À toi » : l'IA demande un geste qu'elle ne peut pas faire (Installer de Play Protect, mot de passe…) ----
@@ -1203,6 +1356,7 @@ object Pilotage {
     fun arreterTout(raison: String) {
         Journal.note("arret", "raison" to raison)
         if (distant) { contexteService?.let { Distant.repondre(it, "arret") }; distant = false }
+        arreteDe = sessionPilote; arreteA = SystemClock.elapsedRealtime()
         pauseJusqua = SystemClock.elapsedRealtime() + PAUSE_ARRET_MS
         raisonPause = raison
         apresArret = true
@@ -1250,6 +1404,11 @@ object Pilotage {
         }
     }
 
+    /** J'ouvre le cadenas de l'écran du cloud pour m'en servir : l'IA qui y travaille passe en pause (29/12/2026). */
+    fun pauserLeCloud(c: Context) {
+        if (distant) { if (!enPause()) mettreEnPause() } else Distant.repondre(c, "pause")
+    }
+
     fun mettreEnPause() { if (distant) contexteService?.let { Distant.repondre(it, "pause") }; Journal.note("pause", "raison" to "manuelle"); pauseJusqua = Long.MAX_VALUE; raisonPause = "manuelle"; principal.post { actualiserHalo() } }
 
     /** En pause jusqu'à ce que l'utilisateur appuie sur Reprendre (bouton, geste sur l'écran, ou message qu'il écrit). */
@@ -1294,7 +1453,7 @@ object Pilotage {
     }
     private var contexteService: Context? = null
 
-    fun ouvrirSeance() {
+    fun ouvrirSeance(silencieuse: Boolean = false) {
         if (seanceOuverte) return
         seanceOuverte = true
         ecranUtilise = false
@@ -1313,7 +1472,7 @@ object Pilotage {
             }
             raisonOuverte = raison
         }
-        contexteService?.let { Sons.debut(it) }
+        if (!silencieuse) contexteService?.let { Sons.debut(it) }
         if (!tacheEnCours) notifierSeance(false)
         principal.post { actualiserHalo() }
     }
@@ -1321,12 +1480,13 @@ object Pilotage {
     /** Pourquoi la séance s'est terminée (notification de fin) : « fini », « arret » (■) ou « expire » (sans nouvelles). */
     @Volatile private var finDeSeance = "fini"
 
-    fun fermerSeance(expiree: Boolean = false) {
+    /** [silencieuse] : l'IA continue à côté (cloud, arrière-plan) ; ni son de fin, ni « terminé ». */
+    fun fermerSeance(expiree: Boolean = false, silencieuse: Boolean = false) {
         finDeSeance = if (raisonPause == "arret") "arret" else if (expiree) "expire" else "fini"
         if (seanceOuverte) Journal.note("fin_seance")
         relire = false; pausePourEcrire = false // une nouvelle séance repart de zéro
         ecranUtilise = false
-        principal.post { NavigateurFond.finDeSeance() }
+        if (!SeanceFond.actif()) principal.post { if (!SeanceFond.actif()) NavigateurFond.finDeSeance() } // la page peut être à l'autre IA
         accordDonne = false
         sessionPilote = null
         // une pause « je touche » ou « À toi » ne survit pas à la séance (sinon halo orange et ▶ sans fin ; audit)
@@ -1339,8 +1499,12 @@ object Pilotage {
         if (!seanceOuverte) return
         seanceOuverte = false
         derniereDemande = 0L // pas de délai : l'animation de fin part tout de suite
-        contexteService?.let { Sons.fin(it) }
-        if (!tacheEnCours) notifierSeance(true)
+        if (silencieuse) synchronized(annonces) { annonces.clear(); totalAnnonces = 0 }
+        else {
+            contexteService?.let { Sons.fin(it) }
+            if (!tacheEnCours) notifierSeance(true)
+            rendreLaBulle()
+        }
         autresIA.clear(); contexteService?.let { cx -> principal.post { majAutresIA(cx) } }
         principal.post { actualiserHalo() }
     }
@@ -1478,6 +1642,7 @@ object Pilotage {
                 if ((seanceOuverte || AgentIA.enCours) && !enPause()) { reponseNotifA = maintenant; mettreEnPause() }
                 return@post
             }
+            if (bouton.startsWith(NotifDemandes.COTE)) { reponseNotifA = maintenant; coteParNotification(c, bouton.removePrefix(NotifDemandes.COTE), jeton); return@post }
             val d = demandeEnCours(c)
             if (d == null || jeton != numeroDemande.toString()) { Journal.note("notif_refusee", "raison" to "perimee"); majNotifDemande(); return@post }
             reponseNotifA = maintenant
@@ -1920,6 +2085,8 @@ object Pilotage {
         }
         cadre.addView(nu, android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.BOTTOM or android.view.Gravity.END))
         nuage = nu
+        // plusieurs IA : leur nombre, en bas à gauche du fantôme (29/12/2026)
+        BulleTravaux.pastille(service).let { cadre.addView(it, android.widget.FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.BOTTOM or android.view.Gravity.START)) }
         pastilleNonLus = nl
 
         fun rond(couleur: Int, image: Int, desc: String) = android.widget.ImageView(service).apply {
@@ -2052,6 +2219,7 @@ object Pilotage {
                     if (!deplacee && (Math.abs(dx) > dp(12) || Math.abs(dy) > dp(12))) {
                         deplacee = true
                         rouvrirApresGlisser = bulleOuverte
+                        BulleTravaux.fermer()
                         if (bulleOuverte) { animation?.cancel(); bulleOuverte = false; cadreMenu.visibility = View.GONE; fantome?.scaleX = 1f; fantome?.scaleY = 1f }
                     }
                     if (deplacee) {
@@ -2075,7 +2243,14 @@ object Pilotage {
                         if (pauseReprenable() || rouvrirApresGlisser) ouvrirBulle(densite)
                         rouvrirApresGlisser = false
                     }
-                    else { v.performClick(); if (bulleOuverte) fermerBulle(densite) else ouvrirBulle(densite) }
+                    else {
+                        v.performClick()
+                        // plusieurs IA : la liste d'abord ; une seule : ses boutons, comme toujours (29/12/2026)
+                        if (BulleTravaux.ouverte) BulleTravaux.fermer()
+                        else if (bulleOuverte) fermerBulle(densite)
+                        else if (travaux(service).size > 1) BulleTravaux.ouvrir(service, travaux(service))
+                        else ouvrirBulle(densite)
+                    }
                     true
                 }
                 else -> false
@@ -2781,7 +2956,7 @@ object Pilotage {
         if (rangee) {
             // rangée : pas de texte, et elle ne ressort jamais seule (on peut jouer tranquille) ; le son prévient, et la tête du
             // fantôme s'entoure d'une lueur jaune tant qu'une demande, un « À toi » ou un droit m'attend (16/11/2026)
-            vueRangee?.attention = demandeAccord || droit != null || pauseReprenable()
+            vueRangee?.attention = demandeAccord || droit != null || pauseReprenable() || travaux(cadre.context).any { it.attend }
             cadre.visibility = View.GONE; return
         }
         vueRangee?.attention = false
@@ -2912,11 +3087,11 @@ object Pilotage {
     fun garderBulle(ms: Long) { bulleJusqua = SystemClock.elapsedRealtime() + ms; principal.post { actualiserHalo() } }
 
     // ---- L'IA ne doit ni actionner la bulle ni être gênée par elle -----------------------------------------------
-    private val retablirBulle = Runnable { masque(false); bulle?.alpha = 1f; halo?.alpha = 1f }
+    private val retablirBulle = Runnable { masque(false); bulle?.alpha = 1f; halo?.alpha = 1f; BulleTravaux.vue?.alpha = 1f }
 
     private fun masque(oui: Boolean) {
         val wm = (bulle ?: return).context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        listOf(bulle to bulleParams, menu to menuParams, ficheCadre to ficheParams, fleche to flecheParams).forEach { (vue, params) ->
+        listOf(bulle to bulleParams, menu to menuParams, ficheCadre to ficheParams, fleche to flecheParams, BulleTravaux.vue to BulleTravaux.params).forEach { (vue, params) ->
             if (vue == null || params == null) return@forEach
             params.flags = if (oui) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                            else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -2943,7 +3118,7 @@ object Pilotage {
             try {
                 val marge = (12 * cadre.resources.displayMetrics.density).toInt()
                 val touche = listOfNotNull(cadre, menu?.takeIf { it.visibility == View.VISIBLE }, ficheCadre?.takeIf { it.visibility == View.VISIBLE },
-                        fleche?.takeIf { it.visibility == View.VISIBLE }).any { vue ->
+                        fleche?.takeIf { it.visibility == View.VISIBLE }, BulleTravaux.vue).any { vue ->
                     val pos = IntArray(2); vue.getLocationOnScreen(pos)
                     points.any { (x, y) -> x >= pos[0] - marge && x <= pos[0] + vue.width + marge && y >= pos[1] - marge && y <= pos[1] + vue.height + marge }
                 }
@@ -2974,7 +3149,7 @@ object Pilotage {
         if (!cacherPendantCapture || (bulle == null && halo == null)) return
         val verrou = java.util.concurrent.CountDownLatch(1)
         principal.post {
-            masque(true); bulle?.alpha = 0f; halo?.alpha = 0f
+            masque(true); bulle?.alpha = 0f; halo?.alpha = 0f; BulleTravaux.vue?.alpha = 0f
             principal.removeCallbacks(retablirBulle); principal.postDelayed(retablirBulle, 3_000)
             verrou.countDown()
         }
@@ -2991,6 +3166,7 @@ object Pilotage {
             menu = null
             ficheCadre?.let { try { wm.removeView(it) } catch (_: Exception) { } }
             ficheCadre = null
+            BulleTravaux.detacher()
             capteur?.let { try { wm.removeView(it) } catch (_: Exception) { } }
             surbrillance?.let { try { wm.removeView(it) } catch (_: Exception) { } }
             surbrillance = null
@@ -3019,7 +3195,7 @@ object Pilotage {
         val vue = halo ?: return
         val actif = pilotageActif()
         // pas de halo tant que l'accord n'est pas donné : l'IA n'agit pas encore
-        if (demandeAccord && SystemClock.elapsedRealtime() - derniereDemandeAccord > 60_000) { demandeAccord = false; sessionPilote = null; raisonAccord = ""; nomIA = null } // l'IA est partie
+        if (demandeAccord && SystemClock.elapsedRealtime() - derniereDemandeAccord > 60_000) { demandeAccord = false; sessionPilote = null; raisonAccord = ""; nomIA = null; rendreLaBulle() } // l'IA est partie
         if (demandeAccord && reboursFin > 0 && SystemClock.elapsedRealtime() >= reboursFin) accepterAccord()
         majLueurOeil()
         val montrer = actif && haloActive(vue.context) && !demandeAccord && !distant
@@ -3052,8 +3228,9 @@ object Pilotage {
         }
         majPastilles()
         majFiche()
+        SeanceFond.tic(); travauxChanges()
         principal.removeCallbacks(verificateur)
-        if (actif || garder || demandeAccord) principal.postDelayed(verificateur, 1_000)
+        if (actif || garder || demandeAccord || SeanceFond.actif()) principal.postDelayed(verificateur, 1_000)
     }
 
     /** Le bouton Reprendre pulse avec un halo violet tant que l'IA attend qu'on la relance. */

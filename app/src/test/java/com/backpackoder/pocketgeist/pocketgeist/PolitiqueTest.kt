@@ -35,9 +35,19 @@ class PolitiqueTest {
 
     @Test fun supprimerDesFichiersPasseParLeReglageDesFichiers() {
         assertEquals(Politique.Categorie.FICHIERS, Politique.categorie("fichiers/supprimer"))
-        assertEquals(Politique.Categorie.ACCORD, Politique.categorie("fichiers/espace"))
+        assertEquals(Politique.Categorie.DONNEES, Politique.categorie("fichiers/espace"))
         // les anciennes routes d'effacement restent fermées
         assertEquals(Politique.Categorie.REFUSE, Politique.categorie("files/delete"))
+    }
+
+    @Test fun rienDeLaPersonneSansAccordNiEnPause() {
+        // la liste des applis, des sessions et la place : données de la personne (29/12/2026)
+        for (n in listOf("packages", "fichiers/espace", "navigateur/liste")) {
+            assertEquals(n, Politique.Categorie.DONNEES, Politique.categorie(n))
+        }
+        for (n in listOf("packages", "fichiers/espace", "navigateur/liste", "state", "screenshot", "phone_state"))
+            assertTrue(n, Politique.rendDesDonnees(Politique.regle(n)!!))
+        for (n in listOf("tap", "version", "session/etat")) assertTrue(n, !Politique.rendDesDonnees(Politique.regle(n)!!))
     }
 
     @Test fun chaqueNomAccepteAUneCategorie() {
@@ -94,7 +104,7 @@ class PolitiqueTest {
 
     @Test fun lesActionsTechniquesNeDemandentPasLAccord() {
         // l'ancienne liste Pilotage.TECHNIQUES (jusqu'au 01/12/2026)
-        for (nom in listOf("packages", "session/a_toi", "reglages/distant", "ping", "session/annonce", "session/end", "version",
+        for (nom in listOf("session/a_toi", "reglages/distant", "ping", "session/annonce", "session/end", "version",
                 "reglages/websocket", "reglages/connecteur", "connecteur/code", "connecteur/resultat", "session/etat", "session/messages",
                 "session/start", "journal", "session/autoriser", "session/droit_etat", "session/question_etat", "session/question_retirer"))
             assertTrue(nom, Politique.sansAccord(Politique.categorie(nom)!!))
@@ -172,6 +182,6 @@ class PolitiqueTest {
         // la porte (ActionDispatcher.controler) traite chaque catégorie ; une nouvelle catégorie doit y être ajoutée
         for (c in Categorie.values()) assertTrue(c.name,
             Politique.agit(c) || Politique.lit(c) || Politique.toujoursRefusee(c) ||
-                c in setOf(Categorie.TECHNIQUE, Categorie.ACCORD, Categorie.FICHIERS, Categorie.PAGE_CACHEE, Categorie.REGLAGE_POCKETGEIST))
+                c in setOf(Categorie.TECHNIQUE, Categorie.ACCORD, Categorie.DONNEES, Categorie.FICHIERS, Categorie.PAGE_CACHEE, Categorie.REGLAGE_POCKETGEIST))
     }
 }

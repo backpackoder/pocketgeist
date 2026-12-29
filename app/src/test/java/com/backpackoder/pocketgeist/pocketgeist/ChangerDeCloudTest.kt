@@ -93,8 +93,8 @@ class ChangerDeCloudTest {
         assertTrue(attendre(5_000) { Distant.nom == "Un" })
         c.getSharedPreferences("pg_moncloud", 0).edit().putString("adresse", un.url).apply()   // relié par code
         // l'IA se servait d'un navigateur en plus de l'ancien cloud
-        Distant::class.java.getDeclaredMethod("suivreCible", String::class.java).apply { isAccessible = true }
-            .invoke(Distant, un.url + "/distant-navigateur-2")
+        Distant::class.java.getDeclaredMethod("suivreCible", String::class.java, Boolean::class.java).apply { isAccessible = true }
+            .invoke(Distant, un.url + "/distant-navigateur-2", false)
         assertTrue(attendre(5_000) { un.recus.any { it.first.startsWith("/distant-navigateur-2") } })
 
         changer()
@@ -103,6 +103,14 @@ class ChangerDeCloudTest {
         Thread.sleep(2_500)
         assertEquals(setOf(ancienne), un.cles())
         assertEquals(setOf(nouvelle), deux.cles())
+
+        // plusieurs IA dans le cloud (29/12/2026) : la bulle ne quitte pas celle qui travaille, l'autre s'ajoute à côté
+        every { c.getString(any()) } returns "Cloud"
+        Distant::class.java.getDeclaredMethod("viser", Context::class.java, String::class.java).apply { isAccessible = true }
+            .invoke(Distant, c, deux.url + "/distant-navigateur-2")
+        assertTrue(attendre(6_000) { Distant.travaux(c).any { it.cle == "cloud:" + deux.url + "/distant-navigateur-2" } })
+        Distant.oublier(c)
+        assertTrue(Distant.travaux(c).none { it.cle.startsWith("cloud:") })
     }
 
     private fun changer() = MonCloud.reglerALaMain(c, deux.url, nouvelle)

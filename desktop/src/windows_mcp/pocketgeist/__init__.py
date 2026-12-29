@@ -496,6 +496,10 @@ class Seance:
                 pilote = self.pilote
                 # une séance sur l'appareil distant n'est pas un accord pour ce PC : une IA locale attend sa fin (audit du 14/11/2026)
                 maintenant = time.monotonic()
+                # celle du cloud continue, à côté (29/12/2026) ; jamais pendant sa demande : un ✓ irait à la mauvaise IA
+                if self.distant and self.active() and not self.demande_en_cours():
+                    self._mettre_a_cote()
+                    pilote = self.pilote
                 distante = self.distant and (self.active() or self.demande_en_cours() or maintenant - self.accepte_distant_a < 15)
                 # ✓ vient d'être touché pour l'IA qui demandait : une autre ne prend pas sa place avant qu'elle ait ouvert sa séance
                 accordee = self._reponse is True and maintenant - self.accepte_a < EXPIRATION_DEMANDE
@@ -523,7 +527,7 @@ class Seance:
                 if raison.strip():  # la bulle dit pourquoi l'IA demande (l'annonce de son premier outil)
                     self.raison_demande = raison.strip().replace("\n", " ")[:220]
                 self._demander_accord()
-        if nom not in SANS_SOURIS:
+        if nom not in SANS_SOURIS or nom in _politique.LECTURES_DE_CONTENU:  # regarder l'écran aussi : j'y tape peut-être (29/12/2026)
             # l'IA reprend l'écran : si je m'en sers à l'instant, elle me redemande la main (▶) au lieu de me l'arracher
             # le clic qui vient de donner l'accord ou d'appuyer sur ▶ (et la souris qui y allait) ne compte pas : il remettait en
             # pause aussitôt, plusieurs fois d'affilée (journaux du 17-18/11/2026)
@@ -531,7 +535,7 @@ class Seance:
                 self.mettre_en_pause("ecran")
             # ma souris bouge : l'IA attend qu'elle s'arrête (1 s d'immobilité, 8 s au plus) au lieu de me la prendre en plein geste
             debut_attente = time.monotonic()
-            while (self.pause is None and not self.distant and time.monotonic() - self.dernier_mouvement < 1.0
+            while (nom not in SANS_SOURIS and self.pause is None and not self.distant and time.monotonic() - self.dernier_mouvement < 1.0
                    and time.monotonic() - debut_attente < 8):
                 time.sleep(0.1)
             self.derniere_action_ecran = time.monotonic()
@@ -558,6 +562,19 @@ class Seance:
             self.derniere_action_ecran = time.monotonic()
         with self._verrou:
             self._derniere = self.derniere_activite = time.monotonic()
+
+    def _mettre_a_cote(self) -> None:
+        """L'IA de la bulle travaille dans le cloud et une autre demande ce PC : la bulle passe à celle-ci, rien n'est envoyé au
+        cloud. La première reste dans la liste, et reprend la bulle quand le PC est libre."""
+        from windows_mcp.pocketgeist import distant, journal as _j
+
+        _j.note("a_cote")
+        self.distant = self._accord = self.demande = self.a_toi_ouvert = False
+        self.pause = self.pilote = None
+        self.fin, self.raison_demande, self.annonces, self.total, self.accepte_distant_a = "a_cote", "", [], 0, -1000.0
+        if self.question_etat == "attente":
+            self.question_etat = "retiree"
+        distant.mettre_a_cote()
 
     def demande_en_cours(self) -> bool:
         """La bulle demande l'accord (oubliée si l'IA n'est pas revenue depuis une minute)."""

@@ -197,6 +197,8 @@ class VoirActivity : Activity() {
         }
         val cadenas = rondHaut(if (verrou) "🔒" else "🔓", getString(if (verrou) com.backpackoder.pocketgeist.R.string.pg_vue_verrou else com.backpackoder.pocketgeist.R.string.pg_vue_libre))
         val toutVoir = rondHaut("⤢", getString(com.backpackoder.pocketgeist.R.string.pg_vue_tout))
+        // j'ouvre le cadenas pendant que l'IA travaille : elle passe en pause, elle ne voit pas ce que je tape (29/12/2026)
+        fun prendreLaMain() { if (com.backpackoder.pocketgeist.pocketgeist.Distant.occupe && !com.backpackoder.pocketgeist.pocketgeist.Distant.enPause) com.backpackoder.pocketgeist.pocketgeist.Pilotage.pauserLeCloud(this) }
         fun montrerCadenas() {
             if (verrou) { // le clavier du téléphone se ferme et la page perd la main
                 page.clearFocus()
@@ -207,6 +209,7 @@ class VoirActivity : Activity() {
         }
         cadenas.setOnClickListener {
             verrou = !verrou
+            if (!verrou) prendreLaMain()
             montrerCadenas()
             montrerBandeau(getString(if (verrou) com.backpackoder.pocketgeist.R.string.pg_vue_ferme else com.backpackoder.pocketgeist.R.string.pg_vue_ouvert), false, 2_000)
             com.backpackoder.pocketgeist.pocketgeist.Journal.note("vue_cadenas", "ferme" to verrou)
@@ -225,7 +228,7 @@ class VoirActivity : Activity() {
             gravity = android.view.Gravity.CENTER; setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
             background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xFF7C5CFA.toInt()) }
             setOnClickListener {
-                verrou = false; montrerCadenas(); montrerBandeau(getString(com.backpackoder.pocketgeist.R.string.pg_vue_ouvert), false, 2_000)
+                verrou = false; prendreLaMain(); montrerCadenas(); montrerBandeau(getString(com.backpackoder.pocketgeist.R.string.pg_vue_ouvert), false, 2_000)
                 com.backpackoder.pocketgeist.pocketgeist.Journal.note("vue_cadenas", "ferme" to false, "bandeau" to true)
             }
         })

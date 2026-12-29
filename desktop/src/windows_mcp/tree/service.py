@@ -1,7 +1,7 @@
 from __future__ import annotations
 from windows_mcp.uia import Control, ComboBoxControl, DocumentControl, CheckBoxControl, EditControl, ButtonControl, SliderControl, ScrollPattern, WindowControl, ImageControl, Rect, ExpandCollapseState, ToggleState, PatternId, PropertyId, AccessibleRoleNames, TreeScope, ControlFromHandle, UIADeadElementError, from_com_error, TextPatternRangeEndpoint
 from windows_mcp.tree.config import INTERACTIVE_CONTROL_TYPE_NAMES, DOCUMENT_CONTROL_TYPE_NAMES, INFORMATIVE_CONTROL_TYPE_NAMES, DEFAULT_ACTIONS, INTERACTIVE_ROLES, THREAD_MAX_RETRIES, STRUCTURAL_CONTROL_TYPE_NAMES
-from windows_mcp.tree.views import TreeElementNode, ScrollElementNode, TextElementNode, Center, BoundingBox, TreeState, SemanticNode, _prune_structural, _reverse_children_order
+from windows_mcp.tree.views import TreeElementNode, ScrollElementNode, TextElementNode, Center, BoundingBox, TreeState, SemanticNode, _prune_structural, _reverse_children_order, valeur_montrable
 from windows_mcp.tree.cache_utils import (
     CacheRequestFactory,
     CachedControlHelper,
@@ -418,7 +418,7 @@ class Tree:
                 if isinstance(node,EditControl):
                     try:
                         value = node.GetCachedPropertyValue(PropertyId.LegacyIAccessibleValueProperty)
-                        metadata['value']=value.strip() if value else '(empty)'
+                        metadata['value']=valeur_montrable(value, node)
                     except Exception:
                         pass
 
@@ -678,7 +678,7 @@ class Tree:
 
                                 try:
                                     value = node.GetCachedPropertyValue(PropertyId.LegacyIAccessibleValueProperty)
-                                    metadata['value']=value.strip() if value else '(empty)'
+                                    metadata['value']=valeur_montrable(value, node)
                                     if not is_password and not is_dom:
                                         words=node.GetAllWordBoundingBoxes()
                                         for word,boxes in words:

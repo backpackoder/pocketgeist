@@ -45,16 +45,87 @@ object Distant {
             ecrire()
             fiche++; cible = ""; version = 0; reponseVue = -1; suiviCoupe = true
             bureau = ""; nom = ""; occupe = false; enPause = false; aMoi = false
+            autres.clear(); dernier = null; aCote = false
             verrou.notifyAll()   // la boucle n'attend pas la fin de sa pause (jusqu'à 5 min)
         }
         try { suiviEnCours?.disconnect() } catch (_: Exception) { }
         if (enSeance) { enSeance = false; annoncesVues = emptyList(); aToiVu = ""; Pilotage.finDistante() }
     }
 
+    // ---- Plusieurs IA en même temps (29/12/2026) ----
+    /** Le dernier état reçu du navigateur suivi, et s'il est affiché à côté (une IA se sert déjà de ce téléphone). */
+    @Volatile private var dernier: JSONObject? = null
+    @Volatile private var aCote = false
+    private fun enCours(r: JSONObject?) = r != null && r.optString("etat") in setOf("demande", "accepte")
+    /** D'autres navigateurs du cloud où une IA travaille en même temps : leur adresse et leur dernier état. */
+    private val autres = java.util.concurrent.ConcurrentHashMap<String, Voisin>()
+    private class Voisin(val base: String, val fiche: Int) { @Volatile var etat: JSONObject? = null; @Volatile var vu = android.os.SystemClock.elapsedRealtime() }
+
+    /** Une IA vient demander ce téléphone pendant qu'une autre travaille dans le cloud : celle du cloud continue, à côté. */
+    fun mettreACote() { enSeance = false; annoncesVues = emptyList(); aToiVu = ""; questionVue = 0; aCote = enCours(dernier); Pilotage.travauxChanges() }
+    /** Le téléphone est libre : la séance du cloud reprend la bulle. */
+    fun reprendreLaBulle(c: Context) { if (aCote) envois.execute { val r = dernier; if (r != null) appliquer(c, r) } }
+
+    /** Les séances du cloud qui ne tiennent pas la bulle. */
+    fun travaux(c: Context): List<Travaux.Travail> {
+        val defaut = c.getString(com.backpackoder.pocketgeist.R.string.pg_travail_cloud)
+        return listOfNotNull(if (aCote) Travaux.duCloud("cloud", dernier, defaut) else null) +
+            autres.values.sortedBy { it.base }.mapNotNull { Travaux.duCloud("cloud:" + it.base, it.etat, defaut) }
+    }
+    /** La question posée par une IA du cloud affichée à côté : son texte et ses choix. */
+    fun question(cle: String): Pair<String, List<String>>? = etatDe(cle)?.optJSONObject("question")?.let { q ->
+        q.optString("texte") to (0 until (q.optJSONArray("choix")?.length() ?: 0)).map { q.getJSONArray("choix").getString(it) } }
+    private fun etatDe(cle: String) = if (cle == "cloud") dernier else autres[cle.removePrefix("cloud:")]?.etat
+    fun repondreA(c: Context, cle: String, quoi: String, texte: String? = null) = repondre(c, quoi, texte, if (cle == "cloud") null else cle.removePrefix("cloud:"))
+
+    /** « Voir » un navigateur suivi à côté : il devient celui que la vue montre ; l'ancien reste suivi s'il travaille. */
+    fun montrer(cle: String) {
+        if (cle == "cloud") return
+        val base = cle.removePrefix("cloud:"); val v = autres[base] ?: return
+        suivreCible(if (base == adresseConnue) "" else base, force = true)
+        dernier = v.etat; aCote = true; v.etat?.let { r -> bureau = r.optString("voir"); occupe = r.optString("etat") == "accepte" }
+        Pilotage.travauxChanges()
+    }
+    @Volatile private var adresseConnue = ""
+
+    private fun suivreACote(c: Context, base: String) {
+        val f = fiche; val cle = jeton(c)
+        autres[base]?.let { it.vu = android.os.SystemClock.elapsedRealtime(); return }
+        val v = Voisin(base, f); if (autres.putIfAbsent(base, v) != null) return
+        Thread({
+            var version = 0; var pannes = 0
+            while (autres[base] === v && f == fiche) {
+                try {
+                    val r = appelA(base, cle, "/suivre", JSONObject().put("depuis", version), 35_000)
+                    version = r.optInt("version"); pannes = 0
+                    val change = v.etat?.toString() != r.toString(); v.etat = r
+                    if (autres[base] !== v) break
+                    if (change) Pilotage.travauxChanges()
+                    if (!enCours(r) && android.os.SystemClock.elapsedRealtime() - v.vu > 60_000) break
+                } catch (e: Exception) { if (++pannes > 5) break; Thread.sleep(5_000) }
+            }
+            autres.remove(base, v); Pilotage.travauxChanges()
+        }, "pg-distant-a-cote").apply { isDaemon = true; start() }
+    }
+
+    /** L'IA vise un navigateur : la bulle le suit, sauf si une IA travaille déjà dans celui qu'elle suit (l'autre s'ajoute à côté). */
+    private fun viser(c: Context, nouvelle: String) {
+        adresseConnue = adresse(c)
+        if (nouvelle != cible && enCours(dernier)) { suivreACote(c, nouvelle.ifBlank { adresse(c) }); return }
+        suivreCible(nouvelle)
+        autres.remove(nouvelle.ifBlank { adresse(c) })
+    }
+
     /** L'IA vise un autre navigateur : la bulle le suit tout de suite (la longue attente en cours est coupée). */
-    private fun suivreCible(nouvelle: String) {
+    private fun suivreCible(nouvelle: String, force: Boolean = false) {
         if (nouvelle.isNotBlank()) cibleVue = android.os.SystemClock.elapsedRealtime()
         if (nouvelle == cible) return
+        if (force) { // l'ancien continue d'être suivi à côté
+            val c = Pilotage.contexte(); val ancien = cible.ifBlank { adresseConnue }
+            autres.remove(nouvelle.ifBlank { adresseConnue })
+            if (c != null && enCours(dernier) && ancien.isNotBlank()) { val e = dernier; suivreACote(c, ancien); autres[ancien]?.etat = e }
+        }
+        dernier = null
         cible = nouvelle; version = 0; suiviCoupe = true; reponseVue = -1
         try { suiviEnCours?.disconnect() } catch (_: Exception) { }
     }
@@ -118,7 +189,7 @@ object Distant {
             return JSONObject().put("erreur", "Action refusée : $action")
         if (copie) allumerCopie(c, navigateur)?.let { return it }
         val base = if (copie) MonCloud.adresse(c).trimEnd('/') + "/distant-" + navigateur else adresse(c)
-        suivreCible(if (copie) base else "")
+        viser(c, if (copie) base else "")
         val x = URL("$base/$action").openConnection() as HttpURLConnection
         try {
             x.requestMethod = "POST"; x.doOutput = true; x.connectTimeout = 15_000; x.readTimeout = 260_000
@@ -204,6 +275,9 @@ object Distant {
 
     private fun appel(c: Context, chemin: String, corps: JSONObject, delai: Int, suivi: Boolean = false): JSONObject {
         val (base, jeton) = baseEtJeton(c)
+        return appelA(base, jeton, chemin, corps, delai, suivi)
+    }
+    private fun appelA(base: String, jeton: String, chemin: String, corps: JSONObject, delai: Int, suivi: Boolean = false): JSONObject {
         val x = URL(base + chemin).openConnection() as HttpURLConnection
         if (suivi) suiviEnCours = x
         try {
@@ -228,8 +302,9 @@ object Distant {
         }
     }
 
-    fun repondre(c: Context, quoi: String, texte: String? = null) {
-        envois.execute { try { appel(c, "/repondre", JSONObject().put("quoi", quoi).put("par", "telephone").apply { texte?.let { put("texte", it) } }, 10_000) } catch (e: Exception) { Journal.note("distant_erreur", "erreur" to e.message) } }
+    fun repondre(c: Context, quoi: String, texte: String? = null, base: String? = null) {
+        val (suivie, cle) = baseEtJeton(c)   // celui qu'on voit au moment du geste, même si la bulle en suit un autre juste après
+        envois.execute { try { appelA(base ?: suivie, cle, "/repondre", JSONObject().put("quoi", quoi).put("par", "telephone").apply { texte?.let { put("texte", it) } }, 10_000) } catch (e: Exception) { Journal.note("distant_erreur", "erreur" to e.message) } }
     }
 
     fun demarrer(c0: Context) {
@@ -248,6 +323,8 @@ object Distant {
                     if (suivie != cible || f != fiche) continue   // un autre navigateur, ou un autre cloud, pendant l'attente
                     version = r.optInt("version"); appliquer(c, r)
                     // un navigateur en plus, plus utilisé depuis 2 min et sans séance : la bulle revient au principal
+                    if (!enCours(r)) autres.values.firstOrNull { enCours(it.etat) }?.let { v -> // le suivi a fini, un autre travaille : à lui la bulle
+                        autres.remove(v.base, v); suivreCible(if (v.base == adresse(c)) "" else v.base) }
                     if (cible.isNotBlank() && r.optString("etat") == "libre" && android.os.SystemClock.elapsedRealtime() - cibleVue > 120_000) suivreCible("")
                     if (derniereErreur.isNotEmpty()) Journal.note("distant_retabli")
                     attente = 15_000L; derniereErreur = ""
@@ -266,9 +343,17 @@ object Distant {
         synchronized(verrou) { if (encore()) try { verrou.wait(ms) } catch (_: InterruptedException) { } }
     }
 
+    @Synchronized
     private fun appliquer(c: Context, r: JSONObject) {
+        dernier = r
         val etat = r.optString("etat"); bureau = r.optString("voir"); aMoi = r.optString("pause") == "a_toi"
         nom = r.optString("nom").trim().take(40); occupe = etat == "accepte"; enPause = !r.isNull("pause") && r.optString("pause").isNotBlank()
+        // une IA se sert déjà de ce téléphone : la séance du cloud se suit à côté, dans la liste de la bulle (29/12/2026)
+        if (Pilotage.seanceLocale()) {
+            enSeance = false; annoncesVues = emptyList(); aToiVu = ""; questionVue = 0
+            zoneAToi = null; aCote = enCours(r); Pilotage.travauxChanges(); return
+        }
+        if (aCote) { aCote = false; Pilotage.travauxChanges() }
         // la réponse de l'IA à ce que j'ai écrit dans la bulle (18/12/2026)
         val rep = r.optJSONObject("reponse_ia"); val numRep = rep?.optInt("num") ?: 0
         if (reponseVue == -1) reponseVue = numRep

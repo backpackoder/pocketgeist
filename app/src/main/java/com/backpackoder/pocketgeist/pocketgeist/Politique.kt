@@ -14,6 +14,8 @@ object Politique {
         TECHNIQUE,
         /** Accord de la séance, sans lire ni toucher l'écran (une question, l'heure, le presse-papiers lu, la bulle des éléments…). */
         ACCORD,
+        /** Des informations de la personne hors de l'écran (ses applis, les sessions de son navigateur) : accord, et jamais en pause. */
+        DONNEES,
         /** Lit l'écran (capture, arbre) : accord + Pilotage.refusLecture ; ensuite, les touchers de la personne comptent. */
         LECTURE,
         /** Lit l'état du téléphone (appli devant, champ actif) : accord + Pilotage.refusLecture. */
@@ -57,6 +59,7 @@ object Politique {
 
     private val T = Regle(Categorie.TECHNIQUE)
     private val A = Regle(Categorie.ACCORD)
+    private val D = Regle(Categorie.DONNEES)
     private val G = Regle(Categorie.GESTE)
     private val R = Regle(Categorie.REFUSE)
     private val F = Regle(Categorie.FICHIERS)
@@ -66,7 +69,7 @@ object Politique {
     /** La table : chaque nom principal accepté, et sa règle. Tout nom absent est refusé (INCONNU). */
     val POLITIQUE: Map<String, Regle> = mapOf(
         // sans accord ni écran
-        "version" to T, "ping" to T, "journal" to T, "packages" to T,
+        "version" to T, "ping" to T, "journal" to T,
         "session/start" to T, "session/end" to T, "session/etat" to T, "session/messages" to T, "session/annonce" to T,
         "session/a_toi" to T, "session/autoriser" to T, "session/droit_etat" to T, "session/question_etat" to T,
         "session/question_retirer" to T,
@@ -91,9 +94,9 @@ object Politique {
         "install" to Regle(Categorie.INSTALLATION, Liaisons.SANS_HTTP),
         // fichiers : lister, copier, supprimer (chacun son réglage) ; l'espace de stockage avec l'accord seulement
         "fichiers/lister" to F, "fichiers/copier" to F, "fichiers/supprimer" to F, "files/list" to F, "files/download" to F,
-        "fichiers/espace" to A,
+        "fichiers/espace" to D, "packages" to D,
         // le navigateur intégré : lire la liste avec l'accord ; l'ouvrir comme on ouvre une appli (toutes les protections)
-        "navigateur/liste" to A, "navigateur/ouvrir" to Regle(Categorie.ACTION),
+        "navigateur/liste" to D, "navigateur/ouvrir" to Regle(Categorie.ACTION),
         // y travailler sans prendre l'écran (29/12/2026) : ses protections sont dans NavigateurFond ; montrer la page prend l'écran
         "navigateur/fond" to Regle(Categorie.PAGE_CACHEE), "navigateur/montrer" to Regle(Categorie.ACTION),
         // réglages de Pocketgeist
@@ -147,6 +150,9 @@ object Politique {
 
     /** L'action lit l'écran ou l'état du téléphone : Pilotage.refusLecture s'applique. */
     fun lit(c: Categorie): Boolean = c == Categorie.LECTURE || c == Categorie.LECTURE_ETAT
+
+    /** Rend à l'IA quelque chose de la personne : en pause, la réponse déjà prête ne part pas non plus (29/12/2026). */
+    fun rendDesDonnees(r: Regle): Boolean = lit(r.categorie) || r.categorie == Categorie.DONNEES || r.droit == DROIT_PRESSE_PAPIERS && r.categorie == Categorie.ACCORD
 
     /** L'action peut-elle arriver par cette liaison ? */
     fun liaisonPermise(r: Regle, http: Boolean): Boolean = when (r.liaisons) {

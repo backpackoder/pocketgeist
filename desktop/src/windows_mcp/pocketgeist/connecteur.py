@@ -327,6 +327,7 @@ async def _boucle() -> None:
                 etat.update(connecte=True, erreur="", depuis=time.time())
                 attente = 2
                 vie = asyncio.create_task(_garder_en_vie(ws))
+                dire = asyncio.create_task(_dire_travaux(ws))
                 clients: dict = {}
                 try:
                     async for message in ws:
@@ -338,6 +339,10 @@ async def _boucle() -> None:
                 finally:
                     _liaison["ws"] = None
                     vie.cancel()
+                    dire.cancel()
+                    from windows_mcp.pocketgeist import travaux
+
+                    travaux.oublier_les_autres()
                     _verrous.pop(id(clients), None)
                     for c in clients.values():
                         try:
@@ -356,6 +361,30 @@ async def _boucle() -> None:
                 return
             await asyncio.sleep(0.5)
         attente = min(60, attente * 2)
+
+
+def envoyer(message: dict) -> None:
+    """Un message de ce PC au connecteur, sans réponse (depuis n'importe quel fil)."""
+    ws, boucle = _liaison["ws"], _liaison["boucle"]
+    if ws is not None and boucle is not None:
+        asyncio.run_coroutine_threadsafe(ws.send(json.dumps(message)), boucle)
+
+
+async def _dire_travaux(ws) -> None:
+    """Ce que fait l'IA d'ici, pour les autres appareils du compte : dit en arrivant (même rien), puis quand cela change
+    (toutes les 2 s au plus), et rappelé toutes les 2 min."""
+    from windows_mcp.pocketgeist import travaux
+
+    dit, a = None, 0.0
+    while True:
+        try:
+            l = travaux.pour_les_autres()
+            if _pg.R.get("compte") and (l != dit or (l and time.monotonic() - a > 120)):
+                await ws.send(json.dumps({"travaux": l}))
+                dit, a = l, time.monotonic()
+        except Exception as e:
+            ignoree("connecteur._dire_travaux", e)
+        await asyncio.sleep(2)
 
 
 async def _garder_en_vie(ws) -> None:
@@ -417,6 +446,14 @@ async def _traiter(ws, message: str, clients: dict) -> None:
     except ValueError:
         return
     mid, methode, p = d.get("id"), d.get("method"), d.get("params") or {}
+    if methode in ("autres/travaux", "autres/ordre"):  # les IA des autres appareils du compte : sans réponse attendue
+        from windows_mcp.pocketgeist import travaux
+
+        try:
+            (travaux.recevoir if methode == "autres/travaux" else travaux.ordre_recu)(p)
+        except Exception as e:
+            ignoree("connecteur._traiter", e)
+        return
     try:
         if methode == "mcp/outils":
             c = await _client(clients, "liste", "Claude")

@@ -599,4 +599,14 @@
     <string name="pg_coupure_texte">Le téléphone a coupé son accessibilité. Touche pour la réactiver.</string>
     <string name="pg_coupure_etape">Le téléphone a coupé Pocketgeist. Autorise son démarrage automatique pour l\'éviter.</string>
     <string name="pg_coupure_remettre">Le téléphone a coupé Pocketgeist. Ouvre l\'accessibilité, choisis Pocketgeist et réactive-le.</string>
+    <string name="pg_travail_ecran">Ce téléphone</string>
+    <string name="pg_travail_fond">Arrière-plan</string>
+    <string name="pg_travail_cloud">Cloud</string>
+    <string name="pg_travail_demande">demande ton accord</string>
+    <string name="pg_travail_a_toi">à toi</string>
+    <string name="pg_travail_question">a une question</string>
+    <string name="pg_travail_pause">en pause</string>
+    <string name="pg_travail_voir">Voir</string>
+    <string name="pg_travail_arreter">Arrêter</string>
+    <plurals name="pg_travaux_nombre"><item quantity="one">%d IA au travail</item><item quantity="many">%d IA au travail</item><item quantity="other">%d IA au travail</item></plurals>
 </resources>

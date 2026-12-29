@@ -43,6 +43,7 @@ ECRAN_TEL_PORT = int(os.environ.get("ECRAN_TEL_PORT", "8000"))
 PROC = os.environ.get("PROC", "/proc")   # /proc/misc et /proc/filesystems : ceux du noyau, vus aussi d'ici
 SOCKET_DOCKER = os.environ.get("SOCKET_DOCKER", "/var/run/docker.sock")
 ADRESSE = os.environ.get("ADRESSE_MONCLOUD", "")       # l'adresse de cette page, donnée aux applis à l'appairage
+DISTANT_PORT = int(os.environ.get("DISTANT_PORT", "8043"))   # dans le réseau du kit, à côté du navigateur
 ADRESSE_DISTANT = os.environ.get("ADRESSE_DISTANT", "")  # l'adresse de Pocketgeist Distant (l'IA)
 NOM = os.environ.get("NOM", "")
 FICHIER_ETAT = os.path.join(DOSSIER, "etat.json")
@@ -497,6 +498,30 @@ def usage_ailleurs(appareil):
     return usage_distant() if appareil == NAV else 0   # les Distant des navigateurs en plus gardent leur journal en mémoire
 
 
+MAIN_DITE = {}   # navigateur → la prise de main déjà dite à son Pocketgeist Distant
+
+
+def dire_la_main(app):
+    """La personne a la main sur ce navigateur (elle y tape peut-être un mot de passe) : l'IA qui y travaille est mise en pause,
+    et reprend quand la main est rendue (29/12/2026). Redit régulièrement : Distant a pu redémarrer."""
+    if genre(app) != "navigateur":
+        return
+    with VERROU:
+        m = A.info(app).get("main") or {}
+        depuis = m.get("depuis") if m.get("page") else None
+    if not depuis and MAIN_DITE.get(app) is None:
+        return
+    hote, port = DISTANTS[app][1:] if app in DISTANTS else (ECRAN_HOTE, DISTANT_PORT)
+    try:
+        c = http.client.HTTPConnection(hote, port, timeout=3)
+        c.request("POST", "/main", json.dumps({"depuis": depuis}), {"Authorization": "Bearer " + JETON, "Content-Type": "application/json"})
+        if c.getresponse().status == 200:
+            MAIN_DITE[app] = depuis
+        c.close()
+    except OSError:
+        pass   # éteint, ou un Distant d'avant : la boucle réessaie
+
+
 def surveiller():
     dernier_elagage = 0
     while True:
@@ -507,6 +532,9 @@ def surveiller():
                 sauver()
                 a_faire = [(app, None if OCCUPE[app] else L.decider(A.e, app, marche[app], usage_ailleurs(app)))
                            for app in appareils_geres()]
+            for app, _ in a_faire:
+                if marche[app] == "allume":
+                    dire_la_main(app)
             for app, quoi in a_faire:
                 if quoi == "allumer":
                     ok, msg = allumer(app, "auto")
@@ -805,6 +833,8 @@ class Requete(BaseHTTPRequestHandler):
                 sauver()
         else:
             return self.repondre(404, {"erreur": "introuvable"})
+        if chemin.startswith("/api/main/") or chemin in ("/api/session", "/api/allumer"):
+            dire_la_main(app)
         with VERROU:
             rep = {**resume(), "toi": qui}
         if not ok:

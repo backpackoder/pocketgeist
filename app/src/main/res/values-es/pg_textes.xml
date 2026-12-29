@@ -599,4 +599,14 @@
     <string name="pg_coupure_texte">El teléfono ha desactivado su accesibilidad. Toca para volver a activarla.</string>
     <string name="pg_coupure_etape">El teléfono ha cerrado Pocketgeist. Permite su inicio automático para evitarlo.</string>
     <string name="pg_coupure_remettre">El teléfono ha cerrado Pocketgeist. Abre Accesibilidad, elige Pocketgeist y vuelve a activarlo.</string>
+    <string name="pg_travail_ecran">Este teléfono</string>
+    <string name="pg_travail_fond">Segundo plano</string>
+    <string name="pg_travail_cloud">Nube</string>
+    <string name="pg_travail_demande">pide tu permiso</string>
+    <string name="pg_travail_a_toi">te toca</string>
+    <string name="pg_travail_question">tiene una pregunta</string>
+    <string name="pg_travail_pause">en pausa</string>
+    <string name="pg_travail_voir">Ver</string>
+    <string name="pg_travail_arreter">Detener</string>
+    <plurals name="pg_travaux_nombre"><item quantity="one">%d IA trabajando</item><item quantity="many">%d IA trabajando</item><item quantity="other">%d IA trabajando</item></plurals>
 </resources>

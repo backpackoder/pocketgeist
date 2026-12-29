@@ -126,6 +126,32 @@ object NotifDemandes {
         try { nm.notify(NOTIF, n); signature = sig; cleAffichee = d.cle + "#" + jeton } catch (e: SecurityException) { Journal.ignoree("NotifDemandes.afficher", e) }
     }
 
+    // ---- une IA qui n'est pas celle de la bulle attend la personne (29/12/2026) ----
+    const val COTE = "COTE_"
+    private const val NOTIF_COTE = 4247
+    private var coteAffichee = ""
+    fun jeton(t: Travaux.Travail) = Integer.toHexString((t.cle + t.etat + t.texte).hashCode())
+
+    fun aCote(c: Context, t: Travaux.Travail?) {
+        val j = t?.let { jeton(it) }.orEmpty(); if (j == coteAffichee) return
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return
+        coteAffichee = j
+        if (t == null) { try { nm.cancel(NOTIF_COTE) } catch (_: Exception) { }; return }
+        creerCanal(c)
+        val titre = t.nomLieu + " · " + c.getString(when (t.etat) { Travaux.Etat.DEMANDE -> R.string.pg_travail_demande; Travaux.Etat.QUESTION -> R.string.pg_travail_question; else -> R.string.pg_travail_a_toi })
+        val b = NotificationCompat.Builder(c, CANAL).setSmallIcon(R.drawable.ic_pocketgeist_monochrome).setContentTitle(titre).setContentText(t.texte)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(t.texte)).setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(CANAL + "_cote").setSilent(true) // la bulle a déjà son petit son
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(NotificationCompat.Builder(c, CANAL).setSmallIcon(R.drawable.ic_pocketgeist_monochrome)
+                .setContentTitle(t.nomLieu).setContentText(c.getString(R.string.pg_dem_public_texte)).build())
+        Travaux.gestes(t).filter { it != Travaux.Geste.PAUSE && it != Travaux.Geste.VOIR }.sortedBy { if (it == Travaux.Geste.ACCEPTER) 0 else 1 }.forEach { g ->
+            val nom = c.getString(when (g) { Travaux.Geste.ACCEPTER -> R.string.pg_bulle_autoriser; Travaux.Geste.REFUSER -> R.string.pg_bulle_refuser; Travaux.Geste.REPONDRE -> R.string.pg_bulle_repondre
+                Travaux.Geste.REPRENDRE -> R.string.pg_bulle_fini; else -> R.string.pg_travail_arreter })
+            b.addAction(NotificationCompat.Action.Builder(0, nom, diffusion(c, COTE + g.name, j, 7200 + g.ordinal)).setAuthenticationRequired(true).build())
+        }
+        try { nm.notify(NOTIF_COTE, b.build()) } catch (e: SecurityException) { Journal.ignoree("NotifDemandes.aCote", e) }
+    }
+
     private const val NOTIF_ATTENTE = 4246
     @Volatile private var attenteAffichee = -1
 

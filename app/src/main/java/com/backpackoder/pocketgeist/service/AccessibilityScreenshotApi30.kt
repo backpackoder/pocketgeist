@@ -19,6 +19,7 @@ internal object AccessibilityScreenshotApi30 {
         onFailure: (String) -> Unit,
     ) {
         val executor = Executors.newSingleThreadExecutor()
+        val secrets = com.backpackoder.pocketgeist.core.ChampSecret.zones(service)
         try {
             service.takeScreenshot(
                 Display.DEFAULT_DISPLAY,
@@ -26,16 +27,24 @@ internal object AccessibilityScreenshotApi30 {
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(screenshotResult: AccessibilityService.ScreenshotResult) {
                         try {
-                            val bitmap = Bitmap.wrapHardwareBuffer(
+                            val brut = Bitmap.wrapHardwareBuffer(
                                 screenshotResult.hardwareBuffer,
                                 screenshotResult.colorSpace,
                             )
 
-                            if (bitmap == null) {
+                            if (brut == null) {
                                 Log.e(tag, "Failed to create bitmap from hardware buffer")
                                 screenshotResult.hardwareBuffer.close()
                                 onFailure("Failed to create bitmap from screenshot data")
                                 return
+                            }
+
+                            // les mots de passe à l'écran sont noircis : à leur place d'avant la photo et à celle d'après
+                            val zones = secrets + com.backpackoder.pocketgeist.core.ChampSecret.zones(service)
+                            val bitmap = if (zones.isEmpty()) brut else brut.copy(Bitmap.Config.ARGB_8888, true).also { b ->
+                                val noir = android.graphics.Paint().apply { color = android.graphics.Color.BLACK }
+                                val toile = android.graphics.Canvas(b); zones.forEach { toile.drawRect(it, noir) }
+                                brut.recycle()
                             }
 
                             val output = ByteArrayOutputStream()

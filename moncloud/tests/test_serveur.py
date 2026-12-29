@@ -120,9 +120,15 @@ class FauxEcran(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
 
+MAINS = []
+
+
 def _post(self):
     n = int(self.headers.get("Content-Length") or 0)
-    b = b"recu:" + self.rfile.read(n) + b":" + str(len(self.headers.get_all("Content-Length") or [])).encode()
+    recu = self.rfile.read(n)
+    if self.path == "/main":
+        MAINS.append((json.loads(recu)["depuis"], self.headers.get("Authorization") == "Bearer " + JETON))
+    b = b"recu:" + recu + b":" + str(len(self.headers.get_all("Content-Length") or [])).encode()
     self.send_response(200)
     self.send_header("Content-Length", str(len(b)))
     self.end_headers()
@@ -170,7 +176,7 @@ os.environ.update(JETON=JETON, DOSSIER=os.path.join(TMP.name, "donnees"), DOSSIE
                   ECRAN_HOTE="127.0.0.1", ECRAN_PORT=str(ecran_srv.server_address[1]), SOCKET_DOCKER=SOCK,
                   ADRESSE_MONCLOUD="http://100.1.2.3:8045", ADRESSE_DISTANT="http://100.1.2.3:8043", NOM="Essai",
                   ECRAN_TEL_HOTE="127.0.0.1", ECRAN_TEL_PORT=str(ecran_tel_srv.server_address[1]), PROC=PROC,
-                  TELEPHONE="oui", TELEPHONE_RAISON="binder", TELEPHONE_BINDER="")
+                  DISTANT_PORT=str(ecran_srv.server_address[1]), TELEPHONE="oui", TELEPHONE_RAISON="binder", TELEPHONE_BINDER="")
 import serveur as S  # noqa: E402
 import logique as L  # noqa: E402
 
@@ -515,6 +521,19 @@ class Docker(unittest.TestCase):
         self.assertEqual((st, d["erreur"], d["qui"]), (409, "occupe", "Anne"))
         self.assertEqual(ACTIONS, [])
         appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
+
+    def test_l_ia_est_prevenue_quand_la_personne_a_la_main(self):
+        MAINS.clear()
+        appel("POST", "/api/main/prendre", {"qui": "IA"}, BEARER)
+        appel("POST", "/api/main/lacher", {"qui": "IA"}, BEARER)
+        self.assertEqual(MAINS, [], "la main d'une IA ne met rien en pause")
+        appel("POST", "/api/main/prendre", {"qui": "Anne", "page": True}, BEARER)
+        self.assertTrue(MAINS[-1][0]); self.assertTrue(MAINS[-1][1])
+        appel("POST", "/api/main/lacher", {"qui": "Anne"}, BEARER)
+        self.assertEqual(MAINS[-1], (None, True))
+        n = len(MAINS)
+        S.dire_la_main("navigateur")
+        self.assertEqual(len(MAINS), n, "rien à redire")
 
     def test_telephone_allumer_eteindre(self):
         ACTIONS.clear()

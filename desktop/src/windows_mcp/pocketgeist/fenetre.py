@@ -320,6 +320,18 @@ def _ouvrir_extensions_chrome() -> None:
         subprocess.Popen([chemin, "chrome://extensions"])
 
 
+def _question_a_cote() -> dict | None:
+    """La question d'une IA du cloud qui n'est pas celle de la bulle, ouverte depuis la liste de la bulle."""
+    from windows_mcp.pocketgeist import distant, travaux
+
+    q = distant.question(travaux.question_ouverte) if travaux.question_ouverte else None
+    if not q:
+        travaux.question_ouverte = ""
+        return None
+    return {"texte": q.get("texte") or "", "choix": q.get("choix") or [], "num": f"c{q.get('num')}", "attend": True, "echanges": [],
+            "en_seance": True, "en_pause": True, "pause": "question", "a_toi": "", "ia_attend": True, "outil_en_cours": False}
+
+
 def etat() -> dict:
     from windows_mcp.pocketgeist import assistant, connecteur, moncloud, partage, tutoriel
 
@@ -336,7 +348,7 @@ def etat() -> dict:
         "ecran": _ecran(),
         "commande": {"texte": s.commande_a_autoriser, "id": s.commande_id,
                      "attend": s.pause == "a_toi" and bool(s.commande_a_autoriser)},
-        "question": {"texte": s.question_texte, "choix": s.question_choix, "num": s.question_num,
+        "question": _question_a_cote() or {"texte": s.question_texte, "choix": s.question_choix, "num": s.question_num,
                      "attend": s.question_etat == "attente",
                      # [question de l'IA, texte de la personne, état du message : "attente", "remis" ou "" (réponse)]
                      "echanges": [[x[0], x[1], x[2] if len(x) > 2 else ""] for x in s.echanges],
@@ -579,7 +591,12 @@ def action(d: dict) -> dict:
             return {"erreur": _pg.texte("Aucune IA ne travaille en ce moment.", "No AI is working right now.", "Ninguna IA está trabajando ahora.")}
         _reduire_bientot()
     elif quoi == "repondre_question":  # « ✓ Répondre et reprendre » de la page de la question
-        if not s.repondre_question(str(d.get("texte") or "")):
+        from windows_mcp.pocketgeist import distant, travaux
+
+        if travaux.question_ouverte and str(d.get("texte") or "").strip():
+            distant.repondre("reponse_question", str(d["texte"]).strip(), base=distant.base_de(travaux.question_ouverte))
+            travaux.question_ouverte = ""
+        elif not s.repondre_question(str(d.get("texte") or "")):
             return {"erreur": "plus de question"}
         _reduire_bientot()
     elif quoi == "fini":  # mon tour sur l'écran du NAS est fini : l'IA reprend

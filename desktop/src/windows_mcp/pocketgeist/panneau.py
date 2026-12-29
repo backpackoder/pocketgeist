@@ -305,7 +305,7 @@ def _dessiner_pastille(d, cx, cy, r, texte_p, couleur, k) -> None:
 
 
 def _image_bulle(rouge: str = "", orange: str = ""):
-    """La bulle (logo) avec ses pastilles : rouge en haut à gauche (non lus), orange en haut à droite (IA en attente)."""
+    """La bulle (logo) avec ses pastilles : rouge en haut à gauche (non lus), nombre d'IA en bas à gauche."""
     import base64
     import io
 
@@ -327,7 +327,7 @@ def _image_bulle(rouge: str = "", orange: str = ""):
     elif rouge:
         _dessiner_pastille(d, 12 * k, 12 * k, 11 * k, rouge, ROUGE, k)
     if orange:
-        _dessiner_pastille(d, (BULLE - 10) * k, 10 * k, 9 * k, orange, "#f59e3b", k)
+        _dessiner_pastille(d, 11 * k, (BULLE - 11) * k, 10 * k, orange, "#6a48e8", k)  # plusieurs IA : leur nombre
     return grand.resize((BULLE, BULLE), Image.LANCZOS)
 
 
@@ -443,8 +443,9 @@ def _boucle_tk() -> None:
     cb = calque.Calque("Pocketgeist bulle", deplacable=True)
     ce = calque.Calque("Pocketgeist boutons")
     cs = calque.Calque("Pocketgeist surbrillance", souris=False)
+    cl = calque.Calque("Pocketgeist travaux")  # plusieurs IA : leur liste (29/12/2026)
     ci = calque.Calque("Pocketgeist info-bulle", souris=False)  # nom et raccourci du bouton survolé
-    for c in (cb, ce, cs, ci):
+    for c in (cb, ce, cs, cl, ci):
         c.captures(captures)
 
     def dans_tk(f):
@@ -453,11 +454,11 @@ def _boucle_tk() -> None:
 
     def dessiner_bulle(rouge: str, orange: str = "", opacite: float = 1.0, decalage: int = 0):
         """La bulle ; opacite / decalage : le fantôme qui apparaît (monte en se montrant) ou disparaît (s'envole)."""
-        cle = (rouge, etat["x"], etat["y"], round(opacite, 2), decalage)
+        cle = (rouge, orange, etat["x"], etat["y"], round(opacite, 2), decalage)
         if etat["img_bulle"] == cle and cb.visible:
             return
         etat["img_bulle"] = cle
-        im = _image_bulle(rouge)
+        im = _image_bulle(rouge, orange)
         if opacite < 1:
             a = im.getchannel("A").point(lambda v: int(v * max(0.0, opacite)))
             im.putalpha(a)
@@ -844,6 +845,79 @@ def _boucle_tk() -> None:
         maj()
 
     # ---- la bulle : glisser = déplacer (le calque la suit lui-même, sans à-coups), clic = boutons ----
+    # ================================================================ plusieurs IA : la liste (29/12/2026)
+    lt = {"ouverte": False, "cle": None, "zones": [], "survol": "", "travaux": [], "signales": set(), "alpha": 1.0, "a": 0.0}
+
+    def maj_liste():
+        """Leur nombre sur la bulle ; la liste s'ouvre seule quand une IA qui n'est pas celle de la bulle attend la personne."""
+        from windows_mcp.pocketgeist import travaux
+
+        l = lt["travaux"] = travaux.liste()
+        attendent = {x["cle"] + x["etat"] for x in l if travaux.attend(x) and not x["principal"]}
+        nouvelle, lt["signales"] = attendent - lt["signales"], attendent
+        if nouvelle and not lt["ouverte"] and not etat["tirer"]:
+            ouvrir_liste()
+        if len(l) < 2 or not cb.visible or etat["tirer"]:
+            fermer_liste()
+        if lt["ouverte"]:
+            dessiner_liste()
+
+    def ouvrir_liste():
+        if etat["ouvert"]:
+            fermer_boutons(force=True)
+            etat["replie"] = True
+        lt.update(ouverte=True, cle=None, a=time.monotonic())
+
+    def fermer_liste():
+        if lt["ouverte"]:
+            lt.update(ouverte=False, cle=None, survol="")
+            cl.cacher()
+            etat["replie"] = False
+
+    def dessiner_liste():
+        from windows_mcp.pocketgeist import travaux
+
+        p = min(1.0, (time.monotonic() - lt["a"]) / 0.16)
+        cle = (repr(lt["travaux"]), lt["survol"], etat["x"], etat["y"], round(p, 2))
+        if cle == lt["cle"]:
+            return
+        lt["cle"] = cle
+        im, lt["zones"] = travaux.dessiner(lt["travaux"], lt["survol"])
+        z = ecran()
+        x = max(z[0] + 8, min(etat["x"] + BULLE // 2 - im.width // 2, z[2] - im.width - 8))
+        bas = etat["y"] + BULLE + 8
+        y = bas if bas + im.height <= z[3] - 8 else max(z[1] + 8, etat["y"] - im.height - 8)
+        cl.montrer(im, int(x), int(y + 8 * (1 - p)), max(0.05, p))
+
+    def dans_liste(x, y):
+        if x is None or not cl.rect():
+            return None
+        g, h = cl.rect()[:2]
+        return next(((c, n) for x0, y0, x1, y1, c, n in lt["zones"] if x0 <= x - g < x1 and y0 <= y - h < y1), None)
+
+    def clic_liste(x, y):
+        from windows_mcp.pocketgeist import travaux
+
+        c = dans_liste(x, y)
+        if not c:
+            return
+        if c[1] == "ouvrir":
+            fermer_liste()
+            ouvrir_boutons()
+            return
+        x_ = next((x for x in lt["travaux"] if x["cle"] == c[0]), None)
+        if x_ and c[1] in travaux.gestes(x_):
+            travaux.agir(x_, c[1])
+            if c[1] in ("voir", "repondre"):
+                fermer_liste()
+
+    def survoler_liste(x, y):
+        c = dans_liste(x, y)
+        lt["survol"] = "|".join(c) if c else ""
+
+    cl.sur_clic = dans_tk(clic_liste)
+    cl.sur_survol = dans_tk(survoler_liste)
+
     def appui():
         etat["tirer"] = True
 
@@ -875,8 +949,12 @@ def _boucle_tk() -> None:
         if math.hypot(x - etat["x"] - 12, y - etat["y"] - 12) <= 15:  # le petit bouton 💬 : une touche, pas deux
             clic_bouton("infos")
             return
-        if etat["ouvert"]:
+        if lt["ouverte"]:
+            fermer_liste()
+        elif etat["ouvert"]:
             fermer_boutons()
+        elif len(lt["travaux"]) > 1:  # plusieurs IA : la liste d'abord ; une seule : ses boutons, comme toujours
+            ouvrir_liste()
         else:
             ouvrir_boutons()
         etat["cle_texte"] = None
@@ -1547,6 +1625,8 @@ def _boucle_tk() -> None:
             zone = (x - 1, y - 1, x + fi.winfo_width() + 1, y + fi.winfo_height() + 1)
             zones.append(zone)
             cibles["texte"] = zone
+        if lt["ouverte"] and cl.visible and cl.rect():
+            zones.append(tuple(cl.rect()))
         if etat["ouvert"] and ce.visible:
             for nom, r in zip(etat["boutons"], zones_boutons(etat["places"])):
                 zones.append(r)
@@ -1563,7 +1643,8 @@ def _boucle_tk() -> None:
     def cacher():
         fi.withdraw()
         fi.attributes("-alpha", 0.93)
-        for c in (cb, ce, cs, ci):
+        lt.update(ouverte=False, cle=None)
+        for c in (cb, ce, cs, cl, ci):
             c.cacher()
         etat["ouvert"] = False
         su_place["visible"] = False
@@ -1587,6 +1668,11 @@ def _boucle_tk() -> None:
         if etat["actif"] and not actif:  # fin de séance : le texte le dit quelques secondes
             etat["actif"] = False
             raison = s.fin
+            if raison == "a_cote":  # l'IA du cloud continue : rien n'est fini
+                etat["texte_fin"] = ""
+                etat["cle_texte"] = etat["cle_boite"] = None
+                fermer_boutons(force=True)
+                prevenir(False, raison)
             if not raison:
                 from windows_mcp.pocketgeist import sons
 
@@ -1597,17 +1683,23 @@ def _boucle_tk() -> None:
                 "fini": t(f"✓ {qui} a fini", f"✓ {qui} is done", f"✓ {qui} terminó"),
                 "arrete": t(f"■ Tu as arrêté {qui}", f"■ You stopped {qui}", f"■ Has detenido a {qui}"),
                 "fini_distant": t(f"{qui} a fini dans le cloud", f"{qui} is done in the cloud", f"{qui} terminó en la nube"),
+                "a_cote": "",
             }.get(raison, t(f"{qui} n'a plus donné de nouvelles : Pocketgeist a arrêté", f"{qui} went silent: Pocketgeist stopped",
                             f"{qui} dejó de dar señales: Pocketgeist se detuvo"))
             # ■ : le fantôme s'efface tout de suite ; « a fini » se lit 2 s avant
-            etat["fin_jusqua"] = maintenant + (SORTIE if raison == "arrete" else DUREE_FIN)
+            etat["fin_jusqua"] = 0.0 if raison == "a_cote" else maintenant + (SORTIE if raison == "arrete" else DUREE_FIN)
             etat["cle_texte"] = etat["cle_boite"] = None
             fermer_boutons(force=True)
             prevenir(False, raison)
         if etat["fin_jusqua"] and maintenant >= etat["fin_jusqua"]:
             etat["fin_jusqua"] = 0.0
+        if not actif and not etat["fin_jusqua"] and not s.demande_en_cours():  # la bulle passe à l'IA qui continue dans le cloud
+            from windows_mcp.pocketgeist import distant as _dc
+
+            _dc.reprendre_la_bulle()
+            actif = s.active()
         visible = actif or s.demande_en_cours() or etat["fin_jusqua"]
-        for c in (cb, ce):  # traversées par les clics de l'IA pendant ses outils
+        for c in (cb, ce, cl):  # traversées par les clics de l'IA pendant ses outils
             if c.hwnd and c.hwnd not in _hwnds:
                 _hwnds.append(c.hwnd)
         if not visible:
@@ -1623,6 +1715,7 @@ def _boucle_tk() -> None:
             etat["pause"] = s.pause
             if sur_pause:
                 threading.Thread(target=sur_pause, args=(s.pause is not None,), daemon=True).start()
+        maj_liste()
         voulus = boutons_voulus()
         if s.pause != etat.get("pause_repli"):  # nouvelle pause (geste, « À toi ») : l'éventail peut se rouvrir
             etat["pause_repli"] = s.pause
@@ -1630,7 +1723,7 @@ def _boucle_tk() -> None:
                 etat["replie"] = False
         from windows_mcp.pocketgeist import tutoriel
 
-        if (s.demande_droit or (s.demande_en_cours() and tutoriel.en_cours) or (s.pause and actif and not etat.get("replie"))) and not etat["ouvert"] and not etat["tirer"] and not ecart["vers"]:
+        if (s.demande_droit or (s.demande_en_cours() and tutoriel.en_cours) or (s.pause and actif and not etat.get("replie"))) and not lt["ouverte"] and not etat["ouvert"] and not etat["tirer"] and not ecart["vers"]:
             ouvrir_boutons()
         elif etat["ouvert"] and not etat["anim"] and (voulus != etat["boutons"] or touche_texte()):
             ouvrir_boutons()
@@ -1661,9 +1754,13 @@ def _boucle_tk() -> None:
                 ignoree("panneau.maj", e)
         etat["fondu"] = opacite < 1
         avancer_glissement()
-        dessiner_bulle(rouge, "", opacite, decalage)
+        dessiner_bulle(rouge, str(len(lt["travaux"])) if len(lt["travaux"]) > 1 else "", opacite, decalage)
         txt, est_etat = texte_courant()
-        montrer_texte(txt, est_etat)
+        if lt["ouverte"]:  # la liste prend la place du texte
+            fi.withdraw()
+            etat["cle_texte"] = etat["cle_boite"] = None
+        else:
+            montrer_texte(txt, est_etat)
         noter_zone()
         surbrillance()
 
@@ -1711,7 +1808,7 @@ def _boucle_tk() -> None:
         except Exception:
             noter("maj : " + traceback.format_exc())
         page_fenetre = _fenetre.page if _fenetre.ouverte() else ""
-        vite = etat["anim"] or su_place["visible"] or etat["tirer"] or etat.get("survol_anim") or etat.get("fondu") or ecart["vers"]
+        vite = etat["anim"] or (lt["ouverte"] and time.monotonic() - lt["a"] < 0.3) or su_place["visible"] or etat["tirer"] or etat.get("survol_anim") or etat.get("fondu") or ecart["vers"]
         racine.after(30 if vite else 100, tour)
 
     racine.after(100, tour)

@@ -188,6 +188,13 @@
         <!-- Pocketgeist : le code de connexion du connecteur, ouvert aussi depuis la page web (pocketgeist://code) -->
         <!-- Pocketgeist : la question de l'IA pendant une séance (ouverte par la bulle) -->
         <activity
+            android:name=".ui.QuestionCloudActivity"
+            android:theme="@style/Theme.Pocketgeist"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+        <activity
             android:name=".ui.QuestionActivity"
             android:theme="@style/Theme.Pocketgeist"
             android:excludeFromRecents="true"

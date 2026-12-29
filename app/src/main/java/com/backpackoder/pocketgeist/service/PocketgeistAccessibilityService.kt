@@ -668,7 +668,7 @@ class PocketgeistAccessibilityService : AccessibilityService(), ConfigManager.Co
                 var currentElement: ElementNode? = null
 
                 if (isInScreen && hasSize) {
-                    val text = node.text?.toString() ?: ""
+                    val text = com.backpackoder.pocketgeist.core.ChampSecret.texte(node)
                     val contentDesc = node.contentDescription?.toString() ?: ""
                     val className = node.className?.toString() ?: ""
                     val viewId = node.viewIdResourceName ?: ""

@@ -148,7 +148,7 @@ class TestPorteDuServeur(unittest.TestCase):
         self.avant = mock.MagicMock()
         for cible, valeur, faux in ((pg.seance, "avant_outil", self.avant), (pg.seance, "annoncer", lambda *a, **k: None),
                                     (pg.seance, "apres_outil", lambda *a, **k: None),
-                                    (pg.seance, "note_personne", lambda *a, **k: "")):
+                                    (pg.seance, "note_personne", lambda *a, **k: ""), (pg.seance, "active", lambda: True)):
             q = mock.patch.object(cible, valeur, faux)
             q.start()
             self.addCleanup(q.stop)
@@ -197,6 +197,24 @@ class TestPorteDuServeur(unittest.TestCase):
         self.assertNotIsInstance(r, Exception)
         self.assertEqual(vus, ["Snapshot"])
         v.assert_called_once()
+
+    def test_en_pause_ou_apres_la_seance_rien_de_lu_ne_part(self):
+        """La pause (ou ■) arrive pendant que l'outil lit : l'IA n'en voit rien (29/12/2026)."""
+        def secret():
+            return types.SimpleNamespace(content=["SECRET"], structured_content={"x": "SECRET"})
+
+        with mock.patch.object(pr, "verifier", return_value=None):
+            for pause, active in (("manuelle", True), (None, False)):
+                with mock.patch.object(pg.seance, "pause", pause), mock.patch.object(pg.seance, "active", lambda a=active: a):
+                    for nom, args in (("Snapshot", {}), ("Screenshot", {}), ("Page", {"action": "lire"})):
+                        r, _ = self.appel(nom, args)
+                        self.assertIsInstance(r, Exception, nom)
+                    r = secret()
+                    self.porte._pg_sans_contenu(False, r)
+                    self.assertNotIn("SECRET", str(vars(r)))
+        r = secret()
+        self.porte._pg_sans_contenu(True, r)
+        self.assertEqual(r.content, ["SECRET"])
 
     def test_liste_sans_outil_inconnu(self):
         def outil(nom):
