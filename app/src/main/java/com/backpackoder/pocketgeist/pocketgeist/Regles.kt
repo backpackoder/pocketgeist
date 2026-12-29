@@ -121,6 +121,12 @@ object Regles {
     /** Mes gestes mettent-ils en pause ? Seulement si l'IA tient l'écran, et jamais pour une séance sur un autre appareil. */
     fun gesteMetEnPause(distant: Boolean, pris: Boolean) = !distant && pris
 
+    /** La personne a mis l'IA en pause (⏸, un toucher, « À toi ») : seul son ▶ y met fin. */
+    fun pauseDeLaPersonne(enPause: Boolean, raison: String?) = enPause && raison in setOf("manuelle", "utilisateur", "ecran", "a_toi")
+
+    /** Une question ne prend pas la place d'une pause : l'IA la posait, la retirait, et la pause avait disparu (29/12/2026). */
+    fun questionPermise(enPause: Boolean, raison: String?) = !enPause || raison == "question"
+
     /** La séance s'est-elle terminée d'elle-même ? Jamais pendant une pause d'arrêt (■ est déjà une fin). */
     fun seanceExpiree(ouverte: Boolean, tacheEnCours: Boolean, silence: Long, enPause: Boolean, raisonPause: String?) =
         ouverte && !tacheEnCours && ((!enPause && silence > SEANCE_EXPIRATION_MS) ||

@@ -252,7 +252,7 @@ def appel_ia(action: str, donnees: dict, navigateur: str = "") -> dict:
         return {"erreur": "Aucun navigateur cloud réglé sur ce PC."}
     if action == "repondre":  # ancien nom : « repondre » est celui des boutons de la bulle
         action = "dire"
-    if not re.fullmatch(r"[a-z_/]{1,40}", action or "") or action in ("suivre", "repondre", "vue/defiler"):
+    if not re.fullmatch(r"[a-z_/]{1,40}", action or "") or action in ("suivre", "repondre", "main", "vue/defiler"):
         return {"erreur": f"Action refusée : {action}"}
     try:
         if copie:
@@ -391,7 +391,7 @@ def _appliquer_etat(r: dict) -> None:
             global pre_accord
             # « Avant que l'IA commence : commencer tout de suite » vaut aussi pour le cloud (26/11/2026) : l'IA n'y
             # touche pas à ce PC, rien ne justifie d'attendre (avant, ce réglage était ignoré pour le cloud)
-            if _pg.R.get("accord") == "rien":
+            if _pg.R.get("accord") == "rien" and not s.redemander and not r.get("redemander"):
                 s.accepter()
                 return
             if time.monotonic() < pre_accord:  # déjà choisi « Dans le cloud » ici

@@ -444,6 +444,7 @@ class ActionDispatcher(
                 if (!pilote.accordAcquis(PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")))
                     return ApiResponse.Error("PAUSE: en attente de l'accord de l'utilisateur")
                 if (pilote.enPause() && pilote.raisonPause == "arret") return ApiResponse.Error("STOPPED: l'utilisateur a arrêté le pilotage")
+                if (!com.backpackoder.pocketgeist.pocketgeist.Regles.questionPermise(pilote.enPause(), pilote.raisonPause)) refusPause()?.let { return it }
                 val texte = params.optString("question").trim()
                 if (texte.isEmpty()) return ApiResponse.Error("Question vide.")
                 val choix = params.optString("choix").split('|').map { it.trim() }.filter { it.isNotEmpty() }

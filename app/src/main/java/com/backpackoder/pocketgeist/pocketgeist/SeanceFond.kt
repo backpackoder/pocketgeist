@@ -39,7 +39,7 @@ object SeanceFond {
         if (id != null && id != session) return "PAUSE: OCCUPE: deux autres IA travaillent déjà sur ce téléphone ; attends que l'une ait fini"
         if (NavigateurFond.occupeParUnAutre(session)) return NavigateurFond.OCCUPE
         if (id == null) {
-            id = session; ia = nom; texte = raison; accord = Pilotage.modeAccord(c) == "rien" && !apresArret; pause = null; texteAToi = ""; permis = emptySet()
+            id = session; ia = nom; texte = raison; accord = Pilotage.modeAccord(c) == "rien" && !Pilotage.apresArret; pause = null; texteAToi = ""; permis = emptySet()
             Journal.note("fond", "demande" to !accord)
             derniere = t; Pilotage.travauxChanges()
         }
@@ -47,7 +47,6 @@ object SeanceFond {
         if (!accord) return Pilotage.ATTENTE_ACCORD + " (il doit toucher la bulle de Pocketgeist et autoriser) ; réessaie dans quelques secondes"
         return refusPause()
     }
-    @Volatile private var apresArret = false
 
     fun refusPause(): String? = when (pause) {
         null -> null
@@ -63,9 +62,9 @@ object SeanceFond {
     fun aToi(t: String) { texteAToi = t.trim().trimEnd('.').take(200); pause = "a_toi"; presence(); Pilotage.travauxChanges() }
 
     // ---- ce que la personne fait dans la bulle ----
-    fun accepter() { if (id == null || accord) return; accord = true; apresArret = false; Journal.note("fond", "accepte" to true); presence(); Pilotage.travauxChanges() }
+    fun accepter() { if (id == null || accord) return; accord = true; Pilotage.apresArret = false; Journal.note("fond", "accepte" to true); presence(); Pilotage.travauxChanges() }
     fun refuser() = renvoyer("refus")
-    fun arreter() { apresArret = true; renvoyer("arret") }
+    fun arreter() { Pilotage.apresArret = true; renvoyer("arret") }
     fun mettreEnPause() { if (accord && pause == null) { pause = "manuelle"; Journal.note("fond", "pause" to true); Pilotage.travauxChanges() } }
     fun reprendre() { if (pause != null) { pause = null; texteAToi = ""; NavigateurFond.relire(); presence(); Journal.note("fond", "pause" to false); Pilotage.travauxChanges() } }
     private fun renvoyer(quoi: String) { val i = id ?: return; ferme = i to (quoi to SystemClock.elapsedRealtime()); finir(quoi) }
@@ -74,6 +73,7 @@ object SeanceFond {
     fun finir(pourquoi: String = "fini") {
         if (id == null) return
         Journal.note("fond", "fin" to pourquoi)
+        if (pause != null) Pilotage.apresArret = true
         vider(); Pilotage.fermerPageFond(); Pilotage.travauxChanges()
     }
     private fun vider() { id = null; accord = false; pause = null; texte = ""; texteAToi = ""; permis = emptySet(); ia = "" }

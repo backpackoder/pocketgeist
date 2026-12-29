@@ -29,6 +29,7 @@ pw = None
 cv = threading.Condition()
 S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces": [], "pause": None, "a_toi": "", "a_toi_zone": None, "a_toi_num": 0, "ecran": [1280, 800, 1], "reponse": None,
      "arret": 0.0, "vu": 0.0, "question": None, "num_question": 0, "reponse_question": None,
+     "redemander": False,  # après ■ ou une séance finie en pause : l'accord n'est plus donné d'office par la bulle
      "reponse_ia": None}  # la réponse de l'IA à ce que la personne lui a écrit : {"num", "texte"} (18/12/2026)
 
 
@@ -85,6 +86,11 @@ def garde(annonce, ia):
             S["arret"] = 0.0
             raise Refus("STOPPED: la personne a arrêté le pilotage. Ne réessaie pas tout seul : parle-lui dans la conversation.")
     annoncer(annonce)
+
+
+def en_pause_voulue():
+    """La séance se termine pendant une pause de la personne : finir puis recommencer ne doit pas la lever."""
+    return S["redemander"] or S["pause"] in ("manuelle", "a_toi")
 
 
 def encore_permis():
@@ -218,6 +224,8 @@ def question(texte, choix, retirer=False):
             return {"reponse": "Question retirée de la bulle."}
         if not texte:
             raise Refus("Question vide.")
+        if S["pause"] not in (None, "question"):   # la poser puis la retirer levait la pause de la personne (29/12/2026)
+            raise Refus("PAUSE: la personne a mis en pause. Rappelle le même outil pour attendre encore.")
         q = S["question"]
         if not (S["pause"] == "question" and q and q["texte"] == texte):
             S["num_question"] += 1
@@ -278,7 +286,7 @@ def repondre_bulle(quoi, par="", texte=None):
     if quoi == "oui":
         S["debut_a"] = time.time()
         tient = bool(S.get("main_personne")) and time.time() - S.get("main_vue", 0) < 60   # la personne se sert du navigateur : l'IA attend
-        changer(etat="accepte", reponse="oui", par=par,  # la séance appartient à l'appareil qui a accepté
+        changer(etat="accepte", reponse="oui", par=par, redemander=False,  # la séance appartient à l'appareil qui a accepté
                 pause="manuelle" if tient else None, pause_main=tient)
     elif quoi == "non":
         changer(etat="libre", reponse="non", raison="")
@@ -298,7 +306,7 @@ def repondre_bulle(quoi, par="", texte=None):
             with cv:
                 S.setdefault("messages", []).append(t)
     elif quoi == "arret":
-        changer(etat="libre", pause=None, a_toi="", arret=time.time(), annonces=[], question=None, messages=[])
+        changer(etat="libre", redemander=True, pause=None, a_toi="", arret=time.time(), annonces=[], question=None, messages=[])
         fin_seance()
 
 
@@ -328,7 +336,7 @@ def suivre(depuis):
         while S["version"] == depuis and time.time() < fin:  # après un redémarrage du serveur, la version repart de 0 : on répond tout de suite
             cv.wait(1)
         S["vu"] = time.time()
-        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "a_toi_num", "ecran", "question", "reponse_ia")} | {"voir": VOIR, "nom": NOM}
+        return {k: S[k] for k in ("version", "etat", "par", "raison", "ia", "annonces", "pause", "a_toi", "a_toi_zone", "a_toi_num", "ecran", "question", "reponse_ia", "redemander")} | {"voir": VOIR, "nom": NOM}
 
 
 # Playwright ne supporte qu'un fil : toutes les actions passent par celui-ci
@@ -1015,10 +1023,13 @@ class Requete(BaseHTTPRequestHandler):
                 noter("bulle_" + str(d.get("quoi")), True)
                 return self.repondre(200, {"ok": True})
             if action == "main":   # Mon cloud : la personne a pris ou rendu la main sur sa page
+                # rendre la main lève la pause : seulement Mon cloud, qui l'écrit dans l'en-tête (une IA ne choisit que le corps)
+                if not d.get("depuis") and self.headers.get("X-Pocketgeist-Main") != "rendue":
+                    raise Refus("Action réservée à la personne : main.")
                 main_personne(d.get("depuis") or None)
                 return self.repondre(200, {"ok": True})
             if action == "terminer":
-                changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None, messages=[])
+                changer(etat="libre", redemander=en_pause_voulue(), pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None, messages=[])
                 fin_seance()
                 noter(action, True)
                 return self.repondre(200, {"ok": True})
@@ -1086,7 +1097,7 @@ class Requete(BaseHTTPRequestHandler):
                 noter(action, True)
                 return self.repondre(200, {"nom": nom, "taille": len(contenu), "sha256": empreinte,
                                            "contenu": base64.b64encode(contenu).decode()})
-            if action == "question" and S["etat"] == "accepte":  # pendant la séance : la pause d'une question ne bloque pas sa propre attente
+            if action == "question" and S["etat"] == "accepte" and (d.get("retirer") or S["pause"] in (None, "question")):  # pendant la séance : la pause d'une question ne bloque pas sa propre attente
                 S["derniere"] = time.time()
                 res = question(d.get("question"), d.get("choix"), bool(d.get("retirer")))
                 S["derniere"] = time.time()
@@ -1163,7 +1174,7 @@ def veilleur():
             silence = time.time() - S.get("derniere", time.time())
             # 3 min sans signe de vie ; 10 min pendant une pause qui attend la personne (l'IA qui attend rappelle son outil)
             if S["etat"] == "accepte" and ((not S["pause"] and silence > 180) or (S["pause"] and S["pause"] != "arret" and silence > 600)):
-                changer(etat="libre", pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None)
+                changer(etat="libre", redemander=en_pause_voulue(), pause=None, a_toi="", raison="", annonces=[], arret=0.0, question=None)
                 fin_seance()
                 noter("expiration", True)
             if not fil_ouvrier.is_alive():

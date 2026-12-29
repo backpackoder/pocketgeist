@@ -407,8 +407,8 @@ class ControlToolGate(Middleware):
             raise ToolError("PAUSE: la personne a mis en pause pendant la lecture : rien ne t'est montré. Rappelle le même outil pour attendre ▶.")
         from mcp.types import TextContent
 
-        resultat.content = [TextContent(type="text", text="L'action est faite, ne la refais pas. La personne a mis en pause : la page ne "
-                                        "t'est pas montrée. Relis-la quand elle aura repris.")]
+        resultat.content = [TextContent(type="text", text="L'action est faite, ne la refais pas. La personne a mis en pause : le "
+                                        "résultat ne t'est pas montré. Regarde où en sont les choses quand elle aura repris.")]
         if getattr(resultat, "structured_content", None) is not None:
             resultat.structured_content = None
 

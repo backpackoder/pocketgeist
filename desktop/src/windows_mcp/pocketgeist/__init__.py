@@ -330,6 +330,7 @@ class Seance:
         self.a_toi_element = ""
         # question de l'IA (16/11/2026) : la séance attend ma réponse, donnée dans la page « Question » de la fenêtre
         self.humain_depuis = False      # la personne a cliqué, tapé ou repris depuis le dernier outil de l'IA
+        self.redemander = False         # la prochaine séance attend ✓, même en « commencer tout de suite »
         self.relire = False             # reprise après une pause : l'IA relit l'écran avant son prochain geste (26/11/2026)
         self.messages_a_donner: list[str] = []  # ce que la personne écrit à l'IA, pas encore remis (prendre_messages)
         self.attentes = 0               # outils de l'IA qui attendent la personne en ce moment (accord, ▶, réponse) :
@@ -617,7 +618,7 @@ class Seance:
                     self.pilote = None
                     raise Refus("REFUSED: l'utilisateur vient de refuser / the user declined. Ne réessaie pas tout "
                                 "seul : parle-lui dans la conversation.")
-                mode = R.get("accord", "demander")
+                mode = "demander" if self.redemander else R.get("accord", "demander")
                 if mode == "rien":
                     return self._ouvrir()
                 self._reponse = None
@@ -721,6 +722,7 @@ class Seance:
             self._reponse = None
             self.raison_demande = ""
             self._accord = True
+            self.redemander = False
             self.pause = None
             self.fin = ""
             self.annonces = []
@@ -1237,6 +1239,10 @@ class Seance:
             avait = self._accord
             if raison == "arrete":
                 self.arret_a = time.monotonic()
+            # après ■, ou une séance finie pendant une pause de la personne : la suivante redemande son accord, quel que soit le
+            # réglage (l'IA repartait seule au bout de 5 s, ou en finissant puis en recommençant ; 29/12/2026)
+            if raison == "arrete" or (avait and self.pause in ("utilisateur", "ecran", "manuelle", "a_toi")):
+                self.redemander = True
             if avait:
                 self.fin = raison
                 self.relire = self.pause_pour_ecrire = False  # une nouvelle séance repart de zéro

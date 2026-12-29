@@ -187,4 +187,25 @@ class ReglesTest {
         val y = Regles.placeApresRotation(1500, 2400, 1080, 168)
         assertEquals(612, y); assertEquals(912, Regles.placeApresRotation(9999, 2400, 1080, 168))
     }
+
+    @Test
+    fun uneQuestionNeRemplacePasUnePause() {
+        for (p in listOf("manuelle", "utilisateur", "ecran", "a_toi")) {
+            assertFalse(p, Regles.questionPermise(true, p))
+            assertTrue(p, Regles.pauseDeLaPersonne(true, p))
+        }
+        assertTrue(Regles.questionPermise(false, null)); assertTrue(Regles.questionPermise(true, "question"))
+        assertFalse(Regles.pauseDeLaPersonne(true, "question")); assertFalse(Regles.pauseDeLaPersonne(false, "manuelle"))
+    }
+
+    /** « main » rend la main à la place de la personne et lève sa pause ; « suivre » et « repondre » sont ceux de la bulle. */
+    @Test
+    fun lesGestesDeLaPersonneSontRefusesALIA() {
+        val c = io.mockk.mockk<android.content.Context>()
+        val p = io.mockk.mockk<android.content.SharedPreferences>()
+        io.mockk.every { c.getSharedPreferences(any(), any()) } returns p
+        io.mockk.every { p.getString(any(), any()) } returns "http://127.0.0.1:9"
+        for (a in listOf("main", "suivre", "vue/defiler"))
+            assertTrue(a, Distant.appelIA(c, a, org.json.JSONObject()).optString("erreur").startsWith("Action refusée"))
+    }
 }

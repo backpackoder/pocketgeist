@@ -185,7 +185,7 @@ object Distant {
             return JSONObject().put("erreur", "Navigateur inconnu : $navigateur (action « navigateurs » pour la liste)")
         if (copie && !MonCloud.relie(c)) return JSONObject().put("erreur", "Ce téléphone n'est pas relié à Mon cloud : seul le navigateur principal est joignable.")
         if (!copie && adresse(c).isBlank()) return JSONObject().put("erreur", "Aucun navigateur cloud réglé sur ce téléphone.")
-        if (!action.matches(Regex("[a-z_/]{1,40}")) || action in setOf("suivre", "repondre", "vue/defiler"))
+        if (!action.matches(Regex("[a-z_/]{1,40}")) || action in RESERVEES)
             return JSONObject().put("erreur", "Action refusée : $action")
         if (copie) allumerCopie(c, navigateur)?.let { return it }
         val base = if (copie) MonCloud.adresse(c).trimEnd('/') + "/distant-" + navigateur else adresse(c)
@@ -207,6 +207,9 @@ object Distant {
             return JSONObject().put("erreur", "Navigateur cloud injoignable : " + (e.message ?: e.javaClass.simpleName))
         } finally { x.disconnect() }
     }
+
+    /** Les gestes de la personne et de sa bulle : jamais une IA (« main » rendait la main à sa place et levait la pause, 29/12/2026). */
+    internal val RESERVEES = setOf("suivre", "repondre", "main", "vue/defiler")
 
     /** Une requête à la page Mon cloud, avec le jeton du cloud ; sans corps : GET. */
     private fun monCloud(c: Context, chemin: String, corps: JSONObject?, delai: Int = 20_000): JSONObject {
@@ -364,7 +367,7 @@ object Distant {
             "demande" -> {
                 enSeance = true; annoncesVues = emptyList(); Pilotage.demandeDistante(c, r.optString("raison"), r.optString("ia"))
                 // « Avant que l'IA commence : commencer tout de suite » vaut aussi pour le cloud (26/11/2026) : rien n'est fait ici
-                if (Pilotage.modeAccord(c) == "rien") { Pilotage.accepterAccord(); return }
+                if (Pilotage.modeAccord(c) == "rien" && !Pilotage.apresArret && !r.optBoolean("redemander")) { Pilotage.accepterAccord(); return }
                 // j'ai déjà choisi « Via l'appli » ici : accepté d'office, et le navigateur s'ouvre
                 if (android.os.SystemClock.elapsedRealtime() < preAccord) { preAccord = 0L; Pilotage.accepterAccord(); Pilotage.ouvrirVue() }
             }

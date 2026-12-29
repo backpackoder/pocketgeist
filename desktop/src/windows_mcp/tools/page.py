@@ -115,7 +115,9 @@ def register(mcp, *, get_desktop, get_analytics):
         if protections.appli_interdite(programme):
             return (f"APPLI_PROTEGEE: {programme} est interdite à l'IA (réglage de la personne). Si tu en as vraiment "
                     f"besoin, propose de l'autoriser (outil Autoriser, reglage=appli:{programme}).")
-        if action in ("cliquer", "ecrire", "script") and getattr(_pg.seance, "relire", False):
+        # sans numéro d'onglet, ouvrir, retour et fermer visent l'onglet affiché : peut-être celui que la personne vient d'ouvrir
+        vise_l_affiche = not onglet and (action in ("retour", "fermer_onglet") or (action == "ouvrir" and not nouvel_onglet))
+        if (action in ("cliquer", "ecrire", "script") or vise_l_affiche) and getattr(_pg.seance, "relire", False):
             return ("RELIS: la séance reprend après une pause pendant laquelle la personne a pu tout changer. Relis la "
                     "page (action lire) et repars de ce que tu vois, pas de ton étape d'avant.")
         if action in ("lire", "texte", "onglets"):

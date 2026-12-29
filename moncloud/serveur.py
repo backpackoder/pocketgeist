@@ -514,7 +514,8 @@ def dire_la_main(app):
     hote, port = DISTANTS[app][1:] if app in DISTANTS else (ECRAN_HOTE, DISTANT_PORT)
     try:
         c = http.client.HTTPConnection(hote, port, timeout=3)
-        c.request("POST", "/main", json.dumps({"depuis": depuis}), {"Authorization": "Bearer " + JETON, "Content-Type": "application/json"})
+        c.request("POST", "/main", json.dumps({"depuis": depuis}), {"Authorization": "Bearer " + JETON, "Content-Type": "application/json",
+                                                                      "X-Pocketgeist-Main": "prise" if depuis else "rendue"})
         if c.getresponse().status == 200:
             MAIN_DITE[app] = depuis
         c.close()

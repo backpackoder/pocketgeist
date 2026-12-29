@@ -117,6 +117,41 @@ class Protections(unittest.TestCase):
         self.assertEqual(S.S["messages"], [])
         S.changer(etat="libre")
 
+    def test_une_ia_ne_rend_pas_la_main_a_la_place_de_la_personne(self):
+        """« main » passe par les mêmes adresses que les actions de l'IA : sans l'en-tête de Mon cloud, la pause reste (29/12/2026)."""
+        import http.client, json, threading
+        from http.server import ThreadingHTTPServer
+        self.addCleanup(lambda: S.changer(etat="libre", pause=None, arret=0.0, main_personne=None, pause_main=False))
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), S.Requete)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+
+        def main(corps, **entetes):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c.request("POST", "/main", json.dumps(corps), {"Authorization": "Bearer essai", **entetes})
+            return c.getresponse().status
+
+        with mock.patch.object(S, "JETONS", ["essai"]), mock.patch.object(S, "noter"):
+            S.changer(etat="accepte", pause=None, arret=0.0)
+            self.assertEqual(main({"depuis": 100}), 200)   # prendre la main met toujours en pause, même d'un Mon cloud plus ancien
+            self.assertEqual(main({}), 403)
+            self.assertEqual(S.S["pause"], "manuelle")
+            self.assertEqual(main({"depuis": None}, **{"X-Pocketgeist-Main": "rendue"}), 200)
+            self.assertIsNone(S.S["pause"])
+
+    def test_l_ia_ne_leve_pas_la_pause_par_une_question_ni_en_recommencant(self):
+        self.addCleanup(lambda: S.changer(etat="libre", pause=None, arret=0.0, redemander=False, question=None))
+        S.changer(etat="accepte", pause="manuelle", arret=0.0)
+        with self.assertRaises(S.Refus):
+            S.question("Rouge ou bleu ?", [])
+        S.question("", [], retirer=True)
+        self.assertEqual(S.S["pause"], "manuelle")
+        self.assertTrue(S.en_pause_voulue())   # « terminer » maintenant : la prochaine demande n'est plus acceptée d'office
+        S.changer(etat="demande", redemander=True, pause=None)
+        self.assertTrue(S.suivre(-1)["redemander"])
+        S.repondre_bulle("oui")
+        self.assertFalse(S.S["redemander"])
+
     def test_la_main_de_la_personne_met_l_ia_en_pause(self):
         self.addCleanup(lambda: S.changer(etat="libre", pause=None, arret=0.0, main_personne=None, pause_main=False))
         S.changer(etat="accepte", pause=None, arret=0.0)

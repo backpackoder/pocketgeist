@@ -156,7 +156,7 @@ object Pilotage {
     const val ATTENTE_ACCORD = "PAUSE: en attente de l'accord de l'utilisateur"
     /** null = l'IA peut agir ; sinon le message à lui renvoyer (« PAUSE: … » : elle attend et réessaie). */
     /** ■ Arrêter a été touché : la prochaine séance redemande l'accord, même en mode « tout de suite » ou « compte à rebours ». */
-    @Volatile private var apresArret = false
+    @Volatile internal var apresArret = false   // aussi après une séance finie pendant une pause de la personne (29/12/2026)
     private fun idExterne(session: String) = session.ifBlank { "?" }.let { if (it == "distant" || it == Tutoriel.SESSION) "ia-$it" else it }
 
     // ---- Plusieurs IA en même temps (29/12/2026) : une à l'écran, une dans le navigateur en arrière-plan, d'autres dans le cloud
@@ -1506,6 +1506,8 @@ object Pilotage {
     fun fermerSeance(expiree: Boolean = false, silencieuse: Boolean = false) {
         finDeSeance = if (raisonPause == "arret") "arret" else if (expiree) "expire" else "fini"
         if (seanceOuverte) Journal.note("fin_seance")
+        // finir puis recommencer ne lève pas sa pause : la prochaine séance lui redemande son accord, quel que soit le réglage
+        if (!silencieuse && Regles.pauseDeLaPersonne(enPause(), raisonPause)) apresArret = true
         relire = false; pausePourEcrire = false // une nouvelle séance repart de zéro
         ecranUtilise = false
         if (!SeanceFond.actif()) principal.post { if (!SeanceFond.actif()) NavigateurFond.finDeSeance() } // la page peut être à l'autre IA

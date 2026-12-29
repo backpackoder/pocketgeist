@@ -1881,7 +1881,7 @@ wheels = [
 
 [[package]]
 name = "windows-mcp"
-version = "0.8.8+pocketgeist.163"
+version = "0.8.8+pocketgeist.164"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },

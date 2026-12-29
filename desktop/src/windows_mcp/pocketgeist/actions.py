@@ -205,6 +205,67 @@ def _chemins_permis(c: str) -> bool:
     return True
 
 
+# commandes qui prennent un fichier ou un dossier ; celles qui en listent
+_LISTE = {"dir", "ls", "gci", "gi", "gp", "get-childitem", "get-item", "get-itemproperty", "get-itempropertyvalue", "get-acl"}
+_NATIVES = {"ipconfig", "systeminfo", "tasklist", "findstr", "where.exe", "whoami", "hostname"}
+_FILTRES = {"findstr", "sls", "select-string"}   # après un « | », leur premier mot est le texte cherché
+_VALEURS = {"-filter", "-include", "-exclude", "-pattern", "-depth", "-first", "-last", "-tail", "-totalcount", "-head",
+            "-encoding"}
+
+
+def _relatifs_permis(c: str) -> bool:
+    """Un chemin sans lecteur part du dossier de la personne : « .\\.ssh\\cle » ou « AppData\\x » sortaient des dossiers permis
+    (audit du 29/12/2026). Et le contenu ne se lit que dans un dossier permis cité : « gci -r | gc » lirait tout."""
+    d = _developper(c)
+    liste_sans_dossier = False
+    contenu = False
+    for i, morceau in enumerate(_re.split(r"[;|&\n]+", d)):
+        mots = [m.strip("'\"") for m in _re.findall(r"'[^']*'|\"[^\"]*\"|[^\s,]+", morceau)]
+        if not mots:
+            continue
+        cmd, dossiers, saute, texte = mots[0], 0, False, False
+        lit = bool(_LIT_FICHIER.search(cmd))
+        contenu = contenu or (lit and cmd != "findstr")
+        for m in mots[1:]:
+            if saute:
+                saute = False
+                continue
+            if m.startswith("-"):
+                saute = m in _VALEURS
+                if "\\" in m or ":." in m:
+                    return False
+                continue
+            if cmd in _NATIVES and _re.fullmatch(r"\\[a-z?]{1,12}(:[^\\]*)?", m):
+                if cmd == "findstr" and _re.match(r"\\[fgd]:", m):
+                    return False   # une liste de fichiers lue dans un fichier
+                continue
+            if _re.match(r"[a-z]:\\", m):   # vérifié par _chemins_permis
+                dossiers += 1
+                continue
+            if m in (".", ".\\"):
+                continue
+            if lit and "$" in m:
+                return False
+            relatif = m[2:] if m.startswith(".\\") else m
+            if "\\" in m or (m.startswith(".") and len(m) > 1):
+                if relatif.split("\\", 1)[0] not in _DOSSIERS_PERMIS:
+                    return False
+                dossiers += 1
+            elif lit and cmd in _FILTRES and i and not texte:
+                texte = True
+            elif m in _DOSSIERS_PERMIS:
+                dossiers += 1
+            elif lit or (cmd in _LISTE and (m == "appdata" or _LIT_FICHIER.search(d))):
+                return False
+        if cmd in _LISTE and not dossiers:
+            if any(m.startswith("-r") or m.startswith("-dep") for m in mots[1:]):
+                return False
+            liste_sans_dossier = True
+        if lit and not dossiers and not i:
+            return False
+    return not (contenu and liste_sans_dossier)
+
+
 # lire le CONTENU d'un fichier (01/12/2026) : l'IA pourrait le recopier ailleurs sur une consigne cachée ; sans le droit
 # fichiers_lire, la commande attend le ▶ de la personne, qui la voit en entier
 _LIT_FICHIER = _re.compile(r"(?<![\w-])(get-content|gc|cat|type|more|select-string|sls|import-csv|import-clixml|"
@@ -222,7 +283,7 @@ def lecture(commande: str) -> bool:
     c = (commande or "").lower()
     if _CONTROLE.search(c) or _LECTEURS_PS.search(c) or touche_pocketgeist(c):
         return False
-    if _RESEAU.search(c) or not _chemins_permis(c):
+    if _RESEAU.search(c) or not _chemins_permis(c) or not _relatifs_permis(c):
         return False
     # parenthèses, « :: », accent grave, bloc qui ne commence pas par une variable : du code peut s'y cacher
     if dangereuse(c) or _re.search(r"[(`]|::|\{\s*[^$\s}]|ipconfig\s+/(release|renew|flushdns)", c):
@@ -326,6 +387,9 @@ def executer_commande(commande: str, delai: int = 60) -> str:
             return f.read().decode("utf-8", "replace")
 
         texte_sortie, texte_erreurs = lire(sortie), lire(erreurs)
+    if not coupe and _pg.seance.pause is not None:   # ⏸ pendant qu'elle tournait : elle a pu lire l'écran ou un fichier de la personne
+        return (f"Code de sortie {p.returncode}\nPAUSE: la commande est finie, ne la relance pas pour rien. La personne a mis en pause "
+                "pendant qu'elle tournait : ce qu'elle a affiché ne t'est pas montré.")
     resultat = (texte_sortie + (("\n[erreurs]\n" + texte_erreurs) if texte_erreurs.strip() else "")).strip() or "(rien)"
     if len(resultat) > 20000:
         resultat = resultat[:20000] + "\n… (coupé)"

@@ -258,6 +258,19 @@ class TestLecture(unittest.TestCase):
                   "Get-WSManInstance x", "Test-ComputerSecureChannel"):
             self.assertFalse(actions.lecture(c), repr(c))
 
+    def test_chemin_relatif_hors_des_dossiers_permis(self):
+        """Sans lecteur, un chemin part du dossier de la personne : ses clés et ses mots de passe enregistrés y sont."""
+        for c in ("gc .\\.aws\\credentials", "gc .git-credentials", "gc AppData/Local/x/y.txt", "dir AppData", "dir AppData\\Roaming",
+                  "gc '.ssh\\id'", "gc \".git-credentials\"", "gc -Path:.ssh\\id", "gc -Path .git-credentials", "gci -r -fo | gc",
+                  "gci | gc", "gci -Recurse", "gci . | sls motdepasse", "gc \\Windows\\win.ini", "dir \\Windows", "gc secret.txt",
+                  "gci .* | gc", "echo x | findstr x .netrc", "echo x | findstr /g:liste.txt", "tasklist | findstr x secret.txt",
+                  "Get-FileHash .netrc", "gci secret.txt | gc", "gc ~\\.netrc"):
+            self.assertFalse(actions.lecture(c), repr(c))
+        for c in ("gc Documents\\a.txt", "gc .\\Documents\\a.txt", "gci Documents -Recurse -Filter *.pdf", "gci ~\\Documents | sls facture",
+                  "tasklist | findstr chrome", "ipconfig /all", "ipconfig | findstr /i ipv4", "dir | sort Name", "gc ~\\Documents\\a.txt -Tail 5",
+                  "Get-Process | where {$_.cpu -gt 5} | select name"):
+            self.assertTrue(actions.lecture(c), repr(c))
+
     def test_vraies_lectures(self):
         for c in ("Get-Date", "Get-Process", "dir", "gci ~\\Documents", "gci C:/Users/moi/Documents/x",
                   "Get-ChildItem ~\\Documents\\*.pdf", "Test-Path ~\\Documents\\a.txt", "Resolve-Path ~\\Documents",
