@@ -34,6 +34,8 @@ S = {"version": 0, "par": "", "etat": "libre", "raison": "", "ia": "", "annonces
 
 def changer(**kw):
     with cv:
+        if "pause" in kw or "etat" in kw:
+            S["copie_ia"] = False   # la personne a pu copier autre chose
         S.update(kw)
         S["version"] += 1
         cv.notify_all()
@@ -222,7 +224,7 @@ def question(texte, choix, retirer=False):
             if isinstance(choix, str):
                 choix = choix.split("|")
             choix = [str(c).strip()[:80] for c in (choix or []) if str(c).strip()][:6]
-            S.update(pause="question", reponse_question=None,
+            S.update(pause="question", reponse_question=None, copie_ia=False,
                      question={"num": S["num_question"], "texte": texte, "choix": list(dict.fromkeys(choix))})
             S["version"] += 1; cv.notify_all()
         fin = time.time() + ATTENTE
@@ -306,6 +308,7 @@ def main_personne(depuis):
     with cv:
         avant, S["main_personne"], S["main_vue"] = S.get("main_personne"), depuis, time.time()
         if depuis and depuis != avant:
+            S["copie_ia"] = False
             if S["etat"] == "accepte" and not S["pause"]:
                 S.update(pause="manuelle", pause_main=True)
         elif not depuis and S.get("pause_main"):
@@ -730,6 +733,17 @@ def decrire(action, d, p):
         return ""
 
 
+def verifier_presse_papiers(nom, actif_secret):
+    """Coller ce que la personne a copié (un mot de passe, un code…) reviendrait à le lire à l'écran (29/12/2026). L'IA colle
+    seulement ce qu'elle vient de copier elle-même ; dans un champ de mot de passe (droit déjà vérifié), rien ne se lit."""
+    *avec, touche = nom.split("+")
+    colle = touche.lower() == "v" and ({"Control", "Meta"} & set(avec)) or touche == "Insert" and "Shift" in avec
+    if colle and not S.get("copie_ia") and not actif_secret:
+        raise Refus("PRESSE_PAPIERS: le presse-papiers contient peut-être ce que la personne a copié (un mot de passe, un code…) : tu ne "
+                    "le colles pas. Pour écrire un texte : ecrire ou taper. Pour copier puis coller, copie d'abord toi-même "
+                    "(Control+c). Si c'est ce qu'elle a copié qu'il faut coller, demande-lui de le faire (À toi).")
+
+
 def faire(action, d):
     p = page()
     if etat.get("onglets_avant") is None:  # premier geste de la séance : les onglets d'avant resteront à la fin
@@ -821,7 +835,10 @@ def faire(action, d):
             raise Refus("MOT_DE_PASSE: taper un mot de passe est réservé à la personne (À toi).")
         if fin in ("Enter", "Return") and "Shift" not in nom.split("+") or fin in ("Space", " "):
             verifier_entree(p, r, espace=fin in ("Space", " "))
+        verifier_presse_papiers(nom, mot_de_passe(element_actif(p)))
         p.keyboard.press(nom)
+        if fin.lower() in ("c", "x") and {"Control", "Meta"} & set(nom.split("+")[:-1]):
+            S["copie_ia"] = True
         try:
             p.wait_for_load_state("domcontentloaded", timeout=8000)
         except Exception:

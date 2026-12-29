@@ -2078,7 +2078,20 @@ def GetClipboardText() -> str:
     return ""
 
 
-def SetClipboardText(text: str) -> bool:
+# lus par Windows et par les gestionnaires de presse-papiers : ni historique (Win+V), ni envoi vers les autres appareils
+_HORS_HISTORIQUE = ("ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard")
+
+
+def _marquer_hors_historique() -> None:
+    """Presse-papiers ouvert : chaque marque est un nombre 0 sur 4 octets."""
+    for nom in _HORS_HISTORIQUE:
+        numero = ctypes.windll.user32.RegisterClipboardFormatW(ctypes.c_wchar_p(nom))
+        h = ctypes.windll.kernel32.GlobalAlloc(0x42, 4)  # GMEM_MOVEABLE | GMEM_ZEROINIT
+        if numero and h and not ctypes.windll.user32.SetClipboardData(ctypes.c_uint(numero), ctypes.c_void_p(h)):
+            ctypes.windll.kernel32.GlobalFree(ctypes.c_void_p(h))
+
+
+def SetClipboardText(text: str, hors_historique: bool = False) -> bool:
     """
     Return bool, True if succeed otherwise False.
     """
@@ -2109,6 +2122,8 @@ def SetClipboardText(text: str) -> bool:
                 ret = True
             else:
                 ctypes.windll.kernel32.GlobalFree(ctypes.c_void_p(hClipboardData))
+            if hors_historique:
+                _marquer_hors_historique()
             ctypes.windll.user32.CloseClipboard()
     return ret
 

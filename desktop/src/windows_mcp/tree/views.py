@@ -310,7 +310,8 @@ def est_secret(node) -> bool:
     """Champ de mot de passe, même affiché en clair. Dans le doute (le champ ne répond pas) : oui."""
     try:
         # 50004 : champ de saisie (une page « Mot de passe oublié » n'est pas un mot de passe)
-        return bool(node.CachedIsPassword) or getattr(node, 'CachedControlType', 50004) == 50004 and nom_secret(getattr(node, 'CachedName', None))
+        return bool(node.CachedIsPassword) or getattr(node, 'CachedControlType', 50004) == 50004 and (
+            nom_secret(getattr(node, 'CachedName', None)) or nom_secret(getattr(node, 'CachedAutomationId', None)))
     except Exception:
         return True
 

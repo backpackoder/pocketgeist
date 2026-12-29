@@ -174,3 +174,12 @@ class TestDegradedLatch:
         result, name = capture(None, backend="dxcam")
         assert name == "pillow", "should fall back to the last resort, not return junk"
         assert _is_usable_capture(result)
+
+
+def test_backend_missing_a_module_falls_through(registry):
+    """29/12/2026 : dxcam charge OpenCV au premier essai ; absent, la capture passe à la méthode suivante."""
+    casse = FakeBackend("dxcam", 10, raises=ModuleNotFoundError("cv2"))
+    registry(casse, FakeBackend("pillow", 100, result=good_image()))
+    assert capture(None, backend="auto")[1] == "pillow"
+    assert capture(None, backend="auto")[1] == "pillow"
+    assert casse.calls == 1

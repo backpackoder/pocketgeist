@@ -361,7 +361,7 @@ def ecrire(texte: str) -> None:
     if not texte:
         return
     if len(texte) > 20 or not texte.isascii():   # long ou accentué : par le presse-papiers (fiable, comme l'outil Type)
-        uia.SetClipboardText(texte)
+        uia.SetClipboardText(texte, hors_historique=True)
         uia.SendKeys(sendkeys_de_raccourci("ctrl+v"), interval=0.01, waitTime=0.05)
     else:
         uia.SendKeys("".join("{" + c + "}" if c in "{}+^%~()[]" else c for c in texte), interval=0.01, waitTime=0.02)

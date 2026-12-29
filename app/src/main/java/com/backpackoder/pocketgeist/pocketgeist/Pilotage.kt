@@ -1162,6 +1162,26 @@ object Pilotage {
         } catch (_: Exception) { null }
     }
 
+    /** Le geste appuierait sur « Coller » : le libellé, ou null. */
+    fun gesteColler(service: AccessibilityService?, action: String, p: org.json.JSONObject, traits: List<List<Pair<Int, Int>>>): String? {
+        val s = service ?: return null
+        fun de(n: android.view.accessibility.AccessibilityNodeInfo): String? = libellesDe(n).firstOrNull { Regles.libelleColler(it) }
+        return try {
+            when (action) {
+                "click" -> {
+                    val n = ActionsDirectes.trouver(s, p.optString("text").ifBlank { null }, p.optString("id").ifBlank { null })
+                    if (n != null) de(n) else p.optString("text").trim().takeIf { Regles.libelleColler(it) }
+                }
+                "tap" -> {
+                    val x = p.optInt("x", -1); val y = p.optInt("y", -1)
+                    ActionsDirectes.noeudSousPoint(s, x, y)?.let { de(it) } ?: texteSousPoint(s, x, y)?.trim()?.takeIf { Regles.libelleColler(it) }
+                }
+                "swipe", "gesture" -> traitsSur(s, traits) { _, n -> de(n) }
+                else -> null
+            }
+        } catch (_: Exception) { null }
+    }
+
     /** Un glissement qui commence et finit sur le même bouton sensible l'actionne aussi (le doigt se lève dessus). */
     fun traitsSensibles(service: AccessibilityService?, traits: List<List<Pair<Int, Int>>>): String? =
         traitsSur(service, traits) { s, n -> libelleSensibleDe(s, n) }

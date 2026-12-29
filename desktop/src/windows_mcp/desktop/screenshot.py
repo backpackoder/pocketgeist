@@ -349,7 +349,11 @@ def capture(
             continue
         try:
             image = inst.capture(capture_rect)
-        except (OSError, RuntimeError, ValueError, IndexError, COMError):
+        except Exception as exc:
+            # Pocketgeist (29/12/2026) : dxcam charge OpenCV au premier essai, et l'installation ne l'a pas : la capture d'une
+            # partie de l'écran échouait toujours au lieu de passer à la méthode suivante
+            if isinstance(exc, ImportError):
+                _degraded_backends.add(inst.name)
             logger.warning(
                 "Screenshot backend '%s' failed; trying next backend",
                 inst.name,

@@ -18,6 +18,7 @@ from windows_mcp.desktop.control import get_controller
 from windows_mcp.desktop import flash_overlay
 from windows_mcp.infrastructure import safe_get
 from windows_mcp.desktop import control_overlay
+from windows_mcp.desktop import masque
 from urllib.parse import urljoin
 from locale import getpreferredencoding
 from typing import Literal
@@ -930,7 +931,7 @@ class Desktop:
             prior = uia.GetClipboardText()
         except Exception:
             pass
-        uia.SetClipboardText(text)
+        uia.SetClipboardText(text, hors_historique=True)
         # Tiny pause so the OS clipboard write settles before Ctrl+V reads.
         sleep(0.05)
         try:
@@ -942,7 +943,8 @@ class Desktop:
             if prior is not None:
                 try:
                     if uia.GetClipboardText() == text:
-                        uia.SetClipboardText(prior)
+                        # ce que la personne avait copié (peut-être un mot de passe) n'entre pas dans l'historique (Win+V)
+                        uia.SetClipboardText(prior, hors_historique=True)
                 except Exception:
                     pass
 
@@ -1472,6 +1474,12 @@ class Desktop:
             restored = True
         finally:
             controller.resume_after_capture(capture_generation, restored=restored)
+        # les mots de passe à l'écran, même affichés en clair par un site, sont noircis (29/12/2026)
+        if capture_rect is not None:
+            origine = (capture_rect.left, capture_rect.top)
+        else:
+            origine = tuple(uia.GetVirtualScreenRect()[:2])
+        image = masque.masquer(image, origine)
         flash_overlay.show_capture_flash(capture_rect)
         return image
 

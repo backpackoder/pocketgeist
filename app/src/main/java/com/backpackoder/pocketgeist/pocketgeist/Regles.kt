@@ -35,6 +35,12 @@ object Regles {
      *  (01/12/2026 : ces boutons demandent l'accord de la personne, droit envoi_ia). Mêmes mots sur le PC et dans le cloud. */
     fun libelleSensible(texte: String?): Boolean = texte != null && MOTS_SENSIBLES.matches(normaliser(texte))
 
+    /** « Coller » : ce que la personne a copié (un mot de passe, un code…) arrive à l'écran, où l'IA le lirait (29/12/2026). */
+    private val MOTS_COLLER = Regex("^(coller|paste|pegar)( .*)?$", RegexOption.IGNORE_CASE)
+    fun libelleColler(texte: String?): Boolean = texte != null && MOTS_COLLER.matches(normaliser(texte))
+    /** Couper, copier, coller au clavier (KEYCODE_CUT, COPY, PASTE) : le presse-papiers est lu ou remplacé. */
+    val TOUCHES_PRESSE_PAPIERS: Set<Int> = setOf(277, 278, 279)
+
     /** « Confirmer », « Valider »… : sensibles seulement sur un écran de paiement ou de virement (voir ecranDePaiement). */
     private val MOTS_CONFIRMER = Regex("^(confirmer|valider|confirm|validate|confirmar|validar)( .*)?$", RegexOption.IGNORE_CASE)
     private val ECRAN_PAIEMENT = Regex("(\\d[\\s\\u00a0\\u202f]?(€|\\$|£))|((€|\\$|£)[\\s\\u00a0\\u202f]?\\d)|\\b(\\d+([.,]\\d{2})?[\\s\\u00a0\\u202f]?(eur|usd|gbp|chf))\\b|" +

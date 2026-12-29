@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import ctypes
+import re as _re
 from ctypes import wintypes
 
 from windows_mcp import pocketgeist as _pg
@@ -127,6 +128,61 @@ def _touches(touches: str) -> set[str]:
     return {"win" if k in ALIAS_WIN else k for k in touches.split("+") if k}
 
 
+# ce que la personne a copié ne se lit pas : le coller à l'écran revenait à le lire (29/12/2026)
+COLLER_REFUSE = (
+    "PRESSE_PAPIERS: le presse-papiers contient ce que la personne a copié (peut-être un mot de passe ou un code) : tu ne le "
+    "colles pas et tu n'ouvres pas son historique. Pour écrire un texte, utilise l'outil Type ; pour copier puis coller, "
+    "copie d'abord toi-même (ctrl+c) ; si c'est bien ce qu'elle a copié qu'il faut coller, demande-lui de le faire (outil AToi).")
+
+
+def _colle(cles: set[str]) -> bool:
+    return "v" in cles and bool(cles & {"ctrl", "control", "win"}) or bool(cles & {"insert", "ins"}) and "shift" in cles
+
+
+_presse_ia: int | None = None  # le numéro du presse-papiers quand c'est l'IA qui l'a rempli
+
+
+MOTS_COLLER = _re.compile(r"^(coller|paste|pegar)(\s[\s\S]*)?$", _re.IGNORECASE)
+
+
+def _bouton_coller(x: int, y: int) -> bool:
+    c = _controle(x, y)
+    try:
+        for _ in range(3):  # le texte dans le bouton, ou le bouton lui-même
+            if c is None or c.ControlTypeName in CHAMPS:
+                return False
+            if MOTS_COLLER.match((c.Name or "").strip()):
+                return True
+            c = c.GetParentControl()
+    except Exception as e:
+        ignoree("protections._bouton_coller", e)
+    return False
+
+
+def numero_presse_papiers() -> int | None:
+    """Windows change ce numéro chaque fois que le presse-papiers change."""
+    try:
+        return int(ctypes.windll.user32.GetClipboardSequenceNumber()) or None
+    except Exception:
+        return None
+
+
+def presse_papiers_de_l_ia() -> bool:
+    n = numero_presse_papiers()
+    return n is not None and n == _presse_ia
+
+
+def suivre_presse_papiers(nom: str, avant: int | None, humain: bool) -> None:
+    """Après un geste de l'IA : le presse-papiers est à elle si c'est ce geste qui l'a changé. Type et MultiEdit collent un
+    long texte puis remettent ce qu'il y avait : il reste à celui à qui il était."""
+    global _presse_ia
+    apres = numero_presse_papiers()
+    if apres == avant:
+        return
+    a_elle = avant is not None and avant == _presse_ia if nom in ("Type", "MultiEdit") else not humain
+    _presse_ia = apres if a_elle else None
+
+
 def _vrai(v) -> bool:
     return v is True or str(v).strip().lower() == "true"
 
@@ -143,7 +199,7 @@ def _est_mot_de_passe(c) -> bool:
     """Champ de mot de passe, même affiché en clair par un site (il ne se dit plus mot de passe : son nom reste)."""
     from windows_mcp.tree.views import nom_secret
 
-    return bool(c and (c.IsPassword or c.ControlType == 50004 and nom_secret(c.Name)))
+    return bool(c and (c.IsPassword or c.ControlType == 50004 and (nom_secret(c.Name) or nom_secret(getattr(c, "AutomationId", "")))))
 
 
 def _champ_mot_de_passe(x: int, y: int) -> bool:
@@ -165,8 +221,6 @@ def _focus_mot_de_passe() -> bool:
     except Exception:
         return False
 
-
-import re as _re
 
 MOTS_CONNEXION = _re.compile(r"^(se connecter|connexion|s'identifier|me connecter|valider|continuer|suivant|log ?in|"
                              r"sign ?in|login|continue|next|submit|iniciar sesi[oó]n|entrar|acceder|continuar|siguiente)$",
@@ -221,7 +275,12 @@ def _page_de_connexion() -> bool:
         from windows_mcp.uia.core import CreatePropertyCondition
 
         f = GetForegroundControl()
-        return bool(f and f.FindFirst(4, CreatePropertyCondition(30019, True)))  # descendants, IsPassword
+        if not f:
+            return False
+        if f.FindFirst(4, CreatePropertyCondition(30019, True)):  # descendants, IsPassword
+            return True
+        # mot de passe affiché en clair par le site : le champ ne se dit plus mot de passe (29/12/2026)
+        return any(_est_mot_de_passe(c) for c in f.FindAll(4, CreatePropertyCondition(30003, 50004)))  # champs de saisie
     except Exception:
         return False
 
@@ -572,3 +631,8 @@ def verifier(nom: str, args: dict) -> None:
             raise _pg.Refus(
                 "MOT_DE_PASSE: c'est un champ mot de passe : tu n'y écris jamais (ni en collant). Tu peux proposer de l'activer (outil Autoriser, reglage=mdp_ia). Demande à la personne "
                 "de le taper elle-même (outil AToi, ex. « tape ton mot de passe puis appuie sur ▶ »).")
+    # coller dans un champ mot de passe, avec le droit mdp_ia (vérifié juste au-dessus) : rien ne s'affiche en clair
+    if nom == "Shortcut" and _colle(cles) and (cles == {"win", "v"} or not (presse_papiers_de_l_ia() or _focus_mot_de_passe())):
+        raise _pg.Refus(COLLER_REFUSE)
+    if clique and not presse_papiers_de_l_ia() and any(_bouton_coller(*p) for p in points):
+        raise _pg.Refus(COLLER_REFUSE)

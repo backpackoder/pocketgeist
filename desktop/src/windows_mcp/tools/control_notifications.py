@@ -573,9 +573,11 @@ class ControlToolGate(Middleware):
 
                     panneau.traversable(True)
                     debut_execution = time.monotonic()
+                    presse_avant = protections.numero_presse_papiers()
                     try:
                         resultat = await call_next(context)
                     finally:
+                        protections.suivre_presse_papiers(name, presse_avant, seance.humain_depuis)
                         self._pg_execution = time.monotonic() - debut_execution
                         panneau.traversable(False)
                     seance.apres_outil()  # ce que son geste a mis au premier plan, elle le sait

@@ -297,6 +297,12 @@ class ActionDispatcher(
             return ApiResponse.Error("PROTEGE: c'est un champ de mot de passe et l'utilisateur n'a pas autorisé l'IA à en taper. Tu peux proposer de l'activer (telephone_autoriser ou action autoriser, reglage=mdp_ia). " +
                 "Demande-lui de le taper lui-même (outil « À toi » : telephone_a_toi, ou action a_toi de l'outil pocketgeist).")
         }
+        // coller à l'écran revient à lire le presse-papiers (29/12/2026) : même droit, par la touche comme par le bouton ; dans un
+        // champ de mot de passe (droit vérifié juste au-dessus), rien ne s'affiche en clair
+        if (service != null && !pilote.droitAccorde(service, Politique.DROIT_PRESSE_PAPIERS) && !pilote.champMotDePasse(service) &&
+            (nomAction == "keyboard/key" && params.optInt("key_code", 0) in com.backpackoder.pocketgeist.pocketgeist.Regles.TOUCHES_PRESSE_PAPIERS ||
+                pilote.gesteColler(service, nomAction, params, traitsDuGeste(nomAction, params)) != null))
+            return ApiResponse.Error(PRESSE_PAPIERS)
         if (service != null && nomAction in Politique.GESTES_CONNEXION && !pilote.connexionAutorisee(service)) {
             // un glissement sur place (appui long) ou un geste à un seul point est un appui (évaluation du 14/11/2026)
             var actionVue: String? = nomAction

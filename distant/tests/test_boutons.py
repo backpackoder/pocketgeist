@@ -76,6 +76,19 @@ class Boutons(unittest.TestCase):
         self.p.evaluate("for (const i of document.querySelectorAll('input')) i.value = ''")
         self.assertEqual(plein, S.capture(self.p), "la capture montre le mot de passe")
 
+    def test_coller_seulement_ce_que_l_ia_a_copie(self):
+        S.S["copie_ia"] = False
+        for t in ("Control+v", "Control+Shift+V", "Shift+Insert", "Meta+v"):
+            self.refuse(lambda: S.verifier_presse_papiers(t, False), "PRESSE_PAPIERS")
+            S.verifier_presse_papiers(t, True)   # un champ de mot de passe, avec le droit d'y écrire
+        for t in ("v", "Shift+V", "Insert", "Control+a", "Control+c"):
+            S.verifier_presse_papiers(t, False)
+        S.S["copie_ia"] = True
+        S.verifier_presse_papiers("Control+v", False)
+        S.changer(pause="manuelle")   # la personne a repris la main : elle a pu copier autre chose
+        self.refuse(lambda: S.verifier_presse_papiers("Control+v", False), "PRESSE_PAPIERS")
+        S.changer(pause=None)
+
     def test_navigateur_du_telephone_meme_protection(self):
         js = Path(__file__).resolve().parents[2] / "app/src/main/assets/navigateur.js"
         if not js.exists():

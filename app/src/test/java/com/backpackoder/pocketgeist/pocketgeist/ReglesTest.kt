@@ -68,6 +68,15 @@ class ReglesTest {
         org.junit.Assert.assertFalse(Regles.libelleSensible(null))
     }
 
+    /** 29/12/2026 : coller à l'écran revient à lire ce que la personne a copié. */
+    @Test
+    fun boutonColler() {
+        for (x in listOf("Coller", "coller", "Paste", "Pegar", "Coller en texte brut", "Paste as plain text")) assertTrue(x, Regles.libelleColler(x))
+        for (x in listOf("", null, "Copier", "Collection", "Collerette", "Pasteur", "Tout sélectionner")) assertFalse("$x", Regles.libelleColler(x))
+        assertTrue(279 in Regles.TOUCHES_PRESSE_PAPIERS)
+        assertFalse(66 in Regles.TOUCHES_PRESSE_PAPIERS)
+    }
+
     /** 01/12/2026 : un libellé qui COMMENCE par un verbe sensible compte (montant, complément), comme sur le PC. */
     @Test
     fun boutonsSensiblesSuivisDAutresMots() {
