@@ -22,6 +22,7 @@ object Coupures {
     const val PREFS = "pg_local" // propre à ce téléphone : jamais dans la sauvegarde d'Android (sinon fausse coupure sur un téléphone neuf)
     private const val ACTIF = "service_actif"          // le service tournait la dernière fois
     private const val COUPE = "service_coupe_le"       // dernière coupure subie, tant que son étape n'est pas faite
+    private const val FINS_VUES = "fins_vues_le"
     private const val CANAL = "pg_coupure"
     private const val NOTIF = 4252
 
@@ -46,13 +47,33 @@ object Coupures {
         else -> "autre_$raison"
     }
 
-    private fun derniereFin(c: Context): ApplicationExitInfo? = runCatching {
-        c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull()
-    }.getOrNull()
+    /** Les dernières fins de l'appli elle-même : Android y mêle celles du moteur des pages web, un programme à part (30/12/2026). */
+    private fun fins(c: Context): List<ApplicationExitInfo> = runCatching {
+        c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 30).filter { it.processName == c.packageName }
+    }.getOrDefault(emptyList())
+    private fun derniereFin(c: Context): ApplicationExitInfo? = fins(c).firstOrNull()
+
+    /** Les blocages (« ne répond plus ») et plantages pas encore notés : où en était le fil principal, jamais ce qui est à l'écran. */
+    private fun noterFinsAnormales(c: Context) = Thread({
+        val vues = prefs(c).getLong(FINS_VUES, 0L)
+        val l = fins(c).filter { it.timestamp > vues }
+        for (f in l.filter { it.reason in setOf(ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE) }.take(5)) {
+            val pile = if (f.reason == ApplicationExitInfo.REASON_ANR) runCatching { f.traceInputStream?.bufferedReader()?.use { filPrincipal(it.lineSequence()) } }.getOrNull() else null
+            Journal.note("fin_anormale", "quoi" to nomFin(f.reason), "le" to f.timestamp, "detail" to f.description?.take(200), "pile" to pile?.let { org.json.JSONArray(it) })
+        }
+        l.maxOfOrNull { it.timestamp }?.let { prefs(c).edit().putLong(FINS_VUES, it).apply() }
+    }, "pg-fins").start()
+
+    /** Dans la trace d'un blocage, les lignes du fil principal. */
+    internal fun filPrincipal(lignes: Sequence<String>): List<String> =
+        lignes.dropWhile { !it.startsWith("\"main\"") }.takeWhile { it.isNotBlank() }.map { it.trim() }
+            .filter { it.startsWith("at ") || it.startsWith("- ") || it.startsWith("native: #") || it.startsWith("\"main\"") }.take(45).map { it.take(200) }.toList()
 
     fun serviceDemarre(c: Context) {
         val fin = derniereFin(c)
-        Journal.note("service_demarre", "fin_precedente" to fin?.let { nomFin(it.reason) }, "fin_le" to fin?.timestamp)
+        Journal.note("service_demarre", "fin_precedente" to fin?.let { nomFin(it.reason) }, "fin_le" to fin?.timestamp,
+            "fin_code" to fin?.status, "fin_detail" to fin?.description?.take(200))
+        noterFinsAnormales(c)
         prefs(c).edit().putBoolean(ACTIF, true).apply()
         if (demarrageAuto(c) == null) demarrageAutoVu(c) // rien à proposer sur ce téléphone
         c.getSystemService(NotificationManager::class.java)?.cancel(NOTIF)

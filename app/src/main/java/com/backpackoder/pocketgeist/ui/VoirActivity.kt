@@ -111,6 +111,11 @@ class VoirActivity : Activity() {
         }
     }
 
+    private var aRefaire = false
+    private var devant = false
+    override fun onResume() { super.onResume(); devant = true; if (aRefaire) { aRefaire = false; recreate() } }
+    override fun onPause() { devant = false; super.onPause() }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,6 +129,12 @@ class VoirActivity : Activity() {
         page.settings.domStorageEnabled = true
         page.settings.mediaPlaybackRequiresUserGesture = false
         page.webViewClient = object : WebViewClient() {
+            // le téléphone a repris la mémoire de la page : l'écran se refait ; sans cela, tout Pocketgeist s'arrêtait
+            override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+                com.backpackoder.pocketgeist.pocketgeist.Journal.note("ecran_page_perdue", "plante" to d.didCrash())
+                if (devant) recreate() else aRefaire = true
+                return true
+            }
             override fun onPageFinished(v: WebView, url: String?) {
                 // (la densité ×2 de la 1.45.0 est effacée : l'écran fixe du NAS décide)
                 v.evaluateJavascript("(()=>{const k=(location.origin+location.pathname).replace(/[^a-zA-Z0-9._-]/g,'_')+'_scaling_dpi';" +

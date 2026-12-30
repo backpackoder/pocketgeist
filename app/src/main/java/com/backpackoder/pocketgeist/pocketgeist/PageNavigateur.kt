@@ -41,6 +41,11 @@ class PageNavigateur(contexte: Context, val seance: String) {
 
     companion object {
         /** Le navigateur gère-t-il un profil par séance (WebView récente) ? Sinon toutes les séances partagent le même. */
+        private val vivantes = java.util.Collections.synchronizedMap(java.util.WeakHashMap<PageNavigateur, Boolean>())
+        /** Le téléphone a figé le moteur d'une page, et tout Pocketgeist attend sa réponse (30/12/2026) : ce moteur est arrêté, la page
+         *  se rouvre toute seule (onRenderProcessGone). Appelé par VeilleurFil, hors du fil principal puisque c'est lui qui est figé. */
+        fun couperMoteurs(): Int = synchronized(vivantes) { vivantes.keys.toList() }.mapNotNull { it?.moteur }.distinct()
+            .count { try { it.terminate() } catch (e: Exception) { Journal.ignoree("PageNavigateur.couperMoteurs", e); false } }
         fun profilsSepares() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
     }
 
@@ -48,6 +53,7 @@ class PageNavigateur(contexte: Context, val seance: String) {
     val contexte = MutableContextWrapper(contexte)
     val vue = WebView(this.contexte)
     @Volatile var hote: Hote? = null
+    @Volatile private var moteur: android.webkit.WebViewRenderProcess? = null
     @Volatile var charge = false
         private set
     @Volatile var morte = false
@@ -55,6 +61,8 @@ class PageNavigateur(contexte: Context, val seance: String) {
     /** Ce qui s'est passé pendant que personne ne voyait la page (message, fichier, lien refusé) : dit à l'IA avec la page. */
     private val notes = java.util.ArrayDeque<String>()
     private fun noter(t: String) = synchronized(notes) { if (notes.size >= 10) notes.pollFirst(); notes.addLast(t.take(400)) }
+    /** Quelque chose à dire à l'IA avec sa prochaine lecture. */
+    fun dire(t: String) = noter(t)
     fun prendreNotes(): List<String> = synchronized(notes) { notes.toList().also { notes.clear() } }
 
     /** Les cookies de cette séance (son profil), ou ceux du navigateur intégré s'il n'a qu'un profil. */
@@ -63,6 +71,7 @@ class PageNavigateur(contexte: Context, val seance: String) {
     } catch (_: Exception) { null } else null) ?: CookieManager.getInstance()
 
     init {
+        vivantes[this] = true
         // un profil par séance : ses cookies et ses connexions ne se mélangent pas aux autres séances
         if (profilsSepares()) try {
             ProfileStore.getInstance().getOrCreateProfile(NavigateurSeances.profil(seance))
@@ -84,17 +93,19 @@ class PageNavigateur(contexte: Context, val seance: String) {
                 catch (e: Exception) { Journal.ignoree("PageNavigateur.lien", e) }
                 return true
             }
-            override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { charge = true; hote?.adresse(url) }
+            override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { charge = true; moteur = v.webViewRenderProcess; hote?.adresse(url) }
             override fun onPageFinished(v: WebView, url: String) {
-                charge = false; hote?.adresse(url)
+                charge = false; moteur = v.webViewRenderProcess; hote?.adresse(url)
                 NavigateurSeances.noterPage(appli, seance, url, v.title.orEmpty())
                 cookies().flush()
             }
             // la page a manqué de mémoire ou planté : elle seule est perdue, pas Pocketgeist
             override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {
                 Journal.note("navigateur_page_perdue", "plante" to d.didCrash())
-                morte = true; charge = false
-                val h = hote; fermer(); h?.perdue()
+                morte = true; charge = false; moteur = null
+                val h = hote; val adresse = v.url.orEmpty(); fermer()
+                // la page de l'IA renaît tout de suite au même endroit : sinon elle n'y travaille plus, et la barre « qui a la main » disparaît
+                NavigateurFond.perdue(this@PageNavigateur, adresse); h?.perdue()
                 return true
             }
         }
@@ -154,6 +165,6 @@ class PageNavigateur(contexte: Context, val seance: String) {
     fun fermer() {
         hote = null; detacher()
         try { cookies().flush() } catch (e: Exception) { Journal.ignoree("PageNavigateur.fermer", e) }
-        vue.destroy(); morte = true
+        moteur = null; vivantes.remove(this); vue.destroy(); morte = true
     }
 }

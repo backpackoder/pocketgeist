@@ -128,7 +128,17 @@ def noms_du_geste(texte, nom=None):
 PASSE = r"""const passe = e => { if (!e || e.tagName !== 'INPUT') return false; if (e.type === 'password') { e.setAttribute('data-pg-mdp', ''); return true }
   return e.hasAttribute('data-pg-mdp') || ['text', 'tel'].includes(e.type) && (/(current|new)-password/i.test(e.getAttribute('autocomplete') || '')
     || /passw|passwd|pwd|mot.?de.?passe|contrase/i.test((e.name || '') + ' ' + (e.id || ''))); };
-  const aPasse = z => [...z.querySelectorAll('input')].some(passe);"""
+  const aPasse = z => [...z.querySelectorAll('input')].some(passe);
+  // un mot de passe qui a son propre bouton de connexion (menu « Log in » d'un site) ne concerne pas les autres boutons de la
+  // page (30/12/2026 : « CONTINUE » d'un enregistrement de vol était refusé). Au moindre doute, le bouton reste protégé.
+  const MOT_CO = /connect|connexion|identifi|log ?-?in|sign ?-?in|log ?on|iniciar|acceder|entrar|ingresar|anmelden|einloggen|accedi|giri[sş]/i;
+  const PAS_CO = /oubli|forgot|olvid|affich|show|mostrar|voir|annul|cancel|ferm|close|cr[ée]er|create|sign ?-?up|register|inscri|regist|google|apple|facebook/i;
+  const dit = (b) => String(b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  const aSonBouton = (p, b) => { for (let z = p.parentElement; z; z = z.parentElement) {
+      if (z.contains(b)) return false;
+      if ([...z.querySelectorAll('button,input[type=submit],[role=button]')].some((x) => { const t = dit(x), r = x.getBoundingClientRect(); return t && r.width > 1 && !PAS_CO.test(t) && (MOT_CO.test(t) || x.type === 'submit' && !!x.form && x.form === p.form) })) return true }
+    return false };
+  const connecte = (z, b) => [...z.querySelectorAll('input')].some((p) => passe(p) && (MOT_CO.test(dit(b)) || !aSonBouton(p, b)));"""
 
 TROUVER = """(noms) => {
   const vus = [...document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[role=textbox],[onclick],label')].filter(e => {
@@ -643,7 +653,7 @@ def sensible(e):
 def connexion(e):
     """Un bouton qui valide un formulaire avec un mot de passe : se connecter à un compte."""
     return e.evaluate("(x, sel) => { " + PASSE + """ const b = (x.closest && x.closest(sel)) || x; const f = b.closest('form') || b.ownerDocument;
-      return aPasse(f) && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button'); }""", BOUTON)
+      return connecte(f, b) && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button'); }""", BOUTON)
 
 
 def verifier_bouton(e, r):
@@ -698,7 +708,7 @@ def verifier_entree(p, r, espace=False):
     champ = e.evaluate("e => { " + PASSE + """ const t = (e.type || '').toLowerCase(), ed = e.isContentEditable || e.tagName === 'TEXTAREA' || e.getAttribute('role') === 'textbox';
       const saisie = ed || (e.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image', 'checkbox', 'radio'].includes(t));
       const ind = [t, e.getAttribute('role'), e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.form && e.form.getAttribute('role'), e.form && e.form.action].join(' ');
-      return {saisie, passe: !!(e.form || e.tagName === 'INPUT') && aPasse(e.form || e.ownerDocument), recherche: /search|recherch|busc|combobox|\\bq\\b/i.test(ind)} }""")
+      return {saisie, passe: !!(e.form || e.tagName === 'INPUT') && connecte(e.form || e.ownerDocument, e), recherche: /search|recherch|busc|combobox|\\bq\\b/i.test(ind)} }""")
     if not champ["saisie"]:
         return verifier_bouton(e, r)   # un bouton a le focus : Entrée ou Espace vaut un clic
     if espace:

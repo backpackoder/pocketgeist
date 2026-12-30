@@ -28,6 +28,8 @@ import com.backpackoder.pocketgeist.pocketgeist.Ecran
 import com.backpackoder.pocketgeist.pocketgeist.Feuille
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurFond
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
+import com.backpackoder.pocketgeist.pocketgeist.Pilotage
+import com.backpackoder.pocketgeist.pocketgeist.Travaux
 
 /**
  * Les sessions du navigateur de ce téléphone (27/12/2026) : la page qui s'ouvre d'abord, avant le navigateur, avec la même
@@ -57,8 +59,25 @@ class SessionsActivity : AppCompatActivity() {
     private val suivre: Runnable = object : Runnable { override fun run() {
         NavigateurFond.noterApercu(this@SessionsActivity)
         for ((id, v) in images) poserImage(id, v)
+        for ((id, v) in reperes) repere(id, v)
         e.racine.postDelayed(this, 1000)
     } }
+
+    /** Sur la session où une IA travaille : qui a la main, aux couleurs de la barre sous la page. */
+    private val reperes = mutableMapOf<String, TextView>()
+    private fun repere(id: String, v: TextView) {
+        val m = Pilotage.mainSurPage(id)
+        if (m == null) { v.visibility = View.GONE; return }
+        val ia = m.etat == Travaux.Main.IA
+        val t = when (m.etat) {
+            Travaux.Main.IA -> if (m.ia.isBlank()) getString(R.string.pg_main_ia) else getString(R.string.pg_main_ia_nom, m.ia)
+            Travaux.Main.MOI -> getString(R.string.pg_main_moi); Travaux.Main.A_TOI -> getString(R.string.pg_main_a_toi)
+            Travaux.Main.QUESTION -> getString(R.string.pg_main_question); Travaux.Main.ACCORD -> getString(R.string.pg_main_accord)
+        }
+        if (v.text.toString() != t) v.text = t
+        v.backgroundTintList = ColorStateList.valueOf((if (ia) 0xFF6A48E8 else 0xFFB45309).toInt())
+        if (v.visibility != View.VISIBLE) { v.alpha = 0f; v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(180).start() }
+    }
 
     private fun poserImage(id: String, v: ImageView) {
         val f = NavigateurSeances.apercu(this, id); val d = f.lastModified()
@@ -77,7 +96,7 @@ class SessionsActivity : AppCompatActivity() {
 
     private fun dessiner() {
         while (e.colonne.childCount > 1) e.colonne.removeViewAt(e.colonne.childCount - 1)
-        images.clear(); dates.clear()
+        images.clear(); dates.clear(); reperes.clear()
         val toutes = NavigateurSeances.toutes(this)
         val parLigne = (resources.configuration.screenWidthDp / 200).coerceIn(2, 5)
         val cartes = toutes.map { carte(it) }.toMutableList()
@@ -123,6 +142,10 @@ class SessionsActivity : AppCompatActivity() {
         val v = ImageView(this).apply { scaleType = ImageView.ScaleType.MATRIX; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> cadrer(this) } }
         cadre.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val r = TextView(this).apply { textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER; setPadding(e.dp(10), e.dp(6), e.dp(10), e.dp(6)); setBackgroundColor(Color.WHITE); visibility = View.GONE }
+        cadre.addView(r, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        reperes[x.id] = r; repere(x.id, r)
         fun trait() = t.addView(View(this).apply { setBackgroundColor(couleur(R.color.pg_bord)) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, e.dp(1)))
         trait()   // une page blanche se confondrait avec la carte
         t.addView(cadre, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))

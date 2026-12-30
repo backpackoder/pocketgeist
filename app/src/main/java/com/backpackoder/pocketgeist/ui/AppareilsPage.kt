@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 import com.backpackoder.pocketgeist.R
 import com.backpackoder.pocketgeist.pocketgeist.Apparence
+import com.backpackoder.pocketgeist.pocketgeist.BulleTravaux
 import com.backpackoder.pocketgeist.pocketgeist.Connecteur
 import com.backpackoder.pocketgeist.pocketgeist.Distant
 import com.backpackoder.pocketgeist.pocketgeist.Ecran
@@ -16,6 +17,8 @@ import com.backpackoder.pocketgeist.pocketgeist.MonCloud
 import com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances
 import com.backpackoder.pocketgeist.pocketgeist.OrdreAppareils
 import com.backpackoder.pocketgeist.pocketgeist.Partage
+import com.backpackoder.pocketgeist.pocketgeist.Pilotage
+import com.backpackoder.pocketgeist.pocketgeist.Travaux
 import com.backpackoder.pocketgeist.ui.settings.CompteFeuilles
 import org.json.JSONObject
 
@@ -52,7 +55,9 @@ class AppareilsPage(private val a: Activity) {
         if (connus != null) for (i in 0 until connus.length()) connus.getJSONObject(i).let { if (it.optBoolean("moi")) moi = it else autres += it }
         val nomIA = if (Distant.pret() && MonCloud.depuisVoir(Distant.adresseVoir()).isBlank()) Distant.nom.ifBlank { a.getString(R.string.pg_app_cloud_titre) } else ""
         val direct = MonCloud.relie(a)
-        val signature = listOf(email, connus, nomIA, Distant.occupe, direct, MonCloud.nom(a), Partage.actif(a), Partage.sansDemander(a), OrdreAppareils.lire(a)).joinToString("|")
+        val sessions = NavigateurSeances.toutes(a).size
+        enCours = Pilotage.tousLesTravaux(a)
+        val signature = listOf(email, connus, nomIA, Distant.occupe, direct, MonCloud.nom(a), Partage.actif(a), Partage.sansDemander(a), OrdreAppareils.lire(a), sessions, enCours).joinToString("|")
         if (signature == dessine) return
         dessine = signature
         while (e.colonne.childCount > 1) e.colonne.removeViewAt(e.colonne.childCount - 1)
@@ -60,8 +65,9 @@ class AppareilsPage(private val a: Activity) {
         e.section(a.getString(R.string.pg_app_cet_appareil))
         val monNom = moi?.optString("nom").orEmpty().ifBlank { Connecteur.nomDeCetAppareil(a) }
         // son écran, on l'a en main ; son navigateur s'ouvre comme celui des autres appareils, sur la page de ses sessions
-        carte("telephone", monNom, null, true, listOf(Ecran.BoutonAppareil(R.drawable.ic_t_globe, a.getString(R.string.pg_app_navigateur)) {
-            a.startActivity(Intent(a, SessionsActivity::class.java)) }), moi?.let { m -> { optionsIci(m) } })
+        carte("telephone", monNom, null, true, listOf(Ecran.BoutonAppareil(R.drawable.ic_t_globe, a.getString(R.string.pg_app_navigateur) + if (sessions > 1) " · $sessions" else "") {
+            a.startActivity(Intent(a, SessionsActivity::class.java)) }), moi?.let { m -> { optionsIci(m) } },
+            enCours.filter { it.lieu == Travaux.Lieu.ECRAN || it.lieu == Travaux.Lieu.FOND })
 
         e.section(a.getString(R.string.pg_app_autres_appareils))
         val avant = e.colonne.childCount
@@ -92,15 +98,36 @@ class AppareilsPage(private val a: Activity) {
     }
 
     /** Une couleur par genre d'appareil, la même partout ; gris quand il est hors ligne. */
-    private fun carte(genre: String, nom: String, etat: String?, enLigne: Boolean, boutons: List<Ecran.BoutonAppareil>, options: (() -> Unit)?): LinearLayout {
+    private fun carte(genre: String, nom: String, etat: String?, enLigne: Boolean, boutons: List<Ecran.BoutonAppareil>, options: (() -> Unit)?,
+                      travaux: List<Travaux.Travail> = emptyList()): LinearLayout {
         val (haut, bas) = when {
             !enLigne -> 0xFF8F87A8 to 0xFF766E90
             genre == "cloud" -> 0xFF3A5BD9 to 0xFF2B3FA8
             genre == "pc" -> 0xFF17806F to 0xFF0F5F5A
             else -> 0xFF7C5CFA to 0xFF5B3FD6
         }
-        return e.carteAppareil(when (genre) { "cloud" -> R.drawable.ic_t_nas; "pc" -> R.drawable.ic_t_pc; else -> R.drawable.ic_t_tel }, nom, etat, haut.toInt(), bas.toInt(), boutons, options)
+        return e.carteAppareil(when (genre) { "cloud" -> R.drawable.ic_t_nas; "pc" -> R.drawable.ic_t_pc; else -> R.drawable.ic_t_tel }, nom, etat, haut.toInt(), bas.toInt(), boutons, options, travaux.map(::ligne))
     }
+
+    // ---- les IA au travail (30/12/2026) : sur la carte de l'appareil où elles sont ; toucher la ligne y mène ----
+    private var enCours: List<Travaux.Travail> = emptyList()
+    private fun ligne(t: Travaux.Travail): Ecran.TravailAppareil {
+        val ia = t.ia.ifBlank { a.getString(R.string.pg_travail_ia) }
+        val etat = when (t.etat) {
+            Travaux.Etat.DEMANDE -> "$ia · " + a.getString(R.string.pg_travail_demande)
+            Travaux.Etat.A_TOI -> "$ia · " + a.getString(R.string.pg_travail_a_toi)
+            Travaux.Etat.QUESTION -> "$ia · " + a.getString(R.string.pg_travail_question)
+            Travaux.Etat.PAUSE -> "$ia · " + a.getString(R.string.pg_travail_pause)
+            Travaux.Etat.TRAVAILLE -> if (t.ia.isBlank()) a.getString(R.string.pg_main_ia) else a.getString(R.string.pg_main_ia_nom, t.ia)
+        }
+        val icone = when (t.lieu) { Travaux.Lieu.FOND, Travaux.Lieu.CLOUD -> R.drawable.ic_t_globe; else -> R.drawable.ic_t_ecran }
+        // « Travaille dans le navigateur, en arrière-plan » ne dirait rien de plus que la ligne
+        val detail = t.texte.takeIf { a.getString(R.string.pg_annonce_nav_fond) !in it }.orEmpty()
+        return Ecran.TravailAppareil(icone, if (t.lieu == Travaux.Lieu.FOND) a.getString(R.string.pg_travail_fond) + " · " + etat else etat, detail, t.attend) {
+            if (t.lieu == Travaux.Lieu.ECRAN) Pilotage.ouvrirBoutons() else BulleTravaux.voir(a, t)
+        }
+    }
+    fun travauxChanges() { if (visible && Pilotage.tousLesTravaux(a) != enCours) dessiner() }
 
     /** Un cloud : par le tunnel du compte quand il est en ligne (de n'importe où), sinon par sa liaison directe. */
     private fun carteCloud(nom: String, duCompte: JSONObject?, direct: Boolean, navigateurIA: Boolean): LinearLayout {
@@ -115,7 +142,7 @@ class AppareilsPage(private val a: Activity) {
             a.startActivity(Intent(a, VoirActivity::class.java).putExtra(VoirActivity.ADRESSE, Distant.voir(a)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
         return carte("cloud", nom.ifBlank { a.getString(R.string.pg_app_cloud_titre) }, if (enLigne) null else a.getString(R.string.pg_compte_hors_ligne), enLigne || direct, boutons,
-            if (duCompte != null) ({ compte.options(duCompte, listOf(Feuille.Ligne(R.drawable.ic_t_lien, a.getString(R.string.pg_app_liaison),
+            travaux = if (navigateurIA) enCours.filter { it.lieu == Travaux.Lieu.CLOUD } else emptyList(), options = if (duCompte != null) ({ compte.options(duCompte, listOf(Feuille.Ligne(R.drawable.ic_t_lien, a.getString(R.string.pg_app_liaison),
                 a.getString(if (direct) R.string.pg_app_liaison_oui else R.string.pg_app_liaison_non)) { RelierCloud.ouvrir(a) { rafraichir() } }) + deplacer(duCompte.optString("id"))) { rafraichir() } }) else if (direct) ({ RelierCloud.ouvrir(a) { rafraichir() } }) else null)
     }
 
@@ -129,7 +156,7 @@ class AppareilsPage(private val a: Activity) {
                     !enLigne -> Feuille.expliquer(a, null, a.getString(R.string.pg_compte_appareil_hors_ligne))
                     else -> Feuille.expliquer(a, a.getString(R.string.pg_app_a_autoriser), a.getString(if (pc) R.string.pg_app_pas_partage_pc else R.string.pg_app_pas_partage_tel))
                 }
-            })) { compte.options(x, deplacer(x.optString("id"))) { rafraichir() } }
+            }), { compte.options(x, deplacer(x.optString("id"))) { rafraichir() } }, enCours.filter { it.cle.startsWith(x.optString("id") + "/") })
     }
 
     // ---- l'ordre des cartes : appui long puis glisser, ou « Monter » et « Descendre » sous « ⋯ » ----
@@ -144,7 +171,11 @@ class AppareilsPage(private val a: Activity) {
         return listOfNotNull(ligne(R.drawable.ic_t_haut, R.string.pg_app_monter, i - 1), ligne(R.drawable.ic_t_bas, R.string.pg_app_descendre, i + 1))
     }
 
-    private companion object { const val CLE_DIRECT = "cloud-direct"; const val CLE_IA = "navigateur-ia" }
+    companion object {
+        private const val CLE_DIRECT = "cloud-direct"; private const val CLE_IA = "navigateur-ia"
+        /** La page est à l'écran (fil principal). */
+        var affichee: AppareilsPage? = null; private set
+    }
 
     private var ouvertureEnCours = false
 
@@ -247,14 +278,14 @@ class AppareilsPage(private val a: Activity) {
     private fun rafraichir() { dessiner(); relire.run() }
 
     fun montrer() {
-        visible = true
+        visible = true; affichee = this
         rafraichir()
     }
 
-    fun cacher() { visible = false; vue.removeCallbacks(relire) }
+    fun cacher() { visible = false; if (affichee === this) affichee = null; vue.removeCallbacks(relire) }
 
     /** L'onglet touché de nouveau : en haut de la liste. */
     fun enHaut() = e.racine.smoothScrollTo(0, 0)
 
-    fun detruire() = compte.fermer()
+    fun detruire() { cacher(); compte.fermer() }
 }

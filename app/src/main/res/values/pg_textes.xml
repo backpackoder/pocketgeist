@@ -598,6 +598,7 @@
     <string name="pg_travail_ecran">This phone</string>
     <string name="pg_travail_fond">In the background</string>
     <string name="pg_travail_cloud">Cloud</string>
+    <string name="pg_travail_ia">The AI</string>
     <string name="pg_travail_demande">asks to start</string>
     <string name="pg_travail_a_toi">your turn</string>
     <string name="pg_travail_question">has a question</string>

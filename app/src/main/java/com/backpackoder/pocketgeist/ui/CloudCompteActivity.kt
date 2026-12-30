@@ -28,6 +28,13 @@ class CloudCompteActivity : AppCompatActivity() {
             setBackgroundColor(ContextCompat.getColor(this@CloudCompteActivity, R.color.pg_fond))
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.mediaPlaybackRequiresUserGesture = false
             webViewClient = object : WebViewClient() {
+                // le téléphone a repris la mémoire de la page : l'écran se refait ; sans cela, tout Pocketgeist s'arrêtait
+                override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+                    com.backpackoder.pocketgeist.pocketgeist.Journal.note("ecran_page_perdue", "plante" to d.didCrash())
+                    v.url?.let { intent.putExtra(EXTRA_ADRESSE, it) }   // le billet du départ ne sert qu'une fois ; la session, elle, est ouverte
+                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) recreate() else aRefaire = true
+                    return true
+                }
                 // la page du cloud reste ici ; un autre site s'ouvre dans le navigateur du téléphone
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     val depart = android.net.Uri.parse(intent.getStringExtra(EXTRA_ADRESSE) ?: "")
@@ -61,7 +68,8 @@ class CloudCompteActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); page.onResume() }
+    private var aRefaire = false
+    override fun onResume() { super.onResume(); if (aRefaire) { aRefaire = false; recreate(); return }; page.onResume() }
     override fun onPause() { page.onPause(); CookieManager.getInstance().flush(); super.onPause() }
     override fun onDestroy() { page.destroy(); super.onDestroy() }
 }

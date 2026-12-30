@@ -36,6 +36,16 @@
   // ces champs dans le formulaire, ou dans la page qui l'entoure (racine d'un composant comprise)
   const aPasse = (zones) => zones.some((z) => z && z.querySelectorAll && [...z.querySelectorAll('input')].some(passe));
   const zones = (b) => { const f = b.closest && b.closest('form'); return f ? [f] : [b.ownerDocument, b.getRootNode && b.getRootNode()] };
+  // un mot de passe qui a son propre bouton de connexion (menu « Log in » d'un site) ne concerne pas les autres boutons de la
+  // page (30/12/2026 : « CONTINUE » d'un enregistrement de vol était refusé). Au moindre doute, le bouton reste protégé.
+  const MOT_CO = /connect|connexion|identifi|log ?-?in|sign ?-?in|log ?on|iniciar|acceder|entrar|ingresar|anmelden|einloggen|accedi|giri[sş]/i;
+  const PAS_CO = /oubli|forgot|olvid|affich|show|mostrar|voir|annul|cancel|ferm|close|cr[ée]er|create|sign ?-?up|register|inscri|regist|google|apple|facebook/i;
+  const dit = (b) => String(b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  const aSonBouton = (p, b) => { for (let z = p.parentElement; z; z = z.parentElement) {
+      if (z.contains(b)) return false;
+      if ([...z.querySelectorAll('button,input[type=submit],[role=button]')].some((x) => { const t = dit(x), r = x.getBoundingClientRect(); return t && r.width > 1 && !PAS_CO.test(t) && (MOT_CO.test(t) || x.type === 'submit' && !!x.form && x.form === p.form) })) return true }
+    return false };
+  const connecte = (zones, b) => zones.some((z) => z && z.querySelectorAll && [...z.querySelectorAll('input')].some((p) => passe(p) && (MOT_CO.test(dit(b)) || !aSonBouton(p, b))));
   const libelles = (e) => [e, e.closest && e.closest(BOUTON)].filter(Boolean)
     .flatMap((y) => [y.innerText, y.getAttribute('aria-label'), estSaisie(y) ? '' : y.value, y.title]).map(net).filter(Boolean).map((s) => s.slice(0, 200));
   const info = (e0) => {
@@ -44,7 +54,7 @@
     const e = vise(e0), b = (e.closest && e.closest(BOUTON)) || e;
     return { nom: nom(e), libelles: [...new Set([...libelles(e0), ...libelles(e)])], saisie: estSaisie(e), passe: passe(e), natif: natif(e),
       plusieurs: e.tagName === 'TEXTAREA' || !!e.isContentEditable, desactive: !!e.disabled, valeur: passe(e) ? '' : net(e.value !== undefined ? e.value : e.isContentEditable ? e.innerText : '').slice(0, 300),
-      connexion: aPasse(zones(b)) && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button') } };
+      connexion: connecte(zones(b), b) && (b.type === 'submit' || b.tagName === 'BUTTON' || b.getAttribute('role') === 'button') } };
   const sous = (x, y) => {
     let d = document, e = null;
     for (let i = 0; i < 8; i++) {
@@ -121,7 +131,7 @@
     actif: () => { const e = actif(); if (!e || e === document.body) return { rien: true }; const r = info(e); if (r.etranger) return r;
       const zone = e.form || e.ownerDocument;
       r.recherche = /search|recherch|busc|combobox|\bq\b/i.test([e.type, e.getAttribute('role'), e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.form && e.form.getAttribute('role'), e.form && e.form.getAttribute('action')].join(' '));
-      r.page_connexion = aPasse(e.form ? [e.form] : zones(e));
+      r.page_connexion = connecte(e.form ? [e.form] : zones(e), e);
       r.boutons = [...zone.querySelectorAll('button,input[type=submit],input[type=image],[role=button]')].filter(visible).slice(0, 400).flatMap((b) => [b.innerText, b.getAttribute('aria-label'), b.value, b.title]).map(net).filter(Boolean).map((s) => s.slice(0, 200));
       return r },
     defiler: (vers) => { let e = sous(innerWidth / 2, innerHeight / 2);

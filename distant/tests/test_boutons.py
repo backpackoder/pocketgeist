@@ -110,6 +110,42 @@ class Boutons(unittest.TestCase):
         self.p.evaluate("__pocketgeist.lire()")
         self.assertTrue(self.p.evaluate("__pocketgeist.cible(2, '').connexion"))
 
+    def test_bouton_a_cote_d_une_connexion(self):
+        """Un menu « Log in » dans la page ne bloque que ses propres boutons ; au moindre doute, le bouton reste protégé."""
+        js = Path(__file__).resolve().parents[2] / "app/src/main/assets/navigateur.js"
+        co = "<input id=mail name=mail><input id=pw type=password>"
+        cas = [  # page, #b est-il protégé ?
+            (f"<form>{co}<button>Log In</button></form><div><input id=e name=pnr><button id=b>CONTINUE</button></div>", False),
+            (f"<div>{co}<button type=button>Forgot password</button><button>Se connecter</button></div><div><input id=e name=pnr><button id=b>Continuer</button></div>", False),
+            (f"<form>{co}<button>Log In</button></form><div><button id=b>Se connecter</button></div>", True),
+            (f"<form>{co}</form><button id=b>Continue</button>", True),
+            (f"<form>{co}<button>Show</button></form><button id=b>Continue</button>", True),
+            (f"<div>{co}<button>Mot de passe oublié</button></div><button id=b>Valider</button>", True),
+            (f"<div>{co}</div><div><input id=e name=otp><button id=b>Continue</button></div>", True),
+            (f"<form>{co}<button id=b>Suivant</button></form>", True)]
+        for page, protege in cas:
+            self.p.set_content(page)
+            e = self.p.locator("#b").element_handle()
+            if protege:
+                self.refuse(lambda: S.verifier_bouton(e, LIBRE), "CONNEXION")
+            else:
+                S.verifier_bouton(e, LIBRE)
+                self.p.focus("#e")
+                S.verifier_entree(self.p, LIBRE)
+                self.p.focus("#mail")
+                self.refuse(lambda: S.verifier_entree(self.p, LIBRE), "CONNEXION")
+            if js.exists():
+                self.p.goto("about:blank")
+                self.p.set_content(page)
+                self.p.evaluate(js.read_text())
+                n = self.p.evaluate("__pocketgeist.lire().elements.length")
+                self.assertEqual(protege, self.p.evaluate(f"__pocketgeist.cible({n}, '').connexion"), page)
+                if not protege:
+                    self.p.focus("#e")
+                    self.assertFalse(self.p.evaluate("__pocketgeist.actif().page_connexion"), page)
+                    self.p.focus("#mail")
+                    self.assertTrue(self.p.evaluate("__pocketgeist.actif().page_connexion"), page)
+
     def test_cliquer_dans_un_cadre_integre(self):
         e = S.element_sous(self.p, 440, 20)
         self.assertEqual(e.evaluate("e => e.closest('button').id"), "p2")

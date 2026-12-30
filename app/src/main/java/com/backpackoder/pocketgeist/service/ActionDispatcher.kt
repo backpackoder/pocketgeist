@@ -711,6 +711,7 @@ class ActionDispatcher(
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_SEANCE, s.id)
                     .putExtra(com.backpackoder.pocketgeist.ui.NavigateurActivity.EXTRA_ADRESSE, adresse))
+                com.backpackoder.pocketgeist.pocketgeist.Pilotage.pageALEcran = s.id
                 ApiResponse.RawObject(JSONObject().put("seance", s.id).put("nom", s.nom))
             }
             "navigateur/fond" -> {

@@ -602,6 +602,7 @@
     <string name="pg_travail_ecran">Este teléfono</string>
     <string name="pg_travail_fond">Segundo plano</string>
     <string name="pg_travail_cloud">Nube</string>
+    <string name="pg_travail_ia">La IA</string>
     <string name="pg_travail_demande">pide tu permiso</string>
     <string name="pg_travail_a_toi">te toca</string>
     <string name="pg_travail_question">tiene una pregunta</string>

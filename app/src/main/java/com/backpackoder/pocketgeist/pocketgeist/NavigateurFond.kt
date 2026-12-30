@@ -74,6 +74,23 @@ object NavigateurFond {
     /** L'écran du navigateur n'est plus affiché : la page revient dans sa fenêtre cachée. */
     fun rendre(p: PageNavigateur) { if (tient(p)) { aRelire = true; cacher(p); if (rendue) p.vue.onPause() } else p.fermer() }
 
+    private var dernierePerte = -60_000L
+    /** Le téléphone a repris la mémoire de la page (30/12/2026) : tant que la séance dure, une neuve la remplace. Fil principal. */
+    fun perdue(p: PageNavigateur, adresse: String) {
+        if (page !== p) return
+        page = null
+        if (rendue) return
+        val t = SystemClock.elapsedRealtime(); val encore = t - dernierePerte < 10_000; dernierePerte = t
+        if (encore) return   // elle vient déjà de tomber : une page trop lourde ne se relance pas sans fin
+        try {
+            val c = p.vue.context.applicationContext
+            val n = PageNavigateur(contexte(c), p.seance); page = n; cacher(n); aRelire = true
+            n.dire("Le téléphone avait fermé cette page (mémoire) : elle vient d'être rouverte à la même adresse. Ce qui y était saisi est peut-être perdu, vérifie.")
+            n.vue.loadUrl(adresse.takeIf { URLUtil.isNetworkUrl(it) } ?: NavigateurSeances.une(c, p.seance)?.adresse?.ifBlank { null } ?: NavigateurSeances.moteur(c).accueil)
+            Pilotage.travauxChanges()
+        } catch (e: Exception) { Journal.ignoree("NavigateurFond.perdue", e); page = null }
+    }
+
     /** La session est supprimée : sa page aussi (celle qui est affichée se ferme avec son écran). */
     fun oublier(seance: String) { val p = page ?: return; if (p.seance == seance) { if (p.hote == null) fermer() else page = null } }
 
@@ -157,8 +174,12 @@ object NavigateurFond {
             if (p.morte) fini.countDown()
             else p.vue.evaluateJavascript("$prepare\nwindow.__pocketgeistVu=$vu;(()=>{try{return JSON.stringify(__pocketgeist.$appel)}catch(e){return JSON.stringify({panne:String(e).slice(0,200)})}})()") { r = it; fini.countDown() }
         }
-        if (!fini.await(10, TimeUnit.SECONDS)) throw Refus("La page ne répond pas : attends (attendre), ou rouvre-la.")
-        if (p.morte) throw Refus("La page s'est fermée (mémoire du téléphone) : rouvre-la (ouvrir).")
+        val limite = SystemClock.elapsedRealtime() + 10_000
+        while (!fini.await(200, TimeUnit.MILLISECONDS)) {
+            if (p.morte) break
+            if (SystemClock.elapsedRealtime() > limite) throw Refus("La page ne répond pas : attends (attendre), ou rouvre-la.")
+        }
+        if (p.morte) throw Refus(if (page != null) "RELIS: le téléphone avait fermé cette page (mémoire), elle vient d'être rouverte au même endroit. Relis-la (faire=lire)." else "La page s'est fermée (mémoire du téléphone) : rouvre-la (ouvrir).")
         val o = try { JSONObject(JSONTokener(r ?: "").nextValue() as String) } catch (_: Exception) { throw Refus("La page n'est pas encore prête : attends un instant (attendre).") }
         if (o.has("panne")) throw Refus("La page a refusé la lecture : " + o.optString("panne"))
         return o

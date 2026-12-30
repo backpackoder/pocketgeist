@@ -238,12 +238,15 @@ object Pilotage {
     /** La page de l'IA est à l'écran. */
     private fun fondAffiche() = NavigateurFond.seanceOuverte()?.let { it == com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.laSeance } == true
 
+    /** La session que l'IA de la bulle a ouverte à l'écran : elle y travaille avec les outils de l'écran. */
+    @Volatile var pageALEcran: String? = null
+    private fun surPageDuFond(seance: String) = NavigateurFond.seanceOuverte() == seance && NavigateurFond.aSeanceFond()
     class MainPage(val etat: Travaux.Main, val ia: String, val texte: String)
     /** Qui a la main sur cette page du navigateur ; null : aucune IA n'y travaille. */
     fun mainSurPage(seance: String): MainPage? {
-        if (NavigateurFond.seanceOuverte() != seance) return null
+        if (NavigateurFond.seanceOuverte() != seance && pageALEcran != seance) return null
         val vague = contexteService?.getString(com.backpackoder.pocketgeist.R.string.pg_annonce_nav_fond) // ne dit rien de plus que la barre
-        if (NavigateurFond.aSeanceFond()) return SeanceFond.mainSurPage().let { MainPage(it.first, it.second, it.third.takeIf { t -> t != vague }.orEmpty()) }
+        if (surPageDuFond(seance)) return SeanceFond.mainSurPage().let { MainPage(it.first, it.second, it.third.takeIf { t -> t != vague }.orEmpty()) }
         if (!seanceOuverte || distant) return null
         val m = Travaux.main(enPause(), raisonPause, droit != null)
         return MainPage(m, nomIA.orEmpty(), when (m) {
@@ -258,15 +261,15 @@ object Pilotage {
     fun prendreLaPage(seance: String) {
         if (mainSurPage(seance)?.etat != Travaux.Main.IA) return
         // la barre de la page porte déjà « Rendre la main » : la bulle n'ouvre pas ses boutons par-dessus
-        if (NavigateurFond.aSeanceFond()) SeanceFond.mettreEnPause() else { mettreEnPause(); repliParBouton = true }
+        if (surPageDuFond(seance)) SeanceFond.mettreEnPause() else { mettreEnPause(); repliParBouton = true }
     }
     fun rendreLaPage(seance: String) {
         when (mainSurPage(seance)?.etat) {
-            Travaux.Main.MOI, Travaux.Main.A_TOI -> if (NavigateurFond.aSeanceFond()) SeanceFond.reprendre() else reprendre()
+            Travaux.Main.MOI, Travaux.Main.A_TOI -> if (surPageDuFond(seance)) SeanceFond.reprendre() else reprendre()
             Travaux.Main.QUESTION -> ouvrirQuestion()
             else -> Unit
         }
-        bulle?.let { if (bulleOuverte && !NavigateurFond.aSeanceFond()) fermerBulle(it.resources.displayMetrics.density, force = true) }
+        bulle?.let { if (bulleOuverte && !surPageDuFond(seance)) fermerBulle(it.resources.displayMetrics.density, force = true) }
     }
     /** La page de l'IA apparaît à l'écran ou le quitte : l'œil et le halo suivent. */
     fun pageAffichee() { vueChangee(); principal.post { actualiserHalo() } }
@@ -303,8 +306,12 @@ object Pilotage {
         val p = travailPrincipal(c) ?: return emptyList()
         return listOf(p) + listOfNotNull(SeanceFond.travail(c)) + Distant.travaux(c) + AutresAppareils.travaux()
     }
+    /** Les mêmes, même sans IA dans la bulle : pour la page des appareils. */
+    fun tousLesTravaux(c: Context): List<Travaux.Travail> =
+        listOfNotNull(travailPrincipal(c), SeanceFond.travail(c)) + Distant.travaux(c) + AutresAppareils.travaux()
     /** Un travail a commencé, changé ou fini, ici ou ailleurs. */
-    fun travauxChanges() { principal.post { contexteService?.let { AutresAppareils.dire(it, travauxDIci(it)) }; majListe(); com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.majMain() } }
+    fun travauxChanges() { principal.post { contexteService?.let { AutresAppareils.dire(it, travauxDIci(it)) }; majListe()
+        com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.majMain(); com.backpackoder.pocketgeist.ui.AppareilsPage.affichee?.travauxChanges() } }
     private fun travauxDIci(c: Context) = listOfNotNull(travailPrincipal(c), SeanceFond.travail(c)?.let { it.copy(cle = "fond") }).filter { !it.ailleurs && it.lieu != Travaux.Lieu.CLOUD }
     private fun majListe() {
         val c = contexteService ?: return
@@ -772,6 +779,22 @@ object Pilotage {
     @Volatile private var cibleAToi: String? = null
     private var surbrillance: VueSurbrillance? = null
     private var surbrillanceParams: WindowManager.LayoutParams? = null
+    // chercher l'élément à entourer lit tout l'écran : jamais sur le fil principal, qui se figeait (30/12/2026)
+    private val chercheur = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var cherche: Pair<String, android.graphics.Rect?>? = null
+    @Volatile private var chercheEnCours = false
+    @Volatile private var chercheA = 0L
+    private fun rectCherche(texte: String): android.graphics.Rect? {
+        if (!chercheEnCours && SystemClock.elapsedRealtime() - chercheA > 200) {
+            chercheEnCours = true
+            chercheur.execute {
+                val r = try { rectElement(texte) } catch (_: Exception) { null }
+                if (cibleAToi == texte) cherche = texte to r
+                chercheA = SystemClock.elapsedRealtime(); chercheEnCours = false
+            }
+        }
+        return cherche?.takeIf { it.first == texte }?.second
+    }
     private val boucleSurbrillance = Runnable { majSurbrillance() }
 
     private fun rectVue(v: View?): android.graphics.Rect? {
@@ -888,8 +911,9 @@ object Pilotage {
         val fournisseur = cibleTuto
         val texte = cibleAToi?.takeIf { enPause() && raisonPause == "a_toi" }
         if (cibleAToi != null && texte == null && !enPause()) cibleAToi = null // le geste est fait : plus rien à montrer
-        val r = try { fournisseur?.invoke() ?: texte?.let { rectElement(it) } } catch (_: Exception) { null }
-        if (texte != null) { // journal : l'élément à entourer est-il trouvé ? (une fois par changement)
+        val r = try { fournisseur?.invoke() ?: texte?.let { rectCherche(it) } } catch (_: Exception) { null }
+        if (texte == null) cherche = null
+        if (texte != null && cherche?.first == texte) { // journal : l'élément à entourer est-il trouvé ? (une fois par changement)
             val etat = texte + "|" + (r != null && !r.isEmpty)
             if (etat != etatSurbrillanceNote) { etatSurbrillanceNote = etat
                 Journal.note("surbrillance", "element" to texte, "trouve" to (r != null && !r.isEmpty), "rect" to r?.flattenToString()) }
@@ -1564,7 +1588,7 @@ object Pilotage {
         // finir puis recommencer ne lève pas sa pause : la prochaine séance lui redemande son accord, quel que soit le réglage
         if (!silencieuse && Regles.pauseDeLaPersonne(enPause(), raisonPause)) apresArret = true
         relire = false; pausePourEcrire = false // une nouvelle séance repart de zéro
-        ecranUtilise = false; fondPrevu = false; voirDesQuePrete = false
+        ecranUtilise = false; fondPrevu = false; voirDesQuePrete = false; pageALEcran = null
         if (!SeanceFond.actif()) principal.post { if (!SeanceFond.actif()) NavigateurFond.finDeSeance() } // la page peut être à l'autre IA
         accordDonne = false
         sessionPilote = null
@@ -1765,10 +1789,6 @@ object Pilotage {
     fun surEvenement(service: AccessibilityService, event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) { derniereNotification = SystemClock.elapsedRealtime(); return }
         val paquet = event.packageName?.toString() ?: return
-        val accueil = try {
-            service.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
-                .addCategory(android.content.Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-        } catch (_: Exception) { null }
         // capture d'écran (boutons ou geste à trois doigts) : sa fenêtre vient de l'appli de capture du fabricant
         // (com.miui.screenshot, com.oplus.screenshot…), pas de systemui ; avant, elle ne mettait pas en pause (09/12/2026)
         if (paquet.contains("screenshot", ignoreCase = true) || paquet.contains("screenrecord", ignoreCase = true)) {
@@ -1776,6 +1796,10 @@ object Pilotage {
             gesteUtilisateur(service, "capture"); return
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val accueil = try {
+            service.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        } catch (_: Exception) { null }
         val systeme = paquet == "com.android.systemui" || paquet == "android"
         if (systeme && SystemClock.elapsedRealtime() - derniereNotification < 2_500) return // une notification qui s'affiche
         val classe = event.className?.toString() ?: ""
@@ -3313,7 +3337,7 @@ object Pilotage {
         com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.majMain()
         majPastilles()
         majFiche()
-        SeanceFond.tic(); travauxChanges()
+        SeanceFond.tic(); travauxChanges(); VeilleurFil.veiller()
         principal.removeCallbacks(verificateur)
         if (actif || garder || demandeAccord || SeanceFond.actif()) principal.postDelayed(verificateur, 1_000)
     }

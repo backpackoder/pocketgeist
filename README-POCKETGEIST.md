@@ -246,3 +246,10 @@ Pocketgeist est une seule appli en trois versions : Android, Windows et **Linux*
   - outil Commande de l'ordinateur : un chemin relatif se juge comme un chemin complet ; le résultat d'une commande finie pendant une pause n'est pas montré ;
   - après une pause, l'onglet affiché est peut-être celui de la personne : `ouvrir`, `retour` et `fermer_onglet` sans numéro d'onglet le font relire d'abord ;
   - tests Windows du projet d'origine (`test_control`, `test_control_input`, `test_control_mcp_ack`, `test_app_tool`, `test_manifest_tools`) : 25 échouent, les mêmes en 163 et 164 ; ils décrivent surtout le comportement d'avant Pocketgeist. Comparer à la version précédente avant de conclure.
+- **Page de l'IA perdue et « Pocketgeist ne répond plus »** (30/12/2026, Android 1.75.1) :
+  - le moteur d'une page web est un programme à part, que le téléphone arrête ou fige quand il veut. Arrêté : la page de l'IA renaît à la même adresse (`NavigateurFond.perdue`), sinon la barre « qui a la main » disparaissait. Figé : tout Pocketgeist attend sa réponse, et Android propose de le fermer au bout de 5 s ; `VeilleurFil` arrête ce moteur à 3,5 s. Pour le refaire : `kill -STOP` puis `kill -9` sur `…sandboxed_process…` ;
+  - chaque écran qui contient une page web doit traiter `onRenderProcessGone`, sinon la mort du moteur arrête toute l'appli ;
+  - la dernière fin rendue par Android peut être celle de ce moteur : filtrer sur le nom du programme. Les blocages et plantages sont notés au démarrage suivant avec la pile du fil principal (`fin_anormale`) ;
+  - lire l'écran (`rectElement`) ne se fait jamais sur le fil principal ;
+  - un bouton hors d'un formulaire n'est une connexion que si le mot de passe de la page n'a pas son propre bouton (`connecte`, même règle dans `navigateur.js` et `distant/serveur.py`) ;
+  - `uiautomator dump` coupe le service d'accessibilité : jamais pendant un essai.

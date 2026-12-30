@@ -114,10 +114,12 @@ class Ecran(private val activite: Activity) {
         colonne.addView(l)
     }
 
+    /** Une IA au travail sur cet appareil : ce qu'elle fait, et y aller. */
+    class TravailAppareil(val icone: Int, val titre: String, val detail: String, val attend: Boolean, val action: () -> Unit)
     class BoutonAppareil(val icone: Int, val texte: String, val action: () -> Unit)
 
     /** La carte de couleur d'un appareil : son icône, son nom, un état court, « ⋯ », et ses boutons sur toute la largeur. */
-    fun carteAppareil(icone: Int, nom: String, etat: String?, haut: Int, bas: Int, boutons: List<BoutonAppareil>, options: (() -> Unit)?): LinearLayout {
+    fun carteAppareil(icone: Int, nom: String, etat: String?, haut: Int, bas: Int, boutons: List<BoutonAppareil>, options: (() -> Unit)?, travaux: List<TravailAppareil> = emptyList()): LinearLayout {
         val blanc = android.graphics.Color.WHITE
         val c = LinearLayout(activite).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(16))
@@ -136,6 +138,23 @@ class Ecran(private val activite: Activity) {
             setBackgroundResource(fond.resourceId); setOnClickListener { options() }
         }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = -dp(8) })
         c.addView(tete)
+        for (t in travaux) {
+            val encre = (if (t.attend) 0xFFB45309 else 0xFF4C2FC4).toInt()
+            val l = LinearLayout(activite).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56); setPadding(dp(14), dp(8), dp(10), dp(8))
+                isClickable = true; isFocusable = true; contentDescription = listOf(t.titre, t.detail, nom).filter { it.isNotBlank() }.joinToString(", ")
+                val d = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xF2FFFFFF.toInt()) }
+                background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33000000), d, d); setOnClickListener { t.action() }
+            }
+            l.addView(icone(t.icone, encre), LinearLayout.LayoutParams(dp(22), dp(22)))
+            l.addView(LinearLayout(activite).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                addView(TextView(activite).apply { text = t.titre; textSize = 14.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(encre); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                if (t.detail.isNotBlank()) addView(TextView(activite).apply { text = t.detail; textSize = 13f; setTextColor(0xFF3B3552.toInt()); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            l.addView(icone(R.drawable.ic_t_chevron, encre), LinearLayout.LayoutParams(dp(18), dp(18)))
+            c.addView(l, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
         for (rang in boutons.chunked(2)) {
             val ligne = LinearLayout(activite).apply { orientation = LinearLayout.HORIZONTAL }
             rang.forEachIndexed { i, b ->

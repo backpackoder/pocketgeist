@@ -149,7 +149,8 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
         // seulement la page : la barre du bas et « Rendre la main » ne comptent pas
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             val p = IntArray(2); cadre.getLocationOnScreen(p)
-            surPage = ev.rawY >= p[1] && ev.rawY < p[1] + cadre.height
+            // un doigt simulé (deviceId 0 ou -1 ; un vrai écran : 1 et plus) juste après une action de l'IA, c'est elle : elle ne se met pas en pause elle-même
+            surPage = ev.rawY >= p[1] && ev.rawY < p[1] + cadre.height && !(ev.deviceId <= 0 && Pilotage.gesteIARecent())
             if (surPage) Pilotage.prendreLaPage(seance)
         }
         if (surPage) NavigateurFond.toucheePar(seance)
@@ -241,7 +242,7 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
         // l'IA y a travaillé pendant que cet écran était caché : c'est sa page qui revient, là où elle en est
         NavigateurFond.page(seance)?.let { montrer(it) }
         page.onResume()
-        affichee = this; majMain(); Pilotage.pageAffichee()
+        affichee = this; com.backpackoder.pocketgeist.pocketgeist.VeilleurFil.veiller(); majMain(); Pilotage.pageAffichee()
     }
     override fun onPause() {
         auPremierPlan = false
