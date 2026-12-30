@@ -56,6 +56,7 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
     private lateinit var progression: ProgressBar
     private lateinit var seance: String
     val laSeance get() = seance
+    val laPage get() = porteuse?.takeIf { !it.morte }
     private lateinit var main: BarreMain
     private var choixFichier: ValueCallback<Array<Uri>>? = null
     private fun couleur(id: Int) = ContextCompat.getColor(this, id)
@@ -143,7 +144,12 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
         choixFichier?.onReceiveValue(null); choixFichier = cb
         return try { startActivityForResult(p.createIntent(), 4710); true } catch (_: Exception) { choixFichier = null; false }
     }
-    override fun perdue() { porteuse = null; if (auPremierPlan) reprendre() }
+    override fun perdue() {
+        val lourde = porteuse?.let { PageNavigateur.rechute(it.vue) } == true; porteuse = null
+        if (!auPremierPlan) return
+        // deux fois de suite : l'accueil du moteur de recherche, plutôt que la même page qui retomberait sans fin
+        val p = reprendre(); if (lourde) p.vue.loadUrl(NavigateurSeances.moteur(this).accueil)
+    }
 
     /** La personne touche la page elle-même : l'IA qui y travaille attend. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {

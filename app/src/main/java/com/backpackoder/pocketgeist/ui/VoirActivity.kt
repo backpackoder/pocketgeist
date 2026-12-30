@@ -132,10 +132,12 @@ class VoirActivity : Activity() {
             // le téléphone a repris la mémoire de la page : l'écran se refait ; sans cela, tout Pocketgeist s'arrêtait
             override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
                 com.backpackoder.pocketgeist.pocketgeist.Journal.note("ecran_page_perdue", "plante" to d.didCrash())
-                if (devant) recreate() else aRefaire = true
+                if (com.backpackoder.pocketgeist.pocketgeist.PageNavigateur.rechute(v)) finish() else if (devant) recreate() else aRefaire = true
                 return true
             }
+            override fun onPageStarted(v: WebView, url: String?, i: android.graphics.Bitmap?) = com.backpackoder.pocketgeist.pocketgeist.PageNavigateur.suivreMoteur(v)
             override fun onPageFinished(v: WebView, url: String?) {
+                com.backpackoder.pocketgeist.pocketgeist.PageNavigateur.suivreMoteur(v)
                 // (la densité ×2 de la 1.45.0 est effacée : l'écran fixe du NAS décide)
                 v.evaluateJavascript("(()=>{const k=(location.origin+location.pathname).replace(/[^a-zA-Z0-9._-]/g,'_')+'_scaling_dpi';" +
                     "if(localStorage.getItem(k)!==null){localStorage.removeItem(k);postMessage({type:'settings',settings:{scaling_dpi:96}},'*')}" +

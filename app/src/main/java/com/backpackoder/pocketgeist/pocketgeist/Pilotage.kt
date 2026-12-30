@@ -220,7 +220,9 @@ object Pilotage {
     /** Elle va travailler dans le navigateur sans l'écran : l'œil est dans la bulle avant même que sa page soit ouverte. */
     @Volatile private var fondPrevu = false
     @Volatile private var voirDesQuePrete = false
-    fun travailleEnFond(session: String) {
+    fun travailleEnFond(session: String, dansUnePage: Boolean = true) {
+        // elle quitte la session qu'elle avait à l'écran : celle-ci est de nouveau à moi
+        if (dansUnePage && !distant && idExterne(session) == sessionPilote) pageALEcran = null
         if (fondPrevu || distant || idExterne(session) != sessionPilote) return
         fondPrevu = true; vueChangee(); principal.post { bulle?.let { if (bulleOuverte) ouvrirBulle(it.resources.displayMetrics.density) } }
     }
@@ -2397,7 +2399,8 @@ object Pilotage {
             majPastilles()
             val visible = (taille * 0.5f).toInt()
             glisserVers(if (aDroite) largeurEcran() - visible else -(taille - visible))
-            prefs.edit().putBoolean("bulle_rangee", true).putBoolean("bulle_rangee_droite", aDroite).putInt("bulle_y", fantomeY).apply()
+            // rangée par une question ou le verrouillage : elle revient seule, rien à retenir (l'appli coupée à ce moment la laissait sur le bord)
+            if (!rangeeParQuestion && !rangeeParVerrou) prefs.edit().putBoolean("bulle_rangee", true).putBoolean("bulle_rangee_droite", aDroite).putInt("bulle_y", fantomeY).apply()
             Journal.note("bulle", "rangee" to if (aDroite) "droite" else "gauche")
             majFiche()
         }

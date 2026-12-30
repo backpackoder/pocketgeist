@@ -18,4 +18,8 @@ class BlocageTest {
         assertEquals(false, VeilleurFil.attendUnePage(arrayOf(e("org.chromium.viz.X"))))   // il travaille, il n'attend pas
         assertEquals(false, VeilleurFil.attendUnePage(emptyArray()))
     }
+    @Test fun unePageTropLourdeNeSeRelancePasSansFin() {
+        val r = PageNavigateur.Rechutes()
+        assertEquals(listOf(false, true, true, false), listOf(1_000L, 5_000L, 14_000L, 30_000L).map(r::encore))
+    }
 }

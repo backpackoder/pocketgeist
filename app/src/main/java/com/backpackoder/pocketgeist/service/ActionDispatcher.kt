@@ -689,7 +689,7 @@ class ActionDispatcher(
             // les réglages des fichiers (Fichiers.permis) sont vérifiés par la porte (catégorie FICHIERS)
             // le navigateur intégré de Pocketgeist (16/12/2026) : ses séances, en ouvrir une (ou une nouvelle vierge), à une adresse
             "navigateur/liste" -> {
-                com.backpackoder.pocketgeist.pocketgeist.Pilotage.travailleEnFond(sessionDe(params))
+                com.backpackoder.pocketgeist.pocketgeist.Pilotage.travailleEnFond(sessionDe(params), dansUnePage = false)
                 val c = PocketgeistAccessibilityService.getInstance() ?: return ApiResponse.Error("Accessibility service not available")
                 val l = org.json.JSONArray()
                 com.backpackoder.pocketgeist.pocketgeist.NavigateurSeances.toutes(c).forEach { s ->

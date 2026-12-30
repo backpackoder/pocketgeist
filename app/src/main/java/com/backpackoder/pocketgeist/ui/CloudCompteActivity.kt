@@ -32,9 +32,11 @@ class CloudCompteActivity : AppCompatActivity() {
                 override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
                     com.backpackoder.pocketgeist.pocketgeist.Journal.note("ecran_page_perdue", "plante" to d.didCrash())
                     v.url?.let { intent.putExtra(EXTRA_ADRESSE, it) }   // le billet du départ ne sert qu'une fois ; la session, elle, est ouverte
-                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) recreate() else aRefaire = true
+                    if (com.backpackoder.pocketgeist.pocketgeist.PageNavigateur.rechute(v)) finish()
+                    else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) recreate() else aRefaire = true
                     return true
                 }
+                override fun onPageStarted(v: WebView, url: String?, i: android.graphics.Bitmap?) = com.backpackoder.pocketgeist.pocketgeist.PageNavigateur.suivreMoteur(v)
                 // la page du cloud reste ici ; un autre site s'ouvre dans le navigateur du téléphone
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     val depart = android.net.Uri.parse(intent.getStringExtra(EXTRA_ADRESSE) ?: "")

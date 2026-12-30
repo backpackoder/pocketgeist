@@ -69,7 +69,7 @@ object NavigateurFond {
     private fun verifierUsage(p: PageNavigateur) { if (enUsage(p)) throw Refus("PAUSE: la personne se sert de cette page en ce moment ; attends qu'elle ait fini.") }
     @Volatile private var dernierToucherIA = 0L
     fun tient(p: PageNavigateur) = page === p && !p.morte
-    fun toucheePar(seance: String) { if (page?.seance == seance) dernierToucher = SystemClock.elapsedRealtime() }
+    fun toucheePar(seance: String) { if (page == null || page?.seance == seance) dernierToucher = SystemClock.elapsedRealtime() }
 
     /** L'écran du navigateur n'est plus affiché : la page revient dans sa fenêtre cachée. */
     fun rendre(p: PageNavigateur) { if (tient(p)) { aRelire = true; cacher(p); if (rendue) p.vue.onPause() } else p.fermer() }
@@ -158,6 +158,7 @@ object NavigateurFond {
     // ---- Les actions de l'IA (toujours hors du fil principal) ----
 
     private fun <T> surPrincipal(delai: Long = 10_000, f: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return f()   // déjà dessus : s'attendre soi-même figerait l'écran
         var r: Result<T>? = null; val fini = CountDownLatch(1)
         principal.post { r = runCatching(f); fini.countDown() }
         if (!fini.await(delai, TimeUnit.MILLISECONDS)) throw Refus("Pocketgeist est occupé : rappelle l'outil.")
@@ -286,6 +287,11 @@ object NavigateurFond {
                     ?: NavigateurSeances.toutes(c).firstOrNull() ?: NavigateurSeances.creer(c, nom)
             principal.removeCallbacks(fermeture)
             var p = page(s.id)
+            // la personne regarde déjà cette session : l'IA travaille dans la page affichée, jamais dans un double qu'on ne voit pas (30/12/2026)
+            if (p == null) {
+                val vue = com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.takeIf { it.laSeance == s.id }?.laPage
+                if (vue != null) { verifierUsage(vue); page?.let { if (it.hote == null) it.fermer() }; page = vue; p = vue }
+            }
             if (p == null) {
                 page?.let { if (it.hote == null) it.fermer() }; page = null
                 p = PageNavigateur(contexte(c), s.id); page = p; cacher(p)

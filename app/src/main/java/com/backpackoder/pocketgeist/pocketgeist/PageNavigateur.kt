@@ -8,6 +8,7 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
@@ -44,8 +45,14 @@ class PageNavigateur(contexte: Context, val seance: String) {
         private val vivantes = java.util.Collections.synchronizedMap(java.util.WeakHashMap<PageNavigateur, Boolean>())
         /** Le téléphone a figé le moteur d'une page, et tout Pocketgeist attend sa réponse (30/12/2026) : ce moteur est arrêté, la page
          *  se rouvre toute seule (onRenderProcessGone). Appelé par VeilleurFil, hors du fil principal puisque c'est lui qui est figé. */
-        fun couperMoteurs(): Int = synchronized(vivantes) { vivantes.keys.toList() }.mapNotNull { it?.moteur }.distinct()
+        fun couperMoteurs(): Int = (synchronized(vivantes) { vivantes.keys.toList() }.mapNotNull { it?.moteur } + synchronized(autres) { autres.values.toList() }).distinct()
             .count { try { it.terminate() } catch (e: Exception) { Journal.ignoree("PageNavigateur.couperMoteurs", e); false } }
+        /** Les pages des autres écrans (cloud) : leur moteur peut figer Pocketgeist pareil. Fil principal. */
+        private val autres = java.util.Collections.synchronizedMap(java.util.WeakHashMap<WebView, android.webkit.WebViewRenderProcess>())
+        fun suivreMoteur(v: WebView) { v.webViewRenderProcess?.let { autres[v] = it } }
+        /** [v] n'a plus de moteur. true : c'est déjà arrivé il y a peu ; la même page ne se relance pas sans fin. */
+        fun rechute(v: WebView): Boolean { autres.remove(v); return rechutes.encore(SystemClock.elapsedRealtime()) }
+        private val rechutes = Rechutes()
         fun profilsSepares() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
     }
 
@@ -159,6 +166,10 @@ class PageNavigateur(contexte: Context, val seance: String) {
                 vue.draw(android.graphics.Canvas(it).apply { scale(0.5f, 0.5f); translate(-vue.scrollX.toFloat(), -vue.scrollY.toFloat()) }) }
         } catch (e: Exception) { Journal.ignoree("PageNavigateur.image", e); null }
     }
+
+    /** Deux pertes en moins de 10 s : la page est trop lourde pour ce téléphone. */
+    internal class Rechutes { private var derniere: Long? = null
+        fun encore(t: Long): Boolean = (derniere?.let { t - it < 10_000 } == true).also { derniere = t } }
 
     fun detacher() { (vue.parent as? ViewGroup)?.removeView(vue) }
 

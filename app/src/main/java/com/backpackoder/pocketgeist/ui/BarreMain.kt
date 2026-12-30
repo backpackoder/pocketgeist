@@ -44,7 +44,7 @@ class BarreMain(c: Context, private val prendre: () -> Unit, private val rendre:
     private val liste = LinearLayout(c).apply { orientation = VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10)) }
     /** Ce que l'IA a fait : au plus un tiers de l'écran, la page reste visible. */
     private val etapes = object : ScrollView(c) {
-        override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(minOf(dp(220), resources.displayMetrics.heightPixels / 3), MeasureSpec.AT_MOST))
+        override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(if (couchee()) dp(80) else minOf(dp(220), resources.displayMetrics.heightPixels / 3), MeasureSpec.AT_MOST))
     }.apply { addView(liste); visibility = View.GONE; background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0x40000000) } }
     private var etapesVues: List<String>? = null
 
@@ -69,6 +69,15 @@ class BarreMain(c: Context, private val prendre: () -> Unit, private val rendre:
     private val autoriser = Outil(R.drawable.ic_t_valider, R.string.pg_bulle_autoriser) { Pilotage.droitSurPage(context, "seance") }.apply { fond.setColor(VERT) }
     private val rangee = LinearLayout(c).apply { visibility = View.GONE }
     private var poses: List<Outil> = emptyList()
+    private val ligne = LinearLayout(c)
+    /** Téléphone couché : peu de hauteur, les boutons passent sur la première ligne et la page garde sa place. */
+    private fun couchee() = resources.configuration.screenHeightDp < 480
+    private fun placerRangee() {
+        (rangee.parent as? ViewGroup)?.removeView(rangee)
+        if (couchee()) ligne.addView(rangee, 2, LayoutParams(0, dp(44), 1.6f).apply { rightMargin = dp(8) })
+        else addView(rangee, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
+    }
+    override fun onConfigurationChanged(n: android.content.res.Configuration?) { super.onConfigurationChanged(n); placerRangee() }
 
     private var couleur = VIOLET
     private var etat: Main? = null
@@ -82,13 +91,13 @@ class BarreMain(c: Context, private val prendre: () -> Unit, private val rendre:
         orientation = VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)); setBackgroundColor(couleur); visibility = View.GONE
         image.imageTintList = ColorStateList.valueOf(-1)
         addView(etapes, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-        addView(LinearLayout(c).apply {
+        addView(ligne.apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, 0, 0)
             addView(image, LayoutParams(dp(24), dp(24)))
             addView(LinearLayout(c).apply { orientation = VERTICAL; setPadding(dp(12), 0, dp(10), 0); addView(titre); addView(detail) }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(bouton)
         })
-        addView(rangee, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
+        placerRangee()
         bouton.setOnClickListener { if (deMoi()) { if (etat == Main.IA) prendre() else rendre() } }
     }
 
