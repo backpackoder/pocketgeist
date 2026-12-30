@@ -94,4 +94,11 @@ class DemandesIATest {
         assertTrue(DemandesIA.bulleVisible(DemandesIA.MODE_NOTIFS, notifsPossibles = true, bulleDemandee = false, tutoriel = true))
         assertTrue(DemandesIA.bulleVisible("autre", notifsPossibles = true, bulleDemandee = false, tutoriel = false)) // valeur inconnue : la bulle
     }
+
+    @Test fun laBarreDeLaPageRemplaceLaBulleSeulementPourUneIA() {
+        assertTrue(DemandesIA.barreRemplaceBulle(barre = true, demandeAccord = false, tutoriel = false, nombreIA = 1))
+        assertFalse(DemandesIA.barreRemplaceBulle(barre = false, demandeAccord = false, tutoriel = false, nombreIA = 1)) // j'ai quitté la page
+        assertFalse(DemandesIA.barreRemplaceBulle(barre = true, demandeAccord = false, tutoriel = false, nombreIA = 2)) // la bulle seule les montre toutes
+        assertFalse(DemandesIA.barreRemplaceBulle(barre = true, demandeAccord = true, tutoriel = false, nombreIA = 1)) // ✓ se donne dans la bulle
+    }
 }

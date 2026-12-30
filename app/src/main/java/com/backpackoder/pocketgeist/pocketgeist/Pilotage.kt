@@ -241,7 +241,8 @@ object Pilotage {
     /** La session que l'IA de la bulle a ouverte à l'écran : elle y travaille avec les outils de l'écran. */
     @Volatile var pageALEcran: String? = null
     private fun surPageDuFond(seance: String) = NavigateurFond.seanceOuverte() == seance && NavigateurFond.aSeanceFond()
-    class MainPage(val etat: Travaux.Main, val ia: String, val texte: String)
+    /** [outils] : l'IA de la bulle ; la barre de la page porte alors tous les boutons de la bulle, qui se cache (30/12/2026). */
+    class MainPage(val etat: Travaux.Main, val ia: String, val texte: String, val outils: Boolean = false)
     /** Qui a la main sur cette page du navigateur ; null : aucune IA n'y travaille. */
     fun mainSurPage(seance: String): MainPage? {
         if (NavigateurFond.seanceOuverte() != seance && pageALEcran != seance) return null
@@ -252,11 +253,19 @@ object Pilotage {
         return MainPage(m, nomIA.orEmpty(), when (m) {
             Travaux.Main.A_TOI -> texteAToi
             Travaux.Main.QUESTION -> questionTexte
-            Travaux.Main.ACCORD -> droitRaison
+            Travaux.Main.ACCORD -> contexteService?.let { texteDroit(it) } ?: droitRaison // ce qu'elle demande, pas seulement pourquoi
             Travaux.Main.MOI -> ""
             Travaux.Main.IA -> synchronized(annonces) { annonces.lastOrNull { it != vague && it != ligneDemande } }.orEmpty()
-        })
+        }, outils = true)
     }
+    /** Je regarde la page de l'IA et sa barre dit tout : pas de bulle par-dessus. Plusieurs IA, ou une demande d'une autre : la bulle reste. */
+    private fun barreRemplaceBulle(c: Context) = DemandesIA.barreRemplaceBulle(
+        com.backpackoder.pocketgeist.ui.NavigateurActivity.affichee?.laSeance?.let { mainSurPage(it) }?.outils == true, demandeAccord, Tutoriel.enCours, travaux(c).size)
+    @Volatile private var bulleRemplacee = false
+    /** Les boutons de la bulle, posés sur la barre de la page. */
+    fun droitSurPage(c: Context, reponse: String) { repondreDroit(c, reponse); principal.post { actualiserHalo() } }
+    fun annulerPossible(c: Context) = AgentIA.enCours || annulationPossible(c)
+    fun sonsChanges() { principal.post { majBoutonSon() } }
     /** Je touche la page où l'IA travaille (ou « Prendre la main ») : elle attend jusqu'à ce que je lui rende la main. */
     fun prendreLaPage(seance: String) {
         if (mainSurPage(seance)?.etat != Travaux.Main.IA) return
@@ -316,6 +325,8 @@ object Pilotage {
     private fun majListe() {
         val c = contexteService ?: return
         val b = bulle; val l = travaux(c)
+        // une deuxième IA arrive pendant que la barre remplace la bulle : la bulle revient tout de suite, elle seule les montre toutes
+        if (bulleRemplacee && b != null && !barreRemplaceBulle(c)) { actualiserHalo(); return }
         BulleTravaux.maj(c, l, b != null && b.visibility == View.VISIBLE, rangee)
         NotifDemandes.aCote(c, l.firstOrNull { it.attend && !it.principal })
     }
@@ -1132,6 +1143,9 @@ object Pilotage {
         val nom = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(paquet, 0)).toString() } catch (_: Exception) { paquet }
         return c.getString(com.backpackoder.pocketgeist.R.string.pg_droit_appli, nom)
     }
+    /** Ce que l'IA demande et pourquoi, comme dans la notification. */
+    private fun texteDroit(c: Context): String = nomDroit(c, droit ?: "").replaceFirstChar { it.uppercase() }.let { quoi ->
+        if (droitRaison.isBlank()) "$quoi." else c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_droit_texte, quoi, cite(c, droitRaison)) }
     fun etatDroit(): String? { presenceIA(); return droitReponse?.also { droitLu = true } }
     private fun repondreDroit(c: Context, reponse: String) {
         val cle = droit ?: return
@@ -1698,8 +1712,7 @@ object Pilotage {
         return when (d.genre) {
             // le titre reste court (une ligne dans le volet) ; le droit et la raison, en entier dans le texte
             DemandesIA.Genre.DROIT -> c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_droit_titre, qui) to
-                nomDroit(c, droit ?: "").replaceFirstChar { it.uppercase() }.let { quoi ->
-                    if (droitRaison.isBlank()) "$quoi." else c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_droit_texte, quoi, cite(c, droitRaison)) }
+                texteDroit(c)
             DemandesIA.Genre.ACCORD -> {
                 val titre = if (reboursFin > 0) c.getString(com.backpackoder.pocketgeist.R.string.pg_dem_rebours_titre, qui,
                     ((reboursFin - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0).toInt())
@@ -3314,8 +3327,12 @@ object Pilotage {
         bulle?.let { b ->
             // quelque chose à montrer (séance, demande) ; la bulle elle-même suit le réglage « Bulle » (Notifications seulement : cachée)
             val aMontrer = ((actif || garder) && !(enPause() && raisonPause == "arret") || demandeAccord) && bulleActive(b.context)
-            val voir = aMontrer && bulleAutorisee(b.context)
+            val remplacee = barreRemplaceBulle(b.context)
+            if (bulleRemplacee && !remplacee) repliParBouton = false // de retour hors de la page, en pause : ▶ sort tout de suite
+            bulleRemplacee = remplacee
+            val voir = aMontrer && bulleAutorisee(b.context) && !bulleRemplacee
             if (!voir && bulleOuverte) fermerBulle(b.resources.displayMetrics.density, force = true) // même en pause : rien ne reste sans la bulle
+            if (voir && b.visibility != View.VISIBLE) { b.alpha = 0f; b.animate().alpha(1f).setDuration(180).start() }
             b.visibility = if (voir) View.VISIBLE else View.GONE
             if (!voir && !bulleOuverte && menu?.visibility == View.VISIBLE) menu?.visibility = View.GONE
             val enPauseManuelle = pauseReprenable()

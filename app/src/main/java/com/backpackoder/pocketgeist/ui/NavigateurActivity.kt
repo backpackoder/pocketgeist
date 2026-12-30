@@ -109,6 +109,7 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
             val clavier = androidx.core.view.ViewCompat.getRootWindowInsets(racine)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
             val v = if (clavier) View.GONE else View.VISIBLE
             if (bas.visibility != v) bas.visibility = v
+            main.serree(clavier)
         }
         title = s.nom
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = retour() })
@@ -152,6 +153,8 @@ class NavigateurActivity : AppCompatActivity(), PageNavigateur.Hote {
             // un doigt simulé (deviceId 0 ou -1 ; un vrai écran : 1 et plus) juste après une action de l'IA, c'est elle : elle ne se met pas en pause elle-même
             surPage = ev.rawY >= p[1] && ev.rawY < p[1] + cadre.height && !(ev.deviceId <= 0 && Pilotage.gesteIARecent())
             if (surPage) Pilotage.prendreLaPage(seance)
+            // la barre de l'IA vaut la bulle : s'en servir ne met pas l'IA en pause
+            else if (main.touchee(ev)) Pilotage.toucheBulle = android.os.SystemClock.elapsedRealtime()
         }
         if (surPage) NavigateurFond.toucheePar(seance)
         return super.dispatchTouchEvent(ev)

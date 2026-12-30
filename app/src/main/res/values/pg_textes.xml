@@ -618,4 +618,7 @@
     <string name="pg_main_a_toi">Your turn</string>
     <string name="pg_main_question">The AI has a question</string>
     <string name="pg_main_accord">The AI asks your permission</string>
+    <string name="pg_main_activite">Activity</string>
+    <string name="pg_main_ecrire">Write</string>
+    <string name="pg_main_son">Sound</string>
 </resources>

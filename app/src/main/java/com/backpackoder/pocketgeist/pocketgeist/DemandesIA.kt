@@ -37,6 +37,9 @@ object DemandesIA {
      */
     data class Demande(val genre: Genre, val cle: String, val boutons: List<Bouton>, val ouvrir: Ouvrir, val alerte: Boolean = true)
 
+    /** La barre de la page de l'IA remplace la bulle : une seule IA, celle de la page, et rien d'autre à me demander. */
+    fun barreRemplaceBulle(barre: Boolean, demandeAccord: Boolean, tutoriel: Boolean, nombreIA: Int) = barre && !demandeAccord && !tutoriel && nombreIA < 2
+
     /** Même ordre que le texte de la bulle (Pilotage.majFiche) : droit, accord, puis les pauses. */
     fun demande(e: Etat): Demande? {
         if (e.tutoriel) return null

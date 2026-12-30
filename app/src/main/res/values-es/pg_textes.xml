@@ -622,4 +622,7 @@
     <string name="pg_main_a_toi">Te toca</string>
     <string name="pg_main_question">La IA tiene una pregunta</string>
     <string name="pg_main_accord">La IA pide tu permiso</string>
+    <string name="pg_main_activite">Actividad</string>
+    <string name="pg_main_ecrire">Escribir</string>
+    <string name="pg_main_son">Sonido</string>
 </resources>

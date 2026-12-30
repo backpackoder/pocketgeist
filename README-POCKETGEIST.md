@@ -253,3 +253,8 @@ Pocketgeist est une seule appli en trois versions : Android, Windows et **Linux*
   - lire l'écran (`rectElement`) ne se fait jamais sur le fil principal ;
   - un bouton hors d'un formulaire n'est une connexion que si le mot de passe de la page n'a pas son propre bouton (`connecte`, même règle dans `navigateur.js` et `distant/serveur.py`) ;
   - `uiautomator dump` coupe le service d'accessibilité : jamais pendant un essai.
+- **La barre remplace la bulle sur la page de l'IA** (30/12/2026, Android 1.76.0) :
+  - quand je regarde la page où l'IA travaille, la bulle se cache et `BarreMain` porte tous ses boutons : Activité (la liste se déplie, en direct), Écrire, Son, Arrêter, et Refuser / Pour toujours / Autoriser quand elle demande une autorisation. Je quitte la page : la bulle revient ;
+  - exceptions (`DemandesIA.barreRemplaceBulle`) : plusieurs IA au travail, une demande d'accord, le tutoriel. La bulle reste, elle seule les montre toutes ;
+  - la barre est dans l'appli, donc à portée des gestes de l'IA qui se sert de l'écran (la bulle, elle, se laisse traverser) : tout nouveau bouton passe par `deMoi()`, qui juge le doigt quand il se pose. À la fin d'un appui long, l'action de l'IA est déjà trop ancienne pour être reconnue ;
+  - un ancien résultat de tests « Debug » reste dans `app/build/test-results` : ne compter que `testReleaseUnitTest`.
